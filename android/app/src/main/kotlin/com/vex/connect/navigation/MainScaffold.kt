@@ -16,7 +16,10 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -43,8 +46,19 @@ enum class Destination(val route: String, val label: String, val icon: ImageVect
 }
 
 @Composable
-fun MainScaffold(factory: AppViewModelFactory) {
+fun MainScaffold(factory: AppViewModelFactory, shared: StateFlow<List<String>>) {
     val nav = rememberNavController()
+    // Files shared from another app (Android share sheet): show the Transfers tab so a PC can be chosen.
+    val sharedFiles by shared.collectAsStateWithLifecycle()
+    LaunchedEffect(sharedFiles.isNotEmpty()) {
+        if (sharedFiles.isNotEmpty()) {
+            nav.navigate(Destination.Transfers.route) {
+                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+    }
     val backStack by nav.currentBackStackEntryAsState()
     val current = backStack?.destination
 

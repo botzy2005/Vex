@@ -12,6 +12,8 @@ interface SettingsRepository {
     /** Stores a cleaned-up name, or clears it (use the phone's model name) when null. */
     suspend fun setDeviceName(name: String?)
     suspend fun setOnboardingDone(done: Boolean)
+    /** The folder received files are saved to (a content URI from the folder picker), or null to clear it. */
+    suspend fun setReceiveFolder(uri: String?)
 }
 
 interface DeviceRepository {
@@ -30,5 +32,14 @@ interface DeviceRepository {
 interface TransferRepository {
     /** Newest first. */
     val transfers: Flow<List<TransferRecord>>
+    suspend fun insert(record: TransferRecord): Long
+    /** Records how a file ended. */
+    suspend fun finish(id: Long, status: TransferStatus, bytesDone: Long, finishedAtMillis: Long, error: String?)
+    /** Moves a file that has started (it had been queued) into progress. */
+    suspend fun markStarted(id: Long)
+    /** Rows left unfinished by a previous run of the app are failed: nothing is running them any more. Returns how many. */
+    suspend fun failUnfinished(nowMillis: Long, reason: String): Int
+    suspend fun get(id: Long): TransferRecord?
+    /** Removes the history of finished transfers. Transfers still running are kept. */
     suspend fun clearHistory()
 }

@@ -8,6 +8,8 @@ data class AppSettings(
     /** The name this phone will show to a PC. Null means "use the phone's model name". */
     val deviceName: String? = null,
     val onboardingDone: Boolean = false,
+    /** Content URI of the folder received files are saved to (chosen through Android's folder picker). Null until chosen. */
+    val receiveFolderUri: String? = null,
 )
 
 enum class DeviceKind { Windows, Android }
@@ -33,7 +35,10 @@ enum class TransferDirection { Sent, Received }
 
 enum class TransferStatus { Queued, InProgress, Paused, Completed, Failed, Cancelled }
 
-/** One line of transfer history. Nothing creates these before Stage 3. */
+/**
+ * One file of a transfer, as shown in the history. Rows are created when a transfer starts and finished as it ends, so a
+ * transfer that was cut short by closing the app is still listed (as failed) the next time the app starts.
+ */
 data class TransferRecord(
     val id: Long,
     val deviceName: String,
@@ -43,6 +48,16 @@ data class TransferRecord(
     val status: TransferStatus,
     val startedAtMillis: Long,
     val finishedAtMillis: Long?,
+    /** The paired PC's id (empty for rows written by older versions). */
+    val deviceId: String = "",
+    /** Files of one transfer share a group (the transfer id chosen by the sender). */
+    val groupId: Long = 0,
+    /** How many bytes had been transferred when it ended. */
+    val bytesDone: Long = 0,
+    /** Why it failed or was declined, in words a person can read. */
+    val error: String? = null,
+    /** Where a sent file was read from, so it can be sent again. Null for received files. */
+    val sourceUri: String? = null,
 )
 
 /**

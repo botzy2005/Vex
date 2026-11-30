@@ -38,3 +38,21 @@ body { background: var(--vex-bg); color: var(--vex-text); font-family: var(--fon
 .cx-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--vex-text-dim); margin-right: 6px; opacity: 0.5; }
 .cx-dot[data-on='true'] { background: var(--accent); opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .cx-card { animation: none; } }
+/* Transfers */
+.cx-row-between { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
+.cx-row-between .cx-h2 { margin: 0; }
+.cx-row { display: flex; gap: 12px; flex-wrap: wrap; }
+.cx-transfer { background: var(--vex-surface); border: 1px solid var(--vex-line); border-radius: var(--r-md); padding: 12px; display: flex; flex-direction: column; gap: 8px; animation: cx-in var(--d-content) var(--ease-out); }
+.cx-transfer[data-state='offered'] { border-color: var(--accent); }
+.cx-transfer-title { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.cx-files { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.cx-files li { display: flex; justify-content: space-between; gap: 10px; font-size: var(--fs-sm); }
+.cx-fname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.cx-files li[data-state='failed'] .cx-fname { color: var(--vex-danger); }
+.cx-bar { height: 6px; border-radius: 3px; background: var(--vex-elevated); overflow: hidden; }
+.cx-bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; transition: width 0.25s linear; }
+.cx-reason { font-size: var(--fs-sm); color: var(--vex-text-dim); }
+.cx-transfer[data-state='failed'] .cx-reason { color: var(--vex-danger); }
+.cx-pathrow { display: flex; gap: 8px; align-items: center; }
+.cx-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--vex-bg); border: 1px solid var(--vex-line); border-radius: var(--r-xs); padding: 6px 8px; font: 12px ui-monospace, Consolas, monospace; }
+@media (prefers-reduced-motion: reduce) { .cx-transfer { animation: none; } .cx-bar i { transition: none; } }

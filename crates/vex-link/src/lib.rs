@@ -18,12 +18,19 @@ pub mod message;
 pub mod pairing;
 pub mod payload;
 pub mod session;
+pub mod transfer;
 pub mod transport;
 
 pub use error::LinkError;
 
 /// Wire protocol version. Bumped only for incompatible changes; optional additions do not change it.
 pub const PROTOCOL_VERSION: u32 = 1;
+
+/// Version announced in the session `Hello`. 2 adds file transfer; a version-1 peer still connects and pairs, it just
+/// cannot be offered files. (The pairing / QR version above stays 1, so devices of different builds can still pair.)
+pub const SESSION_VERSION: u32 = 2;
+/// Oldest session version accepted.
+pub const MIN_SESSION_VERSION: u32 = 1;
 
 pub(crate) const NOISE_PAIRING: &str = "Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s";
 pub(crate) const NOISE_SESSION: &str = "Noise_IK_25519_ChaChaPoly_BLAKE2s";

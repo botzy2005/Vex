@@ -4,7 +4,9 @@
 //! VEX Link protocol (`vex-link`) over any byte stream. `mod.rs` wraps it for the app; the tests below drive it with an
 //! in-memory stream and a real TLS socket, with a Rust "phone" playing the other side.
 
+use super::hub::{parse_key, Dir, FileRec, FreeSpaceFn, Hub, Record, St, MAX_ACTIVE_PER_DEVICE};
 use super::tls::TlsMaterial;
+use super::xfer::{Out, OutTx, Post, SessionXfer, XCmd};
 use std::{
     collections::HashMap,
     net::IpAddr,
@@ -27,7 +29,8 @@ use vex_link::{
     message::Message,
     pairing::{PairingHost, PairingSession, PairingState},
     session::{SessionResponder, Trust},
-    LinkError, PROTOCOL_VERSION,
+    transfer::{chunk::Incoming, offer::{validate_offer, OfferFile}},
+    LinkError, MIN_SESSION_VERSION, SESSION_VERSION,
 };
 
 pub const IDENTITY_SECRET: &str = "connect-identity";
@@ -40,6 +43,8 @@ const CONFIRM_TIMEOUT: Duration = Duration::from_secs(90);
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 const PING_EVERY: Duration = Duration::from_secs(15);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(45);
+/// File chunks waiting to be sent per connection. Small on purpose: the sender stops reading the file when it is full.
+const DATA_QUEUE: usize = 8;
 
 pub type Notifier = Arc<dyn Fn() + Send + Sync>;
 /// Unix seconds.
@@ -80,17 +85,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Framed<S> {
     }
 
     async fn read_frame(&mut self, limit: Duration) -> Result<Vec<u8>, ConnErr> {
-        let mut buf = [0u8; 2048];
-        loop {
-            if let Some(f) = self.dec.next_frame()? {
-                return Ok(f);
-            }
-            let n = tokio::time::timeout(limit, self.io.read(&mut buf)).await.map_err(|_| ConnErr::Timeout)?.map_err(|_| ConnErr::Io)?;
-            if n == 0 {
-                return Err(ConnErr::Closed);
-            }
-            self.dec.push(&buf[..n]);
-        }
+        read_frame_from(&mut self.io, &mut self.dec, limit).await
     }
 
     async fn write_frame(&mut self, body: &[u8]) -> Result<(), ConnErr> {
@@ -133,6 +128,10 @@ enum Ctl {
 struct Conn {
     token: u64,
     tx: mpsc::UnboundedSender<Ctl>,
+    /// Orders for this connection's transfers (from the page).
+    cmd: mpsc::UnboundedSender<XCmd>,
+    /// The phone's app understands file transfer (session version 2 or later).
+    xfer_ok: bool,
 }
 
 #[derive(Default)]
@@ -147,6 +146,10 @@ pub struct EngineConfig {
     pub secrets: Arc<dyn SecretStore>,
     pub name: String,
     pub port: u16,
+    /// Where received files go until the user picks a folder.
+    pub downloads: PathBuf,
+    /// Free bytes on the drive holding a folder (`None` when unknown).
+    pub free_space: FreeSpaceFn,
     pub clock: Clock,
     pub addrs: AddrFn,
     pub notify: Notifier,
@@ -170,6 +173,7 @@ pub struct Engine {
     notify: Notifier,
     permits: Arc<Semaphore>,
     allow_loopback: bool,
+    hub: Arc<Hub>,
 }
 
 fn qr_svg(text: &str) -> Result<String, String> {
@@ -227,6 +231,7 @@ impl Engine {
                 Ok(m)
             })?;
 
+        let clock_for_hub = cfg.clock.clone();
         let e = Arc::new(Self {
             identity,
             tls,
@@ -240,9 +245,10 @@ impl Engine {
             next_id: Mutex::new(1),
             clock: cfg.clock,
             addrs: cfg.addrs,
-            notify: cfg.notify,
+            notify: cfg.notify.clone(),
             permits: Arc::new(Semaphore::new(MAX_UNAUTHENTICATED)),
             allow_loopback: cfg.allow_loopback,
+            hub: Hub::load(cfg.dir.join("connect-transfers.json"), cfg.notify, clock_for_hub, cfg.downloads, cfg.free_space),
         });
         e.save_book().ok();
         Ok(e)
@@ -255,6 +261,11 @@ impl Engine {
     #[cfg(test)]
     pub fn public_key(&self) -> [u8; 32] {
         self.identity.public
+    }
+
+    #[cfg(test)]
+    pub fn hub(&self) -> &Arc<Hub> {
+        &self.hub
     }
 
     pub fn name(&self) -> String {
@@ -347,7 +358,103 @@ impl Engine {
             addresses: (self.addrs)().iter().map(|a| a.to_string()).collect(),
             pairing,
             devices,
+            download_dir: self.hub.dest().to_string_lossy().into_owned(),
+            transfers: self.hub.view(),
         }
+    }
+
+    // ------------------------------------------------------------ file transfer control
+
+    fn device_name_of(&self, id: &str) -> String {
+        lock(&self.book).devices.iter().find(|d| d.id == id).map(|d| d.name.clone()).unwrap_or_else(|| "Phone".into())
+    }
+
+    /// Offer these files to a connected phone. Each file is checked now; the phone still has to accept.
+    pub fn send_files(&self, device_id: &str, paths: Vec<PathBuf>) -> Result<(), String> {
+        let cmd = {
+            let c = lock(&self.conns);
+            let conn = c.get(device_id).ok_or("That phone is not connected. Open VEX Connect on the phone and try again.")?;
+            if !conn.xfer_ok {
+                return Err("The VEX Connect app on the phone is too old to receive files. Install the newest version.".into());
+            }
+            conn.cmd.clone()
+        };
+        if paths.is_empty() {
+            return Err("Choose at least one file.".into());
+        }
+        if self.hub.open_count(device_id) >= MAX_ACTIVE_PER_DEVICE {
+            return Err("Too many transfers with this phone at once. Wait for one to finish.".into());
+        }
+        let mut offer = Vec::with_capacity(paths.len());
+        for (i, p) in paths.iter().enumerate() {
+            let shown = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string());
+            let md = std::fs::metadata(p).map_err(|_| format!("Could not read {shown}."))?;
+            if !md.is_file() {
+                return Err(format!("{shown} is not a file. Folders cannot be sent."));
+            }
+            let modified = md.modified().ok().and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as u64);
+            offer.push(OfferFile { idx: i as u32, name: shown, size: md.len(), modified });
+        }
+        let id = self.hub.new_id();
+        let clean = validate_offer(id, &offer, false).map_err(|_| "Those files cannot be sent (too many files, or one is larger than 20 GB).".to_string())?;
+        let now = self.hub.now_ms();
+        self.hub.add(Record {
+            device_id: device_id.to_string(),
+            device_name: self.device_name_of(device_id),
+            id,
+            dir: Dir::Send,
+            st: St::Waiting,
+            files: clean.iter().map(|f| FileRec { name: f.name.clone(), size: f.size, done: 0, state: "waiting".into() }).collect(),
+            reason: None,
+            started_ms: now,
+            finished_ms: None,
+            paths: paths.iter().map(|p| p.to_string_lossy().into_owned()).collect(),
+            folder: None,
+        });
+        let files: Vec<(OfferFile, PathBuf)> = clean.into_iter().zip(paths).collect();
+        if cmd.send(XCmd::StartSend { id, files }).is_err() {
+            self.hub.set_state(device_id, id, St::Failed, Some("The connection to the phone was lost.".into()));
+            return Err("The connection to the phone was lost.".into());
+        }
+        Ok(())
+    }
+
+    /// `accept`, `decline` or `cancel` for the transfer with this key (`<deviceId>:<id>`).
+    pub fn transfer_action(&self, key: &str, action: &str) -> Result<(), String> {
+        let (dev, id) = parse_key(key).ok_or("That transfer no longer exists.")?;
+        let cmd = match action {
+            "accept" => XCmd::Accept { id },
+            "decline" => XCmd::Decline { id },
+            "cancel" => XCmd::Cancel { id },
+            _ => return Err("Unknown action.".into()),
+        };
+        let tx = lock(&self.conns).get(&dev).map(|c| c.cmd.clone());
+        match tx {
+            Some(tx) => tx.send(cmd).map_err(|_| "The connection to the phone was lost.".to_string()),
+            None if action != "accept" && self.hub.is_open(&dev, id) => {
+                self.hub.set_state(&dev, id, St::Cancelled, Some("The phone is not connected.".into()));
+                Ok(())
+            }
+            None => Err("The phone is not connected.".into()),
+        }
+    }
+
+    pub fn retry_transfer(&self, key: &str) -> Result<(), String> {
+        let (dev, paths) = self.hub.retry_info(key)?;
+        self.send_files(&dev, paths)
+    }
+
+    pub fn clear_transfer_history(&self) {
+        self.hub.clear_history();
+    }
+
+    /// The folder shown for a transfer, for "Show in folder". None for an unknown key or a send.
+    pub fn transfer_folder(&self, key: &str) -> Option<String> {
+        self.hub.view().into_iter().find(|t| t.key == key).and_then(|t| t.folder)
+    }
+
+    pub fn set_download_dir(&self, dir: PathBuf) {
+        self.hub.set_dest(dir);
     }
 
     // ------------------------------------------------------------ pairing control
@@ -627,20 +734,21 @@ impl Engine {
             io.write_frame(&t.seal_message(&Message::Revoked)?).await?;
             return Ok(());
         }
-        match t.open_message(&io.read_frame(HELLO_TIMEOUT).await?)? {
-            Message::Hello { protocol, .. } if protocol == PROTOCOL_VERSION => {}
+        let peer_version = match t.open_message(&io.read_frame(HELLO_TIMEOUT).await?)? {
+            Message::Hello { protocol, .. } if (MIN_SESSION_VERSION..=SESSION_VERSION + 8).contains(&protocol) => protocol,
             Message::Hello { .. } => {
                 io.write_frame(&t.seal_message(&Message::Error { code: "version".into() })?).await?;
                 return Err(ConnErr::Link(LinkError::Version(0)));
             }
             _ => return Err(ConnErr::Link(LinkError::Unexpected)),
-        }
-        io.write_frame(&t.seal_message(&Message::Hello { name: self.name(), protocol: PROTOCOL_VERSION })?).await?;
+        };
+        io.write_frame(&t.seal_message(&Message::Hello { name: self.name(), protocol: SESSION_VERSION })?).await?;
 
         let id = device_id(&t.peer_public());
         let token = self.fresh_id();
-        let (tx, mut rx) = mpsc::unbounded_channel();
-        if let Some(old) = lock(&self.conns).insert(id.clone(), Conn { token, tx }) {
+        let (ctl_tx, ctl_rx) = mpsc::unbounded_channel();
+        let (cmd_tx, cmd_rx) = mpsc::unbounded_channel::<XCmd>();
+        if let Some(old) = lock(&self.conns).insert(id.clone(), Conn { token, tx: ctl_tx, cmd: cmd_tx.clone(), xfer_ok: peer_version >= 2 }) {
             // The same phone reconnecting (for example after a Wi-Fi change): the old link is stale.
             let _ = old.tx.send(Ctl::Disconnect);
         }
@@ -649,40 +757,7 @@ impl Engine {
         drop(permit);
         self.notify();
 
-        let mut ping = tokio::time::interval(PING_EVERY);
-        ping.tick().await;
-        let mut n = 0u64;
-        let result: Result<(), ConnErr> = loop {
-            tokio::select! {
-                f = io.read_frame(IDLE_TIMEOUT) => {
-                    let frame = match f { Ok(f) => f, Err(e) => break Err(e) };
-                    match t.open_message(&frame) {
-                        Ok(Message::Ping { n }) => {
-                            if let Err(e) = io.write_frame(&t.seal_message(&Message::Pong { n })?).await { break Err(e); }
-                        }
-                        Ok(Message::Pong { .. }) => {}
-                        Ok(Message::Bye) => break Ok(()),
-                        Ok(Message::Revoked) => {
-                            // The phone removed this PC.
-                            lock(&self.book).forget(&id);
-                            let _ = self.save_book();
-                            break Ok(());
-                        }
-                        Ok(_) => break Err(ConnErr::Link(LinkError::Unexpected)),
-                        Err(e) => break Err(e.into()),
-                    }
-                }
-                c = rx.recv() => {
-                    let msg = match c { Some(Ctl::Revoked) => Message::Revoked, _ => Message::Bye };
-                    let _ = io.write_frame(&t.seal_message(&msg)?).await;
-                    break Ok(());
-                }
-                _ = ping.tick() => {
-                    n += 1;
-                    if let Err(e) = io.write_frame(&t.seal_message(&Message::Ping { n })?).await { break Err(e); }
-                }
-            }
-        };
+        let result = self.session_loop(io, t, &id, ctl_rx, cmd_rx, cmd_tx).await;
         {
             let mut c = lock(&self.conns);
             if c.get(&id).map(|x| x.token) == Some(token) {
@@ -693,6 +768,122 @@ impl Engine {
         let _ = self.save_book();
         self.notify();
         result
+    }
+
+    /// The running session. Reading and writing are separate so a file can flow in both directions at once: the writer
+    /// is the only place that seals messages (so nonces stay in order), and every other part just queues what to send.
+    async fn session_loop<S: AsyncRead + AsyncWrite + Unpin>(
+        self: &Arc<Self>,
+        io: &mut Framed<S>,
+        t: vex_link::transport::Transport,
+        id: &str,
+        mut ctl_rx: mpsc::UnboundedReceiver<Ctl>,
+        mut cmd_rx: mpsc::UnboundedReceiver<XCmd>,
+        cmd_tx: mpsc::UnboundedSender<XCmd>,
+    ) -> Result<(), ConnErr> {
+        let t = Arc::new(Mutex::new(t));
+        let mut dec = std::mem::take(&mut io.dec);
+        let (mut rd, wr) = tokio::io::split(&mut io.io);
+        let (ctrl_tx, ctrl_rx) = mpsc::unbounded_channel::<Out>();
+        let (data_tx, data_rx) = mpsc::channel::<Out>(DATA_QUEUE);
+        let out = OutTx { ctrl: ctrl_tx, data: data_tx };
+        let writer = writer_loop(wr, t.clone(), ctrl_rx, data_rx);
+        tokio::pin!(writer);
+
+        let post: Post = Arc::new(move |c| {
+            let _ = cmd_tx.send(c);
+        });
+        let mut xfer = SessionXfer::new(self.hub.clone(), id.to_string(), self.device_name_of(id), out.clone(), post);
+
+        let mut ping = tokio::time::interval(PING_EVERY);
+        ping.tick().await;
+        let mut n = 0u64;
+        let result: Result<(), ConnErr> = loop {
+            tokio::select! {
+                f = read_frame_from(&mut rd, &mut dec, IDLE_TIMEOUT) => {
+                    let frame = match f { Ok(f) => f, Err(e) => break Err(e) };
+                    let incoming = lock(&t).open_incoming(&frame);
+                    match incoming {
+                        Ok(Incoming::Chunk(c)) => xfer.on_chunk(c).await,
+                        Ok(Incoming::Control(m)) => match m {
+                            Message::Ping { n } => out.control(Message::Pong { n }),
+                            Message::Pong { .. } => {}
+                            Message::Bye => break Ok(()),
+                            Message::Revoked => {
+                                // The phone removed this PC.
+                                lock(&self.book).forget(id);
+                                let _ = self.save_book();
+                                break Ok(());
+                            }
+                            Message::Offer { .. } | Message::Accept { .. } | Message::Decline { .. } | Message::Ack { .. }
+                            | Message::FileDone { .. } | Message::FileResult { .. } | Message::Cancel { .. } => xfer.on_message(m).await,
+                            _ => break Err(ConnErr::Link(LinkError::Unexpected)),
+                        },
+                        Err(e) => break Err(e.into()),
+                    }
+                }
+                Some(c) = cmd_rx.recv() => xfer.on_cmd(c).await,
+                c = ctl_rx.recv() => {
+                    // Say goodbye; the writer ends after sending it, which ends this loop.
+                    let msg = match c { Some(Ctl::Revoked) => Message::Revoked, _ => Message::Bye };
+                    let _ = out.ctrl.send(Out::Last(msg));
+                }
+                w = &mut writer => break w,
+                _ = ping.tick() => {
+                    n += 1;
+                    out.control(Message::Ping { n });
+                }
+            }
+        };
+        xfer.on_disconnect().await;
+        result
+    }
+}
+
+/// The only place that seals messages. Replies and acknowledgements (`ctrl`) always go before file data (`data`).
+async fn writer_loop<W: AsyncWrite + Unpin>(
+    mut wr: W,
+    t: Arc<Mutex<vex_link::transport::Transport>>,
+    mut ctrl: mpsc::UnboundedReceiver<Out>,
+    mut data: mpsc::Receiver<Out>,
+) -> Result<(), ConnErr> {
+    loop {
+        let next = tokio::select! {
+            biased;
+            o = ctrl.recv() => o,
+            o = data.recv() => o,
+        };
+        let Some(next) = next else { return Ok(()) };
+        let (sealed, last) = {
+            let mut g = lock(&t);
+            match next {
+                Out::Msg(m) => (g.seal_message(&m)?, false),
+                Out::Chunk { id, idx, offset, data } => (g.seal_chunk(id, idx, offset, &data)?, false),
+                Out::Last(m) => (g.seal_message(&m)?, true),
+            }
+        };
+        wr.write_all(&frame::encode(&sealed)?).await.map_err(|_| ConnErr::Io)?;
+        if last || ctrl.is_empty() {
+            wr.flush().await.map_err(|_| ConnErr::Io)?;
+        }
+        if last {
+            return Ok(());
+        }
+    }
+}
+
+/// Read one frame from a stream, keeping unread bytes in `dec`. Returns when a whole frame is there.
+async fn read_frame_from<R: AsyncRead + Unpin>(rd: &mut R, dec: &mut FrameDecoder, limit: Duration) -> Result<Vec<u8>, ConnErr> {
+    let mut buf = [0u8; 16 * 1024];
+    loop {
+        if let Some(f) = dec.next_frame()? {
+            return Ok(f);
+        }
+        let n = tokio::time::timeout(limit, rd.read(&mut buf)).await.map_err(|_| ConnErr::Timeout)?.map_err(|_| ConnErr::Io)?;
+        if n == 0 {
+            return Err(ConnErr::Closed);
+        }
+        dec.push(&buf[..n]);
     }
 }
 
@@ -752,6 +943,8 @@ mod tests {
                 n.fetch_add(1, Ordering::SeqCst);
             }),
             allow_loopback: true,
+            downloads: dir.join("downloads"),
+            free_space: Arc::new(|_| None),
         })
         .unwrap()
     }
@@ -886,7 +1079,7 @@ mod tests {
         assert_eq!(again.tls.fingerprint, r.engine.tls.fingerprint);
         let (mut p, mut t) = session(&again, &phone, &again.identity.public).await.expect("session reply");
         let hello = t.open_message(&p.recv().await.unwrap()).unwrap();
-        assert_eq!(hello, Message::Hello { name: "Test PC".into(), protocol: 1 });
+        assert_eq!(hello, Message::Hello { name: "Test PC".into(), protocol: vex_link::SESSION_VERSION });
     }
 
     #[tokio::test]

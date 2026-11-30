@@ -28,6 +28,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import com.vex.connect.core.link.transfer.TransferLink
+import com.vex.connect.core.link.transfer.TransferManager
+import uniffi.vex_link_ffi.IncomingMessage
 import uniffi.vex_link_ffi.LinkFailure
 import uniffi.vex_link_ffi.SessionClient
 import uniffi.vex_link_ffi.SessionMessage
@@ -49,6 +52,7 @@ class LinkManager(
     private val identitySecret: () -> ByteArray,
     private val discovery: NsdDiscovery,
     private val phoneName: suspend () -> String,
+    private val transfer: TransferManager,
     private val clockMillis: () -> Long = System::currentTimeMillis,
 ) {
     private val _links = MutableStateFlow<Map<String, DeviceLink>>(emptyMap())
@@ -61,6 +65,20 @@ class LinkManager(
 
     private class Live(val client: SessionClient, val io: FrameIo)
 
+    /**
+     * What the transfer logic may do with one live link. Every message is sealed and written under one lock
+     * ([FrameIo.send]), so messages reach the wire in the order they were numbered even when the reader answers a ping
+     * while another thread streams file data.
+     */
+    private class LiveLink(
+        private val client: SessionClient,
+        private val io: FrameIo,
+        override val peerProtocol: Int,
+    ) : TransferLink {
+        override fun control(message: SessionMessage) = io.send { client.seal(message) }
+        override fun chunk(id: Int, idx: Int, offset: Long, data: ByteArray) = io.send { client.sealChunk(id, idx, offset, data) }
+    }
+
     private val workers = ConcurrentHashMap<String, Job>()
     private val held = ConcurrentHashMap.newKeySet<String>()
     private val live = ConcurrentHashMap<String, Live>()
@@ -69,6 +87,8 @@ class LinkManager(
 
     init {
         scope.launch { devices.devices.collect { sync(it) } }
+        // A link that was kept open for a transfer after the app left the screen is closed when the last transfer ends.
+        scope.launch { transfer.active.collect { if (!visible) stopIdleWorkers() } }
     }
 
     /** Called with true when the app comes to the screen and false when it leaves. */
@@ -79,9 +99,17 @@ class LinkManager(
             scope.launch { sync(devices.snapshot()) }
         } else {
             discovery.stop()
-            workers.keys.toList().forEach { stopWorker(it, politely = true) }
-            _links.update { cur -> cur.filterValues { l -> l.held } }
+            stopIdleWorkers()
         }
+    }
+
+    /**
+     * The app is off screen: links are closed politely, except those with a transfer still running. Those stay up until the
+     * transfer ends (Android may still suspend the app; the transfer then fails and its partial file is kept for next time).
+     */
+    private fun stopIdleWorkers() {
+        workers.keys.toList().filter { !transfer.hasActive(it) }.forEach { stopWorker(it, politely = true) }
+        _links.update { cur -> cur.filter { (id, l) -> l.held || id in workers.keys } }
     }
 
     fun disconnect(id: String) {
@@ -100,7 +128,7 @@ class LinkManager(
     suspend fun remove(id: String) {
         withContext(Dispatchers.IO) {
             live[id]?.let { l ->
-                runCatching { l.io.write(l.client.seal(SessionMessage.Revoked)) }
+                runCatching { l.io.send { l.client.seal(SessionMessage.Revoked) } }
             }
         }
         held.remove(id)
@@ -137,7 +165,7 @@ class LinkManager(
         val job = workers.remove(id)
         val l = live.remove(id)
         scope.launch(Dispatchers.IO) {
-            if (politely && l != null) runCatching { l.io.write(l.client.seal(SessionMessage.Bye)) }
+            if (politely && l != null) runCatching { l.io.send { l.client.seal(SessionMessage.Bye) } }
             job?.cancel()
             l?.io?.close()
         }
@@ -156,6 +184,7 @@ class LinkManager(
         var failures = 0
         var first = true
         while (currentCoroutineContext().isActive) {
+            if (!visible && !transfer.hasActive(id)) return
             val device = devices.get(id) ?: return
             setLink(id, DeviceLink(LinkPhase.Connecting))
             val outcome = try {
@@ -226,14 +255,15 @@ class LinkManager(
         val job = currentCoroutineContext()[Job]
         val closer = job?.invokeOnCompletion { if (it != null) io.close() }
         var mine: Live? = null
+        var link: TransferLink? = null
         try {
             io.write(client.firstMessage())
             val reply = io.read()
                 ?: return@withContext Outcome.Ended("This PC does not recognise this phone. Remove it here and pair again.", false)
             runCatching { io.write(client.finish(reply, phoneName())) }
             val second = io.read() ?: return@withContext Outcome.Ended("The PC closed the connection", false)
-            when (val m = client.open(second)) {
-                is SessionMessage.Hello -> {}
+            val peerProtocol = when (val m = client.open(second)) {
+                is SessionMessage.Hello -> m.protocol.toInt()
                 is SessionMessage.Revoked -> return@withContext Outcome.RemovedByPc
                 else -> return@withContext Outcome.Ended("The PC sent an unexpected message", false)
             }
@@ -241,6 +271,9 @@ class LinkManager(
             val l = Live(client, io)
             mine = l
             live[device.id] = l
+            val tlink = LiveLink(client, io, peerProtocol)
+            link = tlink
+            transfer.attach(device.id, device.name, tlink)
             devices.touch(device.id, clockMillis(), chosen.first, chosen.second)
             setLink(device.id, DeviceLink(LinkPhase.Connected))
 
@@ -250,7 +283,7 @@ class LinkManager(
                     while (isActive) {
                         delay(15_000)
                         n += 1UL
-                        runCatching { io.write(client.seal(SessionMessage.Ping(n))) }
+                        runCatching { io.send { client.seal(SessionMessage.Ping(n)) } }
                     }
                 }
                 val ended: Outcome = try {
@@ -260,13 +293,18 @@ class LinkManager(
                         result = if (frame == null) {
                             Outcome.Ended("Disconnected", true)
                         } else {
-                            when (val m = client.open(frame)) {
-                                is SessionMessage.Ping -> { io.write(client.seal(SessionMessage.Pong(m.n))); null }
-                                is SessionMessage.Pong -> null
-                                is SessionMessage.Bye -> Outcome.Ended("The PC disconnected", true)
-                                is SessionMessage.Revoked -> Outcome.RemovedByPc
-                                is SessionMessage.Error -> Outcome.Ended("The PC reported an error", true)
-                                is SessionMessage.Hello -> Outcome.Ended("Unexpected message from the PC", true)
+                            when (val inc = client.openIncoming(frame)) {
+                                is IncomingMessage.Chunk -> { transfer.onIncoming(device.id, inc); null }
+                                is IncomingMessage.Control -> when (val m = inc.message) {
+                                    is SessionMessage.Ping -> { io.send { client.seal(SessionMessage.Pong(m.n)) }; null }
+                                    is SessionMessage.Pong -> null
+                                    is SessionMessage.Bye -> Outcome.Ended("The PC disconnected", true)
+                                    is SessionMessage.Revoked -> Outcome.RemovedByPc
+                                    is SessionMessage.Error -> Outcome.Ended("The PC reported an error", true)
+                                    is SessionMessage.Hello -> Outcome.Ended("Unexpected message from the PC", true)
+                                    // Offer, Accept, Decline, Ack, FileDone, FileResult, Cancel: file transfer.
+                                    else -> { transfer.onMessage(device.id, m); null }
+                                }
                             }
                         }
                     }
@@ -278,6 +316,8 @@ class LinkManager(
             }
         } finally {
             closer?.dispose()
+            // Running transfers fail now (partial downloads are kept so they can continue next time).
+            link?.let { transfer.detach(device.id, it) }
             mine?.let { live.remove(device.id, it) }
             io.close()
             runCatching { client.close() }

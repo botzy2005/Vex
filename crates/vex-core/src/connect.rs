@@ -172,6 +172,43 @@ pub struct PairingView {
     pub message: Option<String>,
 }
 
+/// One file inside a transfer, as the page shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileView {
+    pub name: String,
+    pub size: u64,
+    pub done: u64,
+    /// `waiting`, `active`, `done`, `failed`, `skipped`.
+    pub state: String,
+}
+
+/// One transfer (a batch of files in one direction with one phone). Active ones update live; finished ones are the history.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransferView {
+    /// Unique across devices: `<deviceId>:<id>`. Commands take this value.
+    pub key: String,
+    pub device_id: String,
+    pub device_name: String,
+    /// `send` (PC to phone) or `receive`.
+    pub direction: String,
+    /// `offered` (waiting for you), `waiting` (waiting for the phone), `active`, `done`, `failed`, `cancelled`, `declined`.
+    pub state: String,
+    pub files: Vec<FileView>,
+    pub total_bytes: u64,
+    pub done_bytes: u64,
+    pub speed_bps: u64,
+    pub eta_secs: Option<u64>,
+    pub reason: Option<String>,
+    pub started_ms: u64,
+    pub finished_ms: Option<u64>,
+    /// Only a send whose files are still on this PC can be retried from here.
+    pub can_retry: bool,
+    /// Folder the files were (or will be) saved in, for received transfers.
+    pub folder: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectStatus {
@@ -183,6 +220,9 @@ pub struct ConnectStatus {
     pub addresses: Vec<String>,
     pub pairing: Option<PairingView>,
     pub devices: Vec<DeviceView>,
+    /// The folder received files are saved in (the default when none was chosen).
+    pub download_dir: String,
+    pub transfers: Vec<TransferView>,
 }
 
 #[cfg(test)]

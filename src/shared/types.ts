@@ -97,6 +97,8 @@ export interface Settings {
     /** Empty means this computer's name. */
     deviceName: string;
     port: number;
+    /** Where received files are saved. Empty means Downloads\VEX Connect. */
+    downloadDir: string;
   };
   launcher: {
     enabled: boolean;
@@ -603,8 +605,44 @@ export interface ConnectPairing {
   message: string | null;
 }
 
+export type ConnectFileState = 'waiting' | 'active' | 'done' | 'failed' | 'skipped';
+export interface ConnectFile {
+  name: string;
+  size: number;
+  done: number;
+  state: ConnectFileState;
+}
+
+/** `offered`: the phone wants to send and waits for you. `waiting`: you offered and the phone has not answered. */
+export type ConnectTransferState = 'offered' | 'waiting' | 'active' | 'done' | 'failed' | 'cancelled' | 'declined';
+
+/** One batch of files in one direction with one phone. Finished ones are the history. */
+export interface ConnectTransfer {
+  /** `<deviceId>:<id>`; every transfer command takes this. */
+  key: string;
+  deviceId: string;
+  deviceName: string;
+  /** `send` is PC to phone. */
+  direction: 'send' | 'receive';
+  state: ConnectTransferState;
+  files: ConnectFile[];
+  totalBytes: number;
+  doneBytes: number;
+  speedBps: number;
+  etaSecs: number | null;
+  reason: string | null;
+  startedMs: number;
+  finishedMs: number | null;
+  /** Only a send whose files are still on this PC can be retried. */
+  canRetry: boolean;
+  folder: string | null;
+}
+
 export interface ConnectStatus {
   enabled: boolean;
+  /** Where received files go (the effective folder, never empty). */
+  downloadDir: string;
+  transfers: ConnectTransfer[];
   listening: boolean;
   port: number;
   name: string;

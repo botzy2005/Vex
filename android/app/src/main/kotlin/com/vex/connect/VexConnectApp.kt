@@ -14,6 +14,12 @@ import com.vex.connect.core.link.IdentityStore
 import com.vex.connect.core.link.LinkManager
 import com.vex.connect.core.link.NsdDiscovery
 import com.vex.connect.core.link.PairingRunner
+import com.vex.connect.core.link.transfer.FileStore
+import com.vex.connect.core.link.transfer.NativeTransferCore
+import com.vex.connect.core.link.transfer.SafFileStore
+import com.vex.connect.core.link.transfer.TransferManager
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import com.vex.connect.diagnostics.CrashRecorder
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -46,7 +52,24 @@ class AppContainer(context: Context, val crashes: CrashRecorder) {
     private val phoneName: suspend () -> String = { settings.settings.first().deviceName ?: Build.MODEL }
 
     val discovery: NsdDiscovery by lazy { NsdDiscovery(appContext, onError = { crashes.record(it, fatal = false) }) }
-    val links: LinkManager by lazy { LinkManager(appScope, devices, identitySecret, discovery, phoneName) }
+    val files: FileStore by lazy { SafFileStore(appContext) }
+    val transferManager: TransferManager by lazy { TransferManager(appScope, transfers, settings, files, NativeTransferCore()) }
+    val links: LinkManager by lazy { LinkManager(appScope, devices, identitySecret, discovery, phoneName, transferManager) }
+
+    private val _shared = MutableStateFlow<List<String>>(emptyList())
+
+    /** Files other apps shared with VEX Connect (through the Android share sheet), waiting for the user to pick a PC. */
+    val shared: StateFlow<List<String>> = _shared
+
+    fun setShared(uris: List<String>) {
+        _shared.value = uris
+    }
+
+    /** Called once when the app process starts. */
+    fun start() {
+        // Transfers that were running when the app was closed can never finish: they are listed as failed.
+        appScope.launch { transferManager.recoverAfterRestart() }
+    }
     val pairing: PairingRunner by lazy { PairingRunner(appScope, identitySecret, phoneName, devices) }
 }
 
@@ -57,6 +80,6 @@ class VexConnectApp : Application() {
     override fun onCreate() {
         super.onCreate()
         val crashes = CrashRecorder(this).also { it.install() }
-        container = AppContainer(this, crashes)
+        container = AppContainer(this, crashes).also { it.start() }
     }
 }

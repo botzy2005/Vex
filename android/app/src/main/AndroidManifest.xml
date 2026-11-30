@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Stage 2 permissions, each with one purpose (docs/VEX_CONNECT_ARCHITECTURE.md, section 8.1):
+    <!-- Permissions (no storage permission: files and folders are chosen with Android's own pickers). Stage 2/3 permissions, each with one purpose (docs/VEX_CONNECT_ARCHITECTURE.md, section 8.1):
          INTERNET: talk to your own PC over the local network (no servers, nothing leaves your network yet).
          ACCESS_NETWORK_STATE: tell "no Wi-Fi" apart from "PC not found".
          CAMERA: scan the pairing QR code. Asked only when you tap Scan; pairing also works by pasting the code. -->
@@ -22,10 +22,23 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- The Android share sheet: "Share" in Gallery, Files and other apps lists VEX Connect. No permission is needed:
+                 the sharing app grants read access to exactly the files being shared. Nothing is sent until you pick a PC. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
     </application>

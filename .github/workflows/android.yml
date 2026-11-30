@@ -96,7 +96,7 @@ jobs:
           fi
 
       - name: Unit tests
-        run: gradle --no-daemon --stacktrace :core:domain:test :core:data:testDebugUnitTest :core:designsystem:testDebugUnitTest :app:testDebugUnitTest
+        run: gradle --no-daemon --stacktrace :core:domain:test :core:data:testDebugUnitTest :core:link:testDebugUnitTest :core:designsystem:testDebugUnitTest :app:testDebugUnitTest
 
       - name: Build the debug APK
         run: gradle --no-daemon --stacktrace :app:assembleDebug

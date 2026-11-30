@@ -12,7 +12,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * identity key lives in an Android-Keystore-encrypted file (see core/link IdentityStore). What is stored per PC is public
  * information: its public key, the fingerprint of its TLS certificate and where it was last reached.
  */
-@Database(entities = [DeviceEntity::class, TransferEntity::class], version = 2, exportSchema = true)
+@Database(entities = [DeviceEntity::class, TransferEntity::class], version = 3, exportSchema = true)
 abstract class VexDatabase : RoomDatabase() {
     abstract fun deviceDao(): DeviceDao
     abstract fun transferDao(): TransferDao
@@ -20,7 +20,7 @@ abstract class VexDatabase : RoomDatabase() {
     companion object {
         fun create(context: Context): VexDatabase =
             Room.databaseBuilder(context.applicationContext, VexDatabase::class.java, "vex-connect.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
     }
 }
@@ -37,5 +37,19 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
                 "`paired_at` INTEGER NOT NULL, `last_seen` INTEGER, `public_key` TEXT NOT NULL, `tls_fingerprint` TEXT NOT NULL, " +
                 "`last_address` TEXT, `last_port` INTEGER, PRIMARY KEY(`id`))",
         )
+    }
+}
+
+/**
+ * Stage 3: transfer rows gain the paired PC's id, a group id (the files of one transfer), the bytes moved, an error text and
+ * the source of a sent file (so it can be sent again). Existing history rows are kept; new columns get neutral defaults.
+ */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `transfers` ADD COLUMN `device_id` TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE `transfers` ADD COLUMN `group_id` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE `transfers` ADD COLUMN `bytes_done` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE `transfers` ADD COLUMN `error` TEXT")
+        db.execSQL("ALTER TABLE `transfers` ADD COLUMN `source_uri` TEXT")
     }
 }

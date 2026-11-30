@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useBackend, useSettings, useSubscription } from '../backend/hooks';
 import type { ConnectDevice, ConnectPairing, ConnectStatus } from '../shared/types';
+import { SaveFolder, TransfersPanel } from './Transfers';
 
 function seen(ms: number | null): string {
   if (!ms) return 'Never connected';
@@ -110,6 +111,7 @@ function DeviceRow({ d, run }: { d: ConnectDevice; run: (f: () => Promise<void>)
         ) : (
           <>
             <button className="cx-btn" data-testid="cx-rename" onClick={() => setEditing(true)}>Rename</button>
+            <button className="cx-btn primary" data-testid="cx-send" disabled={!d.connected} title={d.connected ? 'Choose files to send to this phone' : 'Connect the phone first: open VEX Connect on it'} onClick={() => run(() => backend.connectPickAndSend(d.id))}>Send files…</button>
             {d.connected && <button className="cx-btn" data-testid="cx-disconnect" onClick={() => run(() => backend.connectDisconnectDevice(d.id))}>Disconnect</button>}
             <button className="cx-btn danger" data-testid="cx-remove" onClick={() => setConfirmRemove(true)}>Remove</button>
           </>
@@ -182,6 +184,12 @@ export function ConnectApp() {
             <ul className="cx-list" data-testid="cx-devices">
               {status.devices.map((d) => <DeviceRow key={d.id} d={d} run={run} />)}
             </ul>
+          )}
+          {status.devices.length > 0 && (
+            <>
+              <TransfersPanel status={status} run={run} />
+              <SaveFolder status={status} run={run} />
+            </>
           )}
         </>
       )}

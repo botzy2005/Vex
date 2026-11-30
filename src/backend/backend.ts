@@ -265,5 +265,17 @@ export interface Backend {
   connectDisconnectDevice(id: string): Promise<void>;
   /** Remove a phone's trust. It is told, now or the next time it connects. */
   connectRevokeDevice(id: string): Promise<void>;
+  /** Choose files in a native dialog and offer them to this phone. Choosing nothing is not an error. */
+  connectPickAndSend(deviceId: string): Promise<void>;
+  /** Choose the folder for received files. Resolves to the folder, or null when the dialog was closed. */
+  connectChooseDownloadDir(): Promise<string | null>;
+  /** Answer or stop one transfer. */
+  connectTransferAction(key: string, action: 'accept' | 'decline' | 'cancel'): Promise<void>;
+  /** Offer the same files again (a failed or cancelled send whose files are still here). */
+  connectRetryTransfer(key: string): Promise<void>;
+  /** Forget finished transfers. Received files are not deleted. */
+  connectClearTransfers(): Promise<void>;
+  /** Show the folder of a received transfer in Explorer. */
+  connectOpenFolder(key: string): Promise<void>;
   onConnectChanged(cb: () => void): Promise<Unsub>;
 }

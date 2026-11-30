@@ -8,6 +8,13 @@ import com.vex.connect.core.domain.model.AppSettings
 import com.vex.connect.core.domain.model.PairedDevice
 import com.vex.connect.core.domain.model.ThemeMode
 import com.vex.connect.core.domain.model.TransferRecord
+import com.vex.connect.core.domain.model.ActiveTransfer
+import com.vex.connect.core.domain.model.IncomingOffer
+import com.vex.connect.core.domain.model.LinkPhase
+import com.vex.connect.core.domain.util.isUnfinished
+import com.vex.connect.core.link.transfer.FileStore
+import com.vex.connect.core.link.transfer.TransferManager
+import kotlinx.coroutines.Dispatchers
 import com.vex.connect.core.domain.model.ConnectionState
 import com.vex.connect.core.domain.model.DeviceLink
 import com.vex.connect.core.domain.model.LinkNotice
@@ -125,22 +132,75 @@ class PairViewModel(private val runner: PairingRunner) : ViewModel() {
     }
 }
 
+/** A connected PC a transfer can be sent to. */
+data class PcChoice(val id: String, val name: String)
+
 data class TransfersUiState(
     val filter: TransferFilter = TransferFilter.All,
+    /** Finished transfers (and history), already filtered. Rows that are still running are shown as [active] instead. */
     val items: List<TransferRecord> = emptyList(),
     /** True when there is no history at all (as opposed to the filter hiding everything). */
     val historyEmpty: Boolean = true,
+    val active: List<ActiveTransfer> = emptyList(),
+    val offers: List<IncomingOffer> = emptyList(),
+    /** PCs that are connected right now (files can only be sent to these). */
+    val connected: List<PcChoice> = emptyList(),
+    /** Readable name of the folder received files go to, or null when none was chosen yet. */
+    val folderLabel: String? = null,
+    val folderChosen: Boolean = false,
+    val message: String? = null,
 )
 
 /** Pure, so it is unit-tested without Android. */
-fun buildTransfersState(filter: TransferFilter, all: List<TransferRecord>) =
-    TransfersUiState(filter = filter, items = filter.apply(all), historyEmpty = all.isEmpty())
+fun buildTransfersState(filter: TransferFilter, all: List<TransferRecord>): TransfersUiState {
+    // A row that is still unfinished belongs to a transfer shown in the "running" list, not in the history.
+    val finished = all.filter { !isUnfinished(it.status) }
+    return TransfersUiState(filter = filter, items = filter.apply(finished), historyEmpty = finished.isEmpty())
+}
 
-class TransfersViewModel(private val repo: TransferRepository) : ViewModel() {
+/** The PCs a file can be sent to: paired, and with a live link. */
+fun connectedChoices(devices: List<PairedDevice>, links: Map<String, DeviceLink>): List<PcChoice> =
+    devices.distinctBy { it.id }.filter { links[it.id]?.phase == LinkPhase.Connected }.map { PcChoice(it.id, it.name) }
+
+class TransfersViewModel(
+    private val repo: TransferRepository,
+    private val manager: TransferManager,
+    private val links: LinkManager,
+    private val devices: DeviceRepository,
+    private val settings: SettingsRepository,
+    private val files: FileStore,
+    private val shared: StateFlow<List<String>>,
+    private val setShared: (List<String>) -> Unit,
+) : ViewModel() {
     private val filter = MutableStateFlow(TransferFilter.All)
+
+    /** How many files other apps shared with VEX Connect and are waiting for a PC to be chosen. */
+    val sharedCount: StateFlow<Int> = shared.map { it.size }.stateIn(viewModelScope, SHARE, 0)
+
+    /** Sends the shared files to the chosen PC, then forgets them. */
+    fun sendShared(deviceId: String) {
+        val uris = shared.value
+        setShared(emptyList())
+        if (uris.isNotEmpty()) send(deviceId, uris)
+    }
+
+    fun dropShared() = setShared(emptyList())
+
+    private val live = combine(manager.active, manager.offers, manager.message) { a, o, m -> Triple(a, o, m) }
+    private val where = combine(devices.devices, links.links, settings.settings) { d, l, s -> Triple(d, l, s) }
+
     val state: StateFlow<TransfersUiState> =
-        combine(filter, repo.transfers) { f, all -> buildTransfersState(f, all) }
-            .stateIn(viewModelScope, SHARE, TransfersUiState())
+        combine(filter, repo.transfers, live, where) { f, all, (active, offers, message), (devs, linkMap, s) ->
+            val folder = s.receiveFolderUri
+            buildTransfersState(f, all).copy(
+                active = active,
+                offers = offers,
+                connected = connectedChoices(devs, linkMap),
+                folderLabel = folder?.let { files.folderLabel(it) },
+                folderChosen = folder != null,
+                message = message,
+            )
+        }.stateIn(viewModelScope, SHARE, TransfersUiState())
 
     fun setFilter(f: TransferFilter) {
         filter.value = f
@@ -148,6 +208,47 @@ class TransfersViewModel(private val repo: TransferRepository) : ViewModel() {
 
     fun clearHistory() {
         viewModelScope.launch { repo.clearHistory() }
+    }
+
+    /** Sends the picked files to a PC. Reading the file names and sizes happens off the main thread. */
+    fun send(deviceId: String, uris: List<String>) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val picked = uris.mapNotNull { files.stat(it) }
+            val problem = when {
+                picked.isEmpty() -> "None of the chosen files could be read."
+                else -> manager.send(deviceId, picked)
+            }
+            if (problem != null) notify(problem)
+            else if (picked.size < uris.size) notify("${uris.size - picked.size} of the chosen files could not be read and were skipped.")
+        }
+    }
+
+    private fun notify(text: String) = manager.postMessage(text)
+
+    fun cancel(key: String) = manager.cancel(key)
+    fun decline(key: String) = manager.decline(key)
+
+    fun accept(key: String) {
+        viewModelScope.launch(Dispatchers.IO) { manager.accept(key)?.let(::notify) }
+    }
+
+    fun retry(recordId: Long) {
+        viewModelScope.launch(Dispatchers.IO) { manager.retry(recordId)?.let(::notify) }
+    }
+
+    fun dismissMessage() = manager.clearMessage()
+
+    /** The user picked a folder in Android's folder picker (the screen already asked Android to keep the permission). */
+    fun setFolder(uri: String) {
+        viewModelScope.launch { settings.setReceiveFolder(uri) }
+    }
+
+    /** Chooses the folder, then accepts the waiting offer (the "Choose folder and accept" button). */
+    fun setFolderAndAccept(uri: String, key: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            settings.setReceiveFolder(uri)
+            manager.accept(key)?.let(::notify)
+        }
     }
 }
 
@@ -194,7 +295,7 @@ class AppViewModelFactory(private val c: AppContainer) : ViewModelProvider.Facto
             modelClass.isAssignableFrom(HomeViewModel::class.java) -> HomeViewModel(c.devices, c.transfers, c.links)
             modelClass.isAssignableFrom(DevicesViewModel::class.java) -> DevicesViewModel(c.devices, c.settings, c.links, c.discovery)
             modelClass.isAssignableFrom(PairViewModel::class.java) -> PairViewModel(c.pairing)
-            modelClass.isAssignableFrom(TransfersViewModel::class.java) -> TransfersViewModel(c.transfers)
+            modelClass.isAssignableFrom(TransfersViewModel::class.java) -> TransfersViewModel(c.transfers, c.transferManager, c.links, c.devices, c.settings, c.files, c.shared, c::setShared)
             modelClass.isAssignableFrom(SettingsViewModel::class.java) -> SettingsViewModel(c.settings)
             else -> throw IllegalArgumentException("Unknown ViewModel: ${modelClass.name}")
         }

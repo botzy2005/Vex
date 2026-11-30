@@ -37,6 +37,10 @@ struct Rig {
 }
 
 fn rig_in(dir: std::path::PathBuf, secrets: Arc<dyn SecretStore>, clock: Arc<AtomicU64>) -> Rig {
+    rig_with_space(dir, secrets, clock, Arc::new(|_| None))
+}
+
+fn rig_with_space(dir: std::path::PathBuf, secrets: Arc<dyn SecretStore>, clock: Arc<AtomicU64>, free_space: super::hub::FreeSpaceFn) -> Rig {
     let c = clock.clone();
     let engine = Engine::new(EngineConfig {
         dir: dir.clone(),
@@ -47,6 +51,8 @@ fn rig_in(dir: std::path::PathBuf, secrets: Arc<dyn SecretStore>, clock: Arc<Ato
         addrs: Arc::new(|| vec!["192.168.1.20".parse().unwrap()]),
         notify: Arc::new(|| {}),
         allow_loopback: true,
+        downloads: dir.join("downloads"),
+        free_space,
     })
     .unwrap();
     engine.set_run_state(true, true, None);
@@ -271,7 +277,7 @@ async fn trusted_phone_reconnects_pings_and_can_be_disconnected() {
     let phone = pair(&r.engine, &tokio::runtime::Handle::current(), "Nord").await;
     let (mut p, mut t) = session(&r.engine, &phone).await.expect("trusted phone is answered");
     let hello = t.open_message(&p.recv().await.unwrap()).unwrap();
-    assert!(matches!(hello, Message::Hello { protocol: 1, .. }));
+    assert!(matches!(hello, Message::Hello { protocol, .. } if protocol == vex_link::SESSION_VERSION));
     settle().await;
     assert!(r.engine.status().devices[0].connected);
     p.send(&t.seal_message(&Message::Ping { n: 7 }).unwrap()).await;
@@ -473,3 +479,5 @@ async fn real_tls_with_a_pinned_certificate() {
     ps.handle(&info.unwrap()).unwrap();
     assert!(matches!(ps.state(), PairingState::WaitingForUser { .. }));
 }
+
+mod transfer_tests;

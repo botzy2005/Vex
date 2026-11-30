@@ -87,6 +87,7 @@
   "connect": {
     "enabled": false,
     "deviceName": "",
-    "port": 47821
+    "port": 47821,
+    "downloadDir": ""
   }
 }

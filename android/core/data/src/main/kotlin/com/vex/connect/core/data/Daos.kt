@@ -35,9 +35,24 @@ interface DeviceDao {
 
 @Dao
 interface TransferDao {
-    @Query("SELECT * FROM transfers ORDER BY started_at DESC")
+    @Query("SELECT * FROM transfers ORDER BY started_at DESC, id DESC")
     fun observeAll(): Flow<List<TransferEntity>>
 
-    @Query("DELETE FROM transfers")
-    suspend fun clear()
+    @Query("SELECT * FROM transfers WHERE id = :id")
+    suspend fun find(id: Long): TransferEntity?
+
+    @Insert
+    suspend fun insert(row: TransferEntity): Long
+
+    @Query("UPDATE transfers SET status = 'InProgress' WHERE id = :id AND status = 'Queued'")
+    suspend fun markStarted(id: Long)
+
+    @Query("UPDATE transfers SET status = :status, bytes_done = :bytesDone, finished_at = :finishedAt, error = :error WHERE id = :id")
+    suspend fun finish(id: Long, status: String, bytesDone: Long, finishedAt: Long, error: String?)
+
+    @Query("UPDATE transfers SET status = 'Failed', finished_at = :now, error = :reason WHERE status IN ('Queued', 'InProgress', 'Paused')")
+    suspend fun failUnfinished(now: Long, reason: String): Int
+
+    @Query("DELETE FROM transfers WHERE status NOT IN ('Queued', 'InProgress', 'Paused')")
+    suspend fun clearFinished()
 }

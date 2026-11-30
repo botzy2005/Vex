@@ -42,7 +42,7 @@ fun VexApp(container: AppContainer, onSystemBars: (dark: Boolean) -> Unit) {
                     val scope = rememberCoroutineScope()
                     OnboardingScreen(onDone = { scope.launch { rootVm.finishOnboarding() } })
                 }
-                Stage.Main -> MainScaffold(factory = factory)
+                Stage.Main -> MainScaffold(factory = factory, shared = container.shared)
             }
         }
     }

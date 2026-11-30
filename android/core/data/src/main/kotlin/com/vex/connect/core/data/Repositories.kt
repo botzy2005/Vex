@@ -12,6 +12,7 @@ import com.vex.connect.core.domain.model.AppSettings
 import com.vex.connect.core.domain.model.PairedDevice
 import com.vex.connect.core.domain.model.ThemeMode
 import com.vex.connect.core.domain.model.TransferRecord
+import com.vex.connect.core.domain.model.TransferStatus
 import com.vex.connect.core.domain.repository.DeviceRepository
 import com.vex.connect.core.domain.repository.SettingsRepository
 import com.vex.connect.core.domain.repository.TransferRepository
@@ -27,6 +28,7 @@ internal object SettingKeys {
     val theme = stringPreferencesKey("theme_mode")
     val deviceName = stringPreferencesKey("device_name")
     val onboardingDone = booleanPreferencesKey("onboarding_done")
+    val receiveFolder = stringPreferencesKey("receive_folder_uri")
 }
 
 /** Pure mapping, so it can be unit-tested without Android. A damaged or unknown value falls back to the default. */
@@ -34,6 +36,7 @@ internal fun Preferences.toAppSettings(): AppSettings = AppSettings(
     themeMode = this[SettingKeys.theme]?.let { name -> ThemeMode.entries.firstOrNull { it.name == name } } ?: ThemeMode.Dark,
     deviceName = this[SettingKeys.deviceName]?.let(::sanitizeDeviceName),
     onboardingDone = this[SettingKeys.onboardingDone] ?: false,
+    receiveFolderUri = this[SettingKeys.receiveFolder]?.takeIf { it.isNotBlank() },
 )
 
 class DataStoreSettingsRepository(context: Context) : SettingsRepository {
@@ -55,6 +58,10 @@ class DataStoreSettingsRepository(context: Context) : SettingsRepository {
     override suspend fun setOnboardingDone(done: Boolean) {
         store.edit { it[SettingKeys.onboardingDone] = done }
     }
+
+    override suspend fun setReceiveFolder(uri: String?) {
+        store.edit { if (uri.isNullOrBlank()) it.remove(SettingKeys.receiveFolder) else it[SettingKeys.receiveFolder] = uri }
+    }
 }
 
 class RoomDeviceRepository(private val dao: DeviceDao) : DeviceRepository {
@@ -70,5 +77,11 @@ class RoomDeviceRepository(private val dao: DeviceDao) : DeviceRepository {
 
 class RoomTransferRepository(private val dao: TransferDao) : TransferRepository {
     override val transfers: Flow<List<TransferRecord>> = dao.observeAll().map { list -> list.map { it.toDomain() } }
-    override suspend fun clearHistory() = dao.clear()
+    override suspend fun insert(record: TransferRecord): Long = dao.insert(record.copy(id = 0).toEntity())
+    override suspend fun finish(id: Long, status: TransferStatus, bytesDone: Long, finishedAtMillis: Long, error: String?) =
+        dao.finish(id, status.name, bytesDone, finishedAtMillis, error?.take(300))
+    override suspend fun markStarted(id: Long) = dao.markStarted(id)
+    override suspend fun failUnfinished(nowMillis: Long, reason: String): Int = dao.failUnfinished(nowMillis, reason)
+    override suspend fun get(id: Long): TransferRecord? = dao.find(id)?.toDomain()
+    override suspend fun clearHistory() = dao.clearFinished()
 }

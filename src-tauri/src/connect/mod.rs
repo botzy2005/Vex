@@ -2,6 +2,8 @@
 //! Off by default; while off nothing listens and nothing is advertised.
 
 pub mod engine;
+pub mod hub;
+pub mod xfer;
 pub mod tls;
 
 use engine::{Engine, EngineConfig};
@@ -12,6 +14,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_dialog::DialogExt;
 use tokio::{sync::watch, task::JoinSet};
 use vex_core::{connect::ConnectStatus, secrets::SecretStore, settings::Connect};
 
@@ -41,8 +44,38 @@ pub fn lan_addresses() -> Vec<IpAddr> {
     v
 }
 
+/// `Downloads\VEX Connect` unless the user chose another folder.
+fn default_downloads(app: &AppHandle) -> PathBuf {
+    app.path().download_dir().unwrap_or_else(|_| std::env::temp_dir()).join("VEX Connect")
+}
+
+#[cfg(windows)]
+fn free_space(dir: &std::path::Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::{core::PCWSTR, Win32::Storage::FileSystem::GetDiskFreeSpaceExW};
+    let wide: Vec<u16> = dir.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let mut free = 0u64;
+    unsafe { GetDiskFreeSpaceExW(PCWSTR(wide.as_ptr()), Some(&mut free), None, None) }.ok()?;
+    Some(free)
+}
+
+#[cfg(not(windows))]
+fn free_space(_dir: &std::path::Path) -> Option<u64> {
+    None
+}
+
 fn computer_name() -> String {
     std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_else(|_| "VEX PC".into())
+}
+
+/// The folder for received files: the saved choice if it is a usable absolute path, otherwise the default.
+fn resolve_download_dir(saved: &str, default: &std::path::Path) -> PathBuf {
+    let p = PathBuf::from(saved.trim());
+    if !saved.trim().is_empty() && p.is_absolute() {
+        p
+    } else {
+        default.to_path_buf()
+    }
 }
 
 struct Running {
@@ -53,6 +86,7 @@ struct Running {
 }
 
 pub struct ConnectHandle {
+    default_dest: PathBuf,
     engine: Arc<Engine>,
     rt: tokio::runtime::Runtime,
     running: Mutex<Option<Running>>,
@@ -72,19 +106,22 @@ impl ConnectHandle {
             secrets,
             name,
             port: cfg.port,
+            downloads: default_downloads(app),
+            free_space: Arc::new(free_space),
             clock: Arc::new(unix_secs),
             addrs: Arc::new(lan_addresses),
             notify,
             allow_loopback: false,
         })?;
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().thread_name("vex-connect").build().map_err(|e| e.to_string())?;
-        let h = Self { engine, rt, running: Mutex::new(None) };
+        let h = Self { default_dest: default_downloads(app), engine, rt, running: Mutex::new(None) };
         h.apply(cfg);
         Ok(h)
     }
 
     /// Bring the listener in line with the settings (start, stop, or restart when the port or name changed).
     pub fn apply(&self, cfg: &Connect) {
+        self.engine.set_download_dir(resolve_download_dir(&cfg.download_dir, &self.default_dest));
         let name = if cfg.device_name.trim().is_empty() { computer_name() } else { cfg.device_name.clone() };
         let mut run = lock(&self.running);
         if let Some(r) = run.as_ref() {
@@ -222,6 +259,72 @@ pub fn connect_disconnect_device(h: State<ConnectHandle>, id: String) {
 #[tauri::command]
 pub fn connect_revoke_device(h: State<ConnectHandle>, id: String) -> Result<(), String> {
     h.engine.revoke_device(&id)
+}
+
+/// Choose files in a native dialog, then offer them to the phone. Choosing nothing is not an error.
+#[tauri::command]
+pub async fn connect_pick_and_send(app: AppHandle, device_id: String) -> Result<(), String> {
+    let dialog_app = app.clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        dialog_app
+            .dialog()
+            .file()
+            .set_title("Choose files to send to your phone")
+            .blocking_pick_files()
+            .map(|v| v.into_iter().filter_map(|p| p.into_path().ok()).collect::<Vec<_>>())
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let Some(paths) = picked.filter(|p| !p.is_empty()) else { return Ok(()) };
+    let h = app.try_state::<ConnectHandle>().ok_or("VEX Connect is not running.")?;
+    h.engine.send_files(&device_id, paths)
+}
+
+/// Choose the folder for received files. Returns the folder, or nothing when the dialog was closed.
+#[tauri::command]
+pub async fn connect_choose_download_dir(app: AppHandle) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.dialog().file().set_title("Where should received files be saved?").blocking_pick_folder().and_then(|p| p.into_path().ok()).map(|p| p.to_string_lossy().into_owned())
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// `accept`, `decline` or `cancel` for one transfer (key `<deviceId>:<id>`).
+#[tauri::command]
+pub fn connect_transfer_action(h: State<ConnectHandle>, key: String, action: String) -> Result<(), String> {
+    h.engine.transfer_action(&key, &action)
+}
+
+#[tauri::command]
+pub fn connect_retry_transfer(h: State<ConnectHandle>, key: String) -> Result<(), String> {
+    h.engine.retry_transfer(&key)
+}
+
+#[tauri::command]
+pub fn connect_clear_transfers(h: State<ConnectHandle>) {
+    h.engine.clear_transfer_history();
+}
+
+/// Show a received file's folder in Explorer. Only a folder that belongs to a known transfer can be opened.
+#[tauri::command]
+pub fn connect_open_folder(app: AppHandle, h: State<ConnectHandle>, key: String) -> Result<(), String> {
+    let folder = h.engine.transfer_folder(&key).ok_or("That folder is not known.")?;
+    open_in_explorer(&app, &folder)
+}
+
+#[cfg(windows)]
+fn open_in_explorer(_app: &AppHandle, folder: &str) -> Result<(), String> {
+    // `explorer <folder>` with the path as a single argument (no shell), for a folder that exists.
+    if !std::path::Path::new(folder).is_dir() {
+        return Err("That folder no longer exists.".into());
+    }
+    std::process::Command::new("explorer.exe").arg(folder).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+#[cfg(not(windows))]
+fn open_in_explorer(_app: &AppHandle, _folder: &str) -> Result<(), String> {
+    Err("Opening folders is available on Windows only.".into())
 }
 
 #[cfg(test)]

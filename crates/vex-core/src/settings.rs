@@ -414,13 +414,15 @@ pub struct Connect {
     pub device_name: String,
     /// TCP port VEX listens on while Connect is on (phones also find it through mDNS).
     pub port: u16,
+    /// Where files received from a phone are saved. Empty means the "VEX Connect" folder inside Downloads.
+    pub download_dir: String,
 }
 
 pub const DEFAULT_CONNECT_PORT: u16 = 47821;
 
 impl Default for Connect {
     fn default() -> Self {
-        Self { enabled: false, device_name: String::new(), port: DEFAULT_CONNECT_PORT }
+        Self { enabled: false, device_name: String::new(), port: DEFAULT_CONNECT_PORT, download_dir: String::new() }
     }
 }
 
@@ -607,6 +609,7 @@ impl Settings {
         self.clipboard.max_items = self.clipboard.max_items.clamp(10, 200);
         self.connect.port = self.connect.port.clamp(1024, 65535);
         self.connect.device_name = crate::connect::clean_name(&self.connect.device_name);
+        self.connect.download_dir = self.connect.download_dir.chars().filter(|c| !c.is_control()).take(500).collect::<String>().trim().to_string();
 
         let sh = &mut self.screenshot;
         sh.save_dir = sh.save_dir.chars().filter(|c| !c.is_control()).take(400).collect::<String>().trim().to_string();

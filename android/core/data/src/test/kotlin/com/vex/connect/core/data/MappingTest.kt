@@ -61,3 +61,31 @@ class MappingTest {
         assertEquals(ThemeMode.Dark, odd.toAppSettings().themeMode)
     }
 }
+
+class TransferMappingTest {
+    @Test fun newColumnsRoundTrip() {
+        val record = com.vex.connect.core.domain.model.TransferRecord(
+            id = 5, deviceName = "PC", fileName = "a.mp4", sizeBytes = 99, direction = TransferDirection.Sent,
+            status = TransferStatus.Failed, startedAtMillis = 10, finishedAtMillis = 20,
+            deviceId = "dev", groupId = 7, bytesDone = 40, error = "Connection lost", sourceUri = "content://x/1",
+        )
+        assertEquals(record, record.toEntity().toDomain())
+    }
+
+    @Test fun rowsFromAnOlderVersionGetNeutralValues() {
+        // what the migration gives existing rows
+        val old = TransferEntity(1, "PC", "a", 1, "Sent", "Completed", 1, 2).toDomain()
+        assertEquals("", old.deviceId)
+        assertEquals(0L, old.groupId)
+        assertNull(old.error)
+        assertNull(old.sourceUri)
+    }
+
+    @Test fun receiveFolderSettingIsReadAndBlankIsIgnored() {
+        val p = mutablePreferencesOf().apply { this[SettingKeys.receiveFolder] = "content://tree/primary%3ADownload" }
+        assertEquals("content://tree/primary%3ADownload", p.toAppSettings().receiveFolderUri)
+        val blank = mutablePreferencesOf().apply { this[SettingKeys.receiveFolder] = "  " }
+        assertNull(blank.toAppSettings().receiveFolderUri)
+        assertNull(mutablePreferencesOf().toAppSettings().receiveFolderUri)
+    }
+}

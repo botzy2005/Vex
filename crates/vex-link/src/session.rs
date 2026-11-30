@@ -38,14 +38,19 @@ impl SessionInitiator {
     }
 
     /// Process the PC's reply; returns the encrypted channel and the first message to send (`Hello`).
-    pub fn finish(mut self, reply: &[u8], my_name: &str) -> Result<(Transport, Vec<u8>), LinkError> {
+    pub fn finish(self, reply: &[u8], my_name: &str) -> Result<(Transport, Vec<u8>), LinkError> {
+        self.finish_with_version(reply, my_name, crate::SESSION_VERSION)
+    }
+
+    /// Like [`finish`](Self::finish) but announcing another session version (used to test how a newer peer treats an older one).
+    pub fn finish_with_version(mut self, reply: &[u8], my_name: &str, protocol: u32) -> Result<(Transport, Vec<u8>), LinkError> {
         let mut buf = [0u8; 256];
         self.hs.read_message(reply, &mut buf)?;
         if !self.hs.is_handshake_finished() {
             return Err(LinkError::Handshake);
         }
         let mut t = Transport::new(self.hs.into_transport_mode()?, self.peer);
-        let hello = t.seal_message(&Message::Hello { name: crate::payload::clean_name(my_name), protocol: crate::PROTOCOL_VERSION })?;
+        let hello = t.seal_message(&Message::Hello { name: crate::payload::clean_name(my_name), protocol })?;
         Ok((t, hello))
     }
 }
@@ -92,7 +97,7 @@ mod tests {
             SessionResponder::respond(&pc, &m1, |k| if *k == phone_pub { Trust::Trusted } else { Trust::Unknown }).unwrap();
         assert_eq!(verdict, Trust::Trusted);
         let (mut phone_t, hello) = init.finish(&m2, "Nord").unwrap();
-        assert_eq!(pc_t.open_message(&hello).unwrap(), Message::Hello { name: "Nord".into(), protocol: 1 });
+        assert_eq!(pc_t.open_message(&hello).unwrap(), Message::Hello { name: "Nord".into(), protocol: crate::SESSION_VERSION });
         let pong = pc_t.seal_message(&Message::Pong { n: 1 }).unwrap();
         assert_eq!(phone_t.open_message(&pong).unwrap(), Message::Pong { n: 1 });
         assert_eq!(pc_t.peer_public(), phone.public);

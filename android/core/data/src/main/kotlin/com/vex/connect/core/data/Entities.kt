@@ -33,6 +33,12 @@ data class TransferEntity(
     val status: String,
     @ColumnInfo(name = "started_at") val startedAt: Long,
     @ColumnInfo(name = "finished_at") val finishedAt: Long?,
+    // Added in database version 3 (Stage 3). The defaults match MIGRATION_2_3 exactly.
+    @ColumnInfo(name = "device_id", defaultValue = "''") val deviceId: String = "",
+    @ColumnInfo(name = "group_id", defaultValue = "0") val groupId: Long = 0,
+    @ColumnInfo(name = "bytes_done", defaultValue = "0") val bytesDone: Long = 0,
+    val error: String? = null,
+    @ColumnInfo(name = "source_uri") val sourceUri: String? = null,
 )
 
 /** Unknown stored text (for example from a newer app version) falls back to a safe value instead of crashing. */
@@ -72,4 +78,25 @@ fun TransferEntity.toDomain() = TransferRecord(
     status = status.toEnumOr(TransferStatus.Failed),
     startedAtMillis = startedAt,
     finishedAtMillis = finishedAt,
+    deviceId = deviceId,
+    groupId = groupId,
+    bytesDone = bytesDone,
+    error = error,
+    sourceUri = sourceUri,
+)
+
+fun TransferRecord.toEntity() = TransferEntity(
+    id = id,
+    deviceName = deviceName,
+    fileName = fileName,
+    sizeBytes = sizeBytes,
+    direction = direction.name,
+    status = status.name,
+    startedAt = startedAtMillis,
+    finishedAt = finishedAtMillis,
+    deviceId = deviceId,
+    groupId = groupId,
+    bytesDone = bytesDone,
+    error = error,
+    sourceUri = sourceUri,
 )
