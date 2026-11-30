@@ -4,6 +4,7 @@ import com.vex.connect.core.domain.model.AppSettings
 import com.vex.connect.core.domain.model.PairedDevice
 import com.vex.connect.core.domain.model.ThemeMode
 import com.vex.connect.core.domain.model.TransferRecord
+import com.vex.connect.core.domain.model.TransferStatus
 import kotlinx.coroutines.flow.Flow
 
 interface SettingsRepository {
