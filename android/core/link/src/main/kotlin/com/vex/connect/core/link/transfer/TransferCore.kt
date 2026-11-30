@@ -7,7 +7,7 @@ import uniffi.vex_link_ffi.isPartialFileName
 import uniffi.vex_link_ffi.partialFileName
 import uniffi.vex_link_ffi.sanitizeFileName
 import uniffi.vex_link_ffi.uniqueFileName
-import uniffi.vex_link_ffi.validateOffer
+import uniffi.vex_link_ffi.validateOffer as ffiValidateOffer
 
 /** Sending one file: the window, the running hash and the acknowledgements (no I/O). */
 interface SendState {
@@ -70,7 +70,8 @@ class NativeTransferCore : TransferCore {
 
     override fun newSender(size: Long): SendState = Sender(FileSendState(size))
     override fun newReceiver(size: Long): ReceiveState = Receiver(FileReceiveState(size))
-    override fun validateOffer(id: Int, files: List<OfferFileInfo>, fromPhone: Boolean) = validateOffer(id, files, fromPhone)
+    // Named differently on import: inside this class a bare validateOffer would be this method calling itself.
+    override fun validateOffer(id: Int, files: List<OfferFileInfo>, fromPhone: Boolean): List<OfferFileInfo> = ffiValidateOffer(id, files, fromPhone)
     override fun sanitize(name: String) = sanitizeFileName(name)
     override fun unique(name: String, existing: List<String>) = uniqueFileName(name, existing)
     override fun partialName(name: String, deviceId: String, size: Long, modified: Long?) = partialFileName(name, deviceId, size, modified)
