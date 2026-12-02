@@ -73,3 +73,12 @@ that is stated as a limitation, and a foreground service is left as a decision f
 3. PC page: send files, approve, progress, history, download folder.
 4. Android native bridge (UniFFI) and Kotlin transfer manager, Transfers screen, folder choice, share-sheet entry.
 5. CI for both, fix what CI finds, documentation.
+
+## 6. Resumable partial files: identical files in one offer
+A partial (`.vexpart`) file is named from the device, file name, size and modified time, so an interrupted download finds
+its partial again. Two files in one offer with all four the same (for example two copies of one photo) would therefore have
+written into the same partial file. Each file now also carries its position among identical files ("occurrence"), mixed into
+the key only when above 0, so the names of ordinary partials are unchanged. This is applied on the PC and on the phone, which
+call the same function. A file the sender calls finished but that is short, too long or fails its checksum is deleted, never
+left to be "resumed". Tests: `names::partial_files_are_named_by_...`, the PC integration tests in
+`src-tauri/src/connect/engine_transfer_tests.rs`, and the Android transfer manager tests.

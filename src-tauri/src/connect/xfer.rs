@@ -303,9 +303,9 @@ impl SessionXfer {
         let verdict: Result<(), String> = match (flushed, receiver.finish(&sha256)) {
             (Err(e), _) => Err(format!("Could not write to the folder: {e}")),
             (_, Err(e)) => {
-                if matches!(e, FileError::HashMismatch | FileError::BadHash) {
-                    let _ = tokio::fs::remove_file(&part).await; // a corrupt partial must never be resumed
-                }
+                // A file the sender called finished, but that is short, too long or fails its checksum, is not a partial
+                // to resume: a correct sender never does this, so the file is removed rather than left behind.
+                let _ = tokio::fs::remove_file(&part).await;
                 Err(file_error_text(&e).to_string())
             }
             (Ok(()), Ok(())) => match tokio::task::spawn_blocking(move || finalize(&part, &dest, &name)).await {
@@ -421,8 +421,10 @@ impl SessionXfer {
         }
         let mut resume = Vec::with_capacity(files.len());
         let mut parts = Vec::with_capacity(files.len());
-        for f in &files {
-            let key = partial_key(&self.dev, &f.name, f.size, f.modified);
+        for (i, f) in files.iter().enumerate() {
+            // Files with identical name, size and time in one offer each need their own partial file.
+            let twin = files[..i].iter().filter(|o| o.name == f.name && o.size == f.size && o.modified == f.modified).count() as u32;
+            let key = partial_key(&self.dev, &f.name, f.size, f.modified, twin);
             let part = dest.join(partial_file_name(&f.name, &key));
             resume.push(resume_point(&part, f.size, f.modified).await);
             parts.push(part);

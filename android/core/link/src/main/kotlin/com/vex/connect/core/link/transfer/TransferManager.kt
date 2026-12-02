@@ -428,7 +428,11 @@ class TransferManager(
         val x = Xfer(key, link, deviceId, offer.deviceName, id, TransferDirection.Received, specs)
         x.folder = folder
         // Unfinished downloads of the same files continue where they stopped.
-        val partials = specs.map { core.partialName(it.name, deviceId, it.size, it.modified) }
+        // Identical files in one offer (same name, size and time) each need their own partial file.
+        val partials = specs.mapIndexed { i, s ->
+            val occurrence = specs.subList(0, i).count { o -> o.name == s.name && o.size == s.size && o.modified == s.modified }
+            core.partialName(s.name, deviceId, s.size, s.modified, occurrence)
+        }
         val resume = LongArray(specs.size)
         for ((i, s) in specs.withIndex()) {
             val len = if (s.modified != null) files.partialSize(folder, partials[i]) else null

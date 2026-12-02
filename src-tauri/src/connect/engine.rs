@@ -1448,4 +1448,6 @@ mod tests {
         wait_state(&r.engine, "paired").await;
         assert_eq!(r.engine.status().devices.len(), 1);
     }
+
+    include!("engine_transfer_tests.rs");
 }

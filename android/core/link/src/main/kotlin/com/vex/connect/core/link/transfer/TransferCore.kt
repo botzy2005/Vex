@@ -46,7 +46,7 @@ interface TransferCore {
     fun validateOffer(id: Int, files: List<OfferFileInfo>, fromPhone: Boolean): List<OfferFileInfo>
     fun sanitize(name: String): String
     fun unique(name: String, existing: List<String>): String
-    fun partialName(name: String, deviceId: String, size: Long, modified: Long?): String
+    fun partialName(name: String, deviceId: String, size: Long, modified: Long?, occurrence: Int): String
     fun isPartial(name: String): Boolean
 }
 
@@ -74,6 +74,6 @@ class NativeTransferCore : TransferCore {
     override fun validateOffer(id: Int, files: List<OfferFileInfo>, fromPhone: Boolean): List<OfferFileInfo> = ffiValidateOffer(id, files, fromPhone)
     override fun sanitize(name: String) = sanitizeFileName(name)
     override fun unique(name: String, existing: List<String>) = uniqueFileName(name, existing)
-    override fun partialName(name: String, deviceId: String, size: Long, modified: Long?) = partialFileName(name, deviceId, size, modified)
+    override fun partialName(name: String, deviceId: String, size: Long, modified: Long?, occurrence: Int) = partialFileName(name, deviceId, size, modified, occurrence)
     override fun isPartial(name: String) = isPartialFileName(name)
 }

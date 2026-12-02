@@ -412,8 +412,10 @@ pub fn is_partial_file_name(name: String) -> bool {
 
 /// Name of the temporary file a download is written to until it has been verified.
 #[uniffi::export]
-pub fn partial_file_name(name: String, device_id: String, size: i64, modified: Option<i64>) -> R<String> {
-    let key = names::partial_key(&device_id, &name, to_u64(size, "file size")?, modified.map(|m| to_u64(m, "time")).transpose()?);
+/// `occurrence` is how many files before this one in the same offer have the same name, size and time.
+pub fn partial_file_name(name: String, device_id: String, size: i64, modified: Option<i64>, occurrence: i32) -> R<String> {
+    let occurrence = u32::try_from(occurrence).map_err(|_| LinkFailure::Failed("invalid file position".into()))?;
+    let key = names::partial_key(&device_id, &name, to_u64(size, "file size")?, modified.map(|m| to_u64(m, "time")).transpose()?, occurrence);
     Ok(names::partial_file_name(&name, &key))
 }
 

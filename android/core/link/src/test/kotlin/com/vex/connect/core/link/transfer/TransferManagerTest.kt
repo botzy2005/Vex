@@ -117,7 +117,8 @@ private class FakeCore : TransferCore {
         while ("$base ($n)$ext".lowercase() in taken) n++
         return "$base ($n)$ext"
     }
-    override fun partialName(name: String, deviceId: String, size: Long, modified: Long?) = "$name.$deviceId-$size-${modified ?: 0}.vexpart"
+    override fun partialName(name: String, deviceId: String, size: Long, modified: Long?, occurrence: Int) =
+        "$name.$deviceId-$size-${modified ?: 0}${if (occurrence > 0) "-$occurrence" else ""}.vexpart"
     override fun isPartial(name: String) = name.endsWith(".vexpart")
 }
 
@@ -483,7 +484,7 @@ class TransferManagerTest {
 
     @Test fun anUnfinishedDownloadContinuesAndStillVerifiesTheWholeFile() {
         val bytes = data(200_000)
-        val partial = FakeCore().partialName("big.bin", "pc", bytes.size.toLong(), 123L)
+        val partial = FakeCore().partialName("big.bin", "pc", bytes.size.toLong(), 123L, 0)
         store.partials[partial] = bytes.copyOfRange(0, 80_000)
         manager.onMessage("pc", offer(2, Triple("big.bin", bytes.size.toLong(), 123L)))
         assertNull(accept(2))
@@ -496,7 +497,7 @@ class TransferManagerTest {
 
     @Test fun aPartialIsNotReusedWhenTheSourceHasNoModifiedTime() {
         val bytes = data(100_000)
-        val partial = FakeCore().partialName("nm.bin", "pc", bytes.size.toLong(), null)
+        val partial = FakeCore().partialName("nm.bin", "pc", bytes.size.toLong(), null, 0)
         store.partials[partial] = bytes.copyOfRange(0, 10_000)
         manager.onMessage("pc", offer(2, Triple("nm.bin", bytes.size.toLong(), null)))
         assertNull(accept(2))
@@ -505,7 +506,7 @@ class TransferManagerTest {
 
     @Test fun anUnusablePartialIsDeletedInsteadOfBeingResumed() {
         val size = 1000L
-        val partial = FakeCore().partialName("odd.bin", "pc", size, 5L)
+        val partial = FakeCore().partialName("odd.bin", "pc", size, 5L, 0)
         store.partials[partial] = ByteArray(5000) // longer than the file: cannot be a prefix
         manager.onMessage("pc", offer(2, Triple("odd.bin", size, 5L)))
         assertNull(accept(2))

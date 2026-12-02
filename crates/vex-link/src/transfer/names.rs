@@ -91,7 +91,10 @@ pub fn unique_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
 
 /// Eight hex characters that identify "this file from this device" so an interrupted transfer can find its partial file again.
 /// The modified time is part of the key: a changed source file never resumes a stale partial.
-pub fn partial_key(device_id: &str, name: &str, size: u64, modified: Option<u64>) -> String {
+/// `occurrence` is 0 for the first file with this name, size and time in an offer, 1 for the second, and so on: two
+/// photos with identical metadata must not share one partial file. It is mixed in only when above 0, so keys of ordinary
+/// files do not change.
+pub fn partial_key(device_id: &str, name: &str, size: u64, modified: Option<u64>, occurrence: u32) -> String {
     use sha2::{Digest, Sha256};
     let mut h = Sha256::new();
     h.update(b"VEXLINK/1/partial");
@@ -101,6 +104,10 @@ pub fn partial_key(device_id: &str, name: &str, size: u64, modified: Option<u64>
     h.update([0]);
     h.update(size.to_be_bytes());
     h.update(modified.unwrap_or(0).to_be_bytes());
+    if occurrence > 0 {
+        h.update(b"twin");
+        h.update(occurrence.to_be_bytes());
+    }
     h.finalize()[..4].iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -203,10 +210,13 @@ mod tests {
 
     #[test]
     fn partial_files_are_named_by_device_file_size_and_modified_time() {
-        let k = partial_key("dev", "a.mp4", 10, Some(5));
+        let k = partial_key("dev", "a.mp4", 10, Some(5), 0);
         assert_eq!(k.len(), 8);
-        assert_eq!(k, partial_key("dev", "a.mp4", 10, Some(5)), "stable");
-        for other in [partial_key("dev2", "a.mp4", 10, Some(5)), partial_key("dev", "b.mp4", 10, Some(5)), partial_key("dev", "a.mp4", 11, Some(5)), partial_key("dev", "a.mp4", 10, Some(6))] {
+        assert_eq!(k, partial_key("dev", "a.mp4", 10, Some(5), 0), "stable");
+        let twin1 = partial_key("dev", "a.mp4", 10, Some(5), 1);
+        assert_ne!(k, twin1, "the second identical file gets its own partial");
+        assert_ne!(twin1, partial_key("dev", "a.mp4", 10, Some(5), 2));
+        for other in [partial_key("dev2", "a.mp4", 10, Some(5), 0), partial_key("dev", "b.mp4", 10, Some(5), 0), partial_key("dev", "a.mp4", 11, Some(5), 0), partial_key("dev", "a.mp4", 10, Some(6), 0)] {
             assert_ne!(k, other);
         }
         let n = partial_file_name("a.mp4", &k);
