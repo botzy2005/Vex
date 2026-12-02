@@ -24,7 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,7 +97,7 @@ fun TransfersContent(
     contentPadding: PaddingValues,
     onFilter: (TransferFilter) -> Unit,
     onClear: () -> Unit,
-    onSend: (deviceId: String, uris: List<String>) -> Unit,
+    onSend: (deviceId: String?, uris: List<String>) -> Unit,
     onSendShared: (deviceId: String) -> Unit,
     onDropShared: () -> Unit,
     onCancel: (String) -> Unit,
@@ -113,9 +113,15 @@ fun TransfersContent(
     var pendingOffer by remember { mutableStateOf<String?>(null) }
     // The PC a send goes to: the chosen one if it is still connected, otherwise the first connected PC.
     val sendTo = state.connected.firstOrNull { it.id == target } ?: state.connected.firstOrNull()
-    val sendToNow by rememberUpdatedState(sendTo)
 
-    val pickFiles = rememberFilesPicker { uris -> sendToNow?.let { onSend(it.id, uris) } }
+    // The PC is fixed when the button is tapped, not when the picker returns: the picker is another screen, and the link to the
+    // PC may still be reconnecting when its result arrives. Saved, so it also survives the activity being recreated meanwhile.
+    var pickTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    val pickFiles = rememberFilesPicker { uris ->
+        val id = pickTarget
+        pickTarget = null
+        onSend(id, uris)
+    }
     val pickFolder = rememberFolderPicker { uri ->
         val waiting = pendingOffer
         pendingOffer = null
@@ -180,7 +186,7 @@ fun TransfersContent(
                 connected = state.connected,
                 selected = sendTo,
                 onSelect = { target = it.id },
-                onPick = pickFiles,
+                onPick = { pickTarget = sendTo?.id; pickFiles() },
             )
         }
 

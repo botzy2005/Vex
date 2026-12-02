@@ -39,7 +39,7 @@ class SafFileStore(context: Context) : FileStore {
             if (c.moveToFirst() && !c.isNull(0)) c.getLong(0).takeIf { it > 0 } else null
         }
         if (size < 0) null else PickedFile(uri, name?.takeIf { it.isNotBlank() } ?: u.lastPathSegment ?: "file", size, modified)
-    }.getOrNull()
+    }.onFailure { android.util.Log.w("VexConnect", "Could not read the file the picker returned", it) }.getOrNull()
 
     override fun openRead(uri: String): InputStream =
         resolver.openInputStream(Uri.parse(uri)) ?: throw FileNotFoundException("This file is no longer available.")

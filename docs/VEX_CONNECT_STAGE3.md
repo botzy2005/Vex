@@ -82,3 +82,38 @@ the key only when above 0, so the names of ordinary partials are unchanged. This
 call the same function. A file the sender calls finished but that is short, too long or fails its checksum is deleted, never
 left to be "resumed". Tests: `names::partial_files_are_named_by_...`, the PC integration tests in
 `src-tauri/src/connect/engine_transfer_tests.rs`, and the Android transfer manager tests.
+
+## 7. Bug: choosing a file on the phone did nothing (found on a real phone)
+
+**Report (OnePlus Nord CE 3 Lite, OxygenOS 15):** after choosing a JPG in Android's file picker the app returned to Transfers
+and nothing happened: no progress, no error, no transfer entry, no approval request on the PC.
+
+**What the code does (this is read from the code; there was no logcat to capture, and CI cannot run the app):**
+1. `MainActivity.onStop` told `LinkManager` the app had left the screen, which closed every PC link at once. Android's file
+   picker is another app's screen, so opening it stopped the activity.
+2. Android delivers the picker result right after `onStart`, before the links have reconnected (reconnecting needs discovery,
+   a TLS connection and a handshake).
+3. The picker callback read the chosen PC from the screen state *at that moment* (`sendToNow?.let { onSend(...) }`). No PC was
+   connected, so the value was null and the callback quietly did nothing. This is the only path in the send flow that
+   produced no message: `stat` failures, an empty selection, `TransferManager.send` refusals and failures after the offer
+   all already ended in a message or a history row.
+
+This matches every symptom, including that nothing reached the PC. It could not be confirmed on the device from here. If the
+fix does not cure it, the new messages (below) will say where it stopped.
+
+**Fix:**
+* `VisibilityGrace`: the links stay open for 20 s after the app leaves the screen and are only closed if it has not come back.
+  Coming back inside the grace period changes nothing; after it, discovery and the links restart as before.
+* The PC is fixed when "Choose files" is tapped (saved, so it also survives the activity being recreated) and passed to the
+  send, instead of being looked up when the picker returns.
+* If the link is still reconnecting when the files arrive, the screen says "Reconnecting to the PC…" and waits up to 10 s.
+* Every failure now shows a message on the Transfers screen: no PC chosen, PC unreachable, files unreadable, and an
+  unexpected error (with its type and text, also written to the system log). The failure to read a picked file is logged too.
+
+**Tests:** `VisibilityGraceTest` (the picker round trip closes nothing; leaving longer than the grace closes the links;
+quick app switches close nothing), `SendFlowTest` (an already connected PC is used at once; a link that returns while the
+result is handled is waited for; an unreachable PC is reported after the timeout), and a screen test that every send failure
+message is displayed with a Dismiss button.
+
+**Known limit:** if the phone stays away longer than 20 s (a slow picker, a camera app) the links are closed and the send waits
+for them to reconnect, up to 10 s.

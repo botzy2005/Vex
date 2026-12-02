@@ -1,6 +1,9 @@
 package com.vex.connect
 
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -117,6 +120,33 @@ class TransfersScreenTest {
         rule.onNodeWithText("No transfers yet").assertIsDisplayed()
         rule.onNodeWithText("Send files to a PC").assertIsDisplayed()
         rule.onNodeWithText("No folder chosen yet").assertIsDisplayed()
+    }
+
+    @Test fun everyFailureOfASendIsShownOnTheScreenAndCanBeDismissed() {
+        // Each message the send path can post must be visible: nothing may fail silently after the picker closes.
+        val messages = listOf(
+            "Reconnecting to the PC…",
+            "No PC was chosen for these files. Connect to a PC, then choose the files again.",
+            "Could not reach the PC. Open VEX on the PC, make sure both are on the same Wi-Fi, then choose the files again.",
+            "None of the chosen files could be read. The app that provides them may not allow access.",
+            "Could not start the transfer (SecurityException: Permission Denial). Try again.",
+        )
+        var current by mutableStateOf(messages.first())
+        rule.setContent {
+            VexTheme(darkTheme = true) {
+                TransfersContent(
+                    state = TransfersUiState(message = current), sharedCount = 0, contentPadding = PaddingValues(),
+                    onFilter = {}, onClear = {}, onSend = { _, _ -> }, onSendShared = {}, onDropShared = {}, onCancel = {},
+                    onAccept = {}, onDecline = {}, onRetry = {}, onDismissMessage = {}, onFolder = {}, onFolderAndAccept = { _, _ -> },
+                )
+            }
+        }
+        for (text in messages) {
+            current = text
+            rule.waitForIdle()
+            rule.onNodeWithText(text).assertIsDisplayed()
+            rule.onNodeWithText("Dismiss").assertIsDisplayed()
+        }
     }
 
     @Test fun opensWithAnOfferARunningTransferAndHistorySharingTheSameId() {

@@ -31,6 +31,9 @@ import com.vex.connect.core.domain.repository.SettingsRepository
 import com.vex.connect.core.domain.repository.TransferRepository
 import com.vex.connect.core.domain.util.TransferFilter
 import com.vex.connect.core.domain.util.sanitizeDeviceName
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -158,6 +161,15 @@ fun buildTransfersState(filter: TransferFilter, all: List<TransferRecord>): Tran
     return TransfersUiState(filter = filter, items = filter.apply(finished), historyEmpty = finished.isEmpty())
 }
 
+const val RECONNECTING = "Reconnecting to the PC…"
+
+/** How long a send waits for the link to come back after the file picker closed. */
+const val RECONNECT_WAIT_MS = 10_000L
+
+/** True once the PC's link is up, false if it is not up within [timeoutMs]. */
+suspend fun awaitConnected(links: StateFlow<Map<String, DeviceLink>>, deviceId: String, timeoutMs: Long): Boolean =
+    withTimeoutOrNull(timeoutMs) { links.first { it[deviceId]?.phase == LinkPhase.Connected } } != null
+
 /** The PCs a file can be sent to: paired, and with a live link. */
 fun connectedChoices(devices: List<PairedDevice>, links: Map<String, DeviceLink>): List<PcChoice> =
     devices.distinctBy { it.id }.filter { links[it.id]?.phase == LinkPhase.Connected }.map { PcChoice(it.id, it.name) }
@@ -210,16 +222,39 @@ class TransfersViewModel(
         viewModelScope.launch { repo.clearHistory() }
     }
 
-    /** Sends the picked files to a PC. Reading the file names and sizes happens off the main thread. */
-    fun send(deviceId: String, uris: List<String>) {
+    /**
+     * Sends the picked files to a PC. Every way this can fail ends in a message on the Transfers screen: nothing is dropped
+     * silently. [deviceId] is the PC chosen when the button was tapped (null if there was none).
+     */
+    fun send(deviceId: String?, uris: List<String>) {
         viewModelScope.launch(Dispatchers.IO) {
-            val picked = uris.mapNotNull { files.stat(it) }
-            val problem = when {
-                picked.isEmpty() -> "None of the chosen files could be read."
-                else -> manager.send(deviceId, picked)
+            try {
+                if (deviceId == null) {
+                    notify("No PC was chosen for these files. Connect to a PC, then choose the files again.")
+                    return@launch
+                }
+                // Returning from Android's file picker can find the link to the PC still reconnecting: wait for it.
+                if (links.links.value[deviceId]?.phase != LinkPhase.Connected) {
+                    notify(RECONNECTING)
+                    if (!awaitConnected(links.links, deviceId, RECONNECT_WAIT_MS)) {
+                        notify("Could not reach the PC. Open VEX on the PC, make sure both are on the same Wi-Fi, then choose the files again.")
+                        return@launch
+                    }
+                    if (manager.message.value == RECONNECTING) manager.clearMessage()
+                }
+                val picked = uris.mapNotNull { files.stat(it) }
+                val problem = when {
+                    picked.isEmpty() -> "None of the chosen files could be read. The app that provides them may not allow access."
+                    else -> manager.send(deviceId, picked)
+                }
+                if (problem != null) notify(problem)
+                else if (picked.size < uris.size) notify("${uris.size - picked.size} of the chosen files could not be read and were skipped.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                runCatching { android.util.Log.e("VexConnect", "Starting the transfer failed", e) }
+                notify("Could not start the transfer (${e.javaClass.simpleName}${e.message?.let { ": $it" } ?: ""}). Try again.")
             }
-            if (problem != null) notify(problem)
-            else if (picked.size < uris.size) notify("${uris.size - picked.size} of the chosen files could not be read and were skipped.")
         }
     }
 

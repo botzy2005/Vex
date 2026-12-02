@@ -39,8 +39,9 @@ import uniffi.vex_link_ffi.fingerprint
 /**
  * Keeps this phone connected to the PCs it has paired with, while the app is on screen.
  *
- * Stage 2 deliberately has no background service: when the app leaves the screen the links are closed politely (Bye) and
- * reopen when it comes back. A persistent background connection is a later, opt-in stage.
+ * There is deliberately no background service: when the app has been off the screen for [LEAVE_GRACE_MS] the links are closed
+ * politely (Bye) and reopen when it comes back. The grace period keeps them open while Android's file picker or the share
+ * sheet is on top of the app. A persistent background connection is a later, opt-in stage.
  *
  * For each paired PC one worker: find the PC (announced address first, last address second), open pinned TLS, run the
  * Noise session, then ping until the link drops, and retry with growing delays. The user can disconnect on purpose
@@ -54,6 +55,7 @@ class LinkManager(
     private val phoneName: suspend () -> String,
     private val transfer: TransferManager,
     private val clockMillis: () -> Long = System::currentTimeMillis,
+    graceMs: Long = LEAVE_GRACE_MS,
 ) {
     private val _links = MutableStateFlow<Map<String, DeviceLink>>(emptyMap())
 
@@ -82,25 +84,34 @@ class LinkManager(
     private val workers = ConcurrentHashMap<String, Job>()
     private val held = ConcurrentHashMap.newKeySet<String>()
     private val live = ConcurrentHashMap<String, Live>()
-    @Volatile private var visible = false
+
+    /**
+     * The app leaving the screen (for Android's file picker, the share sheet, a quick app switch) does not close the links at
+     * once, so a file chosen in the picker can be sent as soon as it comes back. See [VisibilityGrace].
+     */
+    private val grace = VisibilityGrace(
+        scope = scope,
+        graceMs = graceMs,
+        onParked = {
+            discovery.stop()
+            stopIdleWorkers()
+        },
+        onResumed = {
+            discovery.start()
+            scope.launch { sync(devices.snapshot()) }
+        },
+    )
     private val noticeCounter = java.util.concurrent.atomic.AtomicLong()
 
     init {
         scope.launch { devices.devices.collect { sync(it) } }
         // A link that was kept open for a transfer after the app left the screen is closed when the last transfer ends.
-        scope.launch { transfer.active.collect { if (!visible) stopIdleWorkers() } }
+        scope.launch { transfer.active.collect { if (grace.parked) stopIdleWorkers() } }
     }
 
     /** Called with true when the app comes to the screen and false when it leaves. */
     fun setVisible(on: Boolean) {
-        visible = on
-        if (on) {
-            discovery.start()
-            scope.launch { sync(devices.snapshot()) }
-        } else {
-            discovery.stop()
-            stopIdleWorkers()
-        }
+        grace.setVisible(on)
     }
 
     /**
@@ -153,7 +164,7 @@ class LinkManager(
         val ids = list.map { it.id }.toSet()
         workers.keys.filter { it !in ids }.forEach { stopWorker(it, politely = false) }
         _links.update { cur -> cur.filterKeys { it in ids } }
-        if (!visible) return
+        if (grace.parked) return
         for (d in list) {
             if (d.id in held || workers[d.id]?.isActive == true) continue
             workers[d.id] = scope.launch(Dispatchers.IO) { worker(d.id) }
@@ -184,7 +195,7 @@ class LinkManager(
         var failures = 0
         var first = true
         while (currentCoroutineContext().isActive) {
-            if (!visible && !transfer.hasActive(id)) return
+            if (grace.parked && !transfer.hasActive(id)) return
             val device = devices.get(id) ?: return
             setLink(id, DeviceLink(LinkPhase.Connecting))
             val outcome = try {
@@ -324,3 +335,6 @@ class LinkManager(
         }
     }
 }
+
+/** How long the links stay open after the app leaves the screen (long enough for a file picker or a quick app switch). */
+const val LEAVE_GRACE_MS = 20_000L
