@@ -417,7 +417,7 @@ async fn cancelling_on_the_phone_removes_the_partial() {
     l.next_msg().await;
     l.send_chunk(1, 0, 0, &bytes[..32768]).await;
     l.send_chunk(1, 0, 32768, &bytes[32768..65536]).await;
-    l.send_msg(Message::Cancel { id: 1, reason: "changed my mind".into() }).await;
+    l.send_msg(Message::Cancel { id: 1, reason: "Cancelled".into() }).await;
     wait_state(&r, &key(&l, 1), "cancelled").await;
     assert!(listing(&downloads(&r)).is_empty());
 }
@@ -662,7 +662,7 @@ async fn pc_to_phone_cancelled_by_the_phone() {
     let (id, _) = pc_sends(&r, &mut l, &[("big.bin", data(4_000_000, 1))]).await;
     l.send_msg(Message::Accept { id, files: vec![vex_link::message::AcceptFile { idx: 0, resume_from: 0 }] }).await;
     l.next().await;
-    l.send_msg(Message::Cancel { id, reason: "stop".into() }).await;
+    l.send_msg(Message::Cancel { id, reason: "Cancelled".into() }).await;
     wait_state(&r, &key(&l, id), "cancelled").await;
 }
 

@@ -1,7 +1,7 @@
 import type { AssistantState, Shape } from '../shared/types';
 
-export type Tab = 'music' | 'lyrics' | 'assistant' | 'notifications' | 'clipboard' | 'screenshot' | 'widgets';
-export type CompactView = 'idle' | 'status' | 'media' | 'lyrics' | 'assistant' | 'notification' | 'screenshot';
+export type Tab = 'music' | 'lyrics' | 'assistant' | 'notifications' | 'clipboard' | 'screenshot' | 'widgets' | 'transfers';
+export type CompactView = 'idle' | 'status' | 'media' | 'lyrics' | 'assistant' | 'notification' | 'screenshot' | 'transfer';
 export type View = CompactView | 'expanded';
 
 /** Transparent margin the window keeps around the island (sides and bottom). */
@@ -17,16 +17,20 @@ export interface ActivityInput {
   screenshot?: boolean;
   /** A widget status line (running timer) is available and allowed. */
   status?: boolean;
+  /** A VEX Connect transfer is running, waiting for an answer, or has just ended. */
+  transfer?: boolean;
 }
 
 /**
  * What the collapsed island shows. Priority: an active assistant, then a screenshot confirmation, then a notification preview
- * (it lasts a few seconds), then lyrics, plain media and finally idle.
+ * (it lasts a few seconds), then a file transfer (while it runs and for a few seconds after), then lyrics, plain media, a widget
+ * status line and finally idle.
  */
 export function resolveCompactView(a: ActivityInput): CompactView {
   if (a.assistant !== 'idle') return 'assistant';
   if (a.screenshot) return 'screenshot';
   if (a.notification) return 'notification';
+  if (a.transfer) return 'transfer';
   if (a.hasSession && a.lyricsLineVisible) return 'lyrics';
   if (a.hasSession) return 'media';
   if (a.status) return 'status';
@@ -41,6 +45,7 @@ const COMPACT_SIZE: Record<CompactView, { w: number; h: number }> = {
   assistant: { w: 212, h: 42 },
   notification: { w: 360, h: 50 },
   screenshot: { w: 400, h: 52 },
+  transfer: { w: 360, h: 46 },
 };
 
 const EXPANDED_SIZE: Record<Tab, { w: number; h: number }> = {
@@ -51,6 +56,7 @@ const EXPANDED_SIZE: Record<Tab, { w: number; h: number }> = {
   clipboard: { w: 540, h: 320 },
   screenshot: { w: 540, h: 320 },
   widgets: { w: 540, h: 300 },
+  transfers: { w: 540, h: 310 },
 };
 
 export interface LayoutInput {

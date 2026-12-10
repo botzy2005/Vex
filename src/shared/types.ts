@@ -99,6 +99,12 @@ export interface Settings {
     port: number;
     /** Where received files are saved. Empty means Downloads\VEX Connect. */
     downloadDir: string;
+    /** Show transfers on the island and its Transfers tab. */
+    islandTransfers: boolean;
+    /** A transfer starting or finishing brings back an island hidden by Auto-Hide. Off by default. */
+    revealOnTransfer: boolean;
+    /** Seconds a finished transfer's result stays on the collapsed island (2 to 30). */
+    resultDelaySecs: number;
   };
   launcher: {
     enabled: boolean;

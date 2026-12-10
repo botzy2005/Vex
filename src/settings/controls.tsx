@@ -12,9 +12,9 @@ export function Row({ label, hint, children }: { label: string; hint?: string; c
   );
 }
 
-export function Toggle({ checked, onChange, label, testId }: { checked: boolean; onChange(v: boolean): void; label: string; testId?: string }) {
+export function Toggle({ checked, onChange, label, testId, disabled }: { checked: boolean; onChange(v: boolean): void; label: string; testId?: string; disabled?: boolean }) {
   return (
-    <button role="switch" aria-checked={checked} aria-label={label} className="toggle" data-on={checked} data-testid={testId} onClick={() => onChange(!checked)}>
+    <button role="switch" aria-checked={checked} aria-label={label} className="toggle" data-on={checked} data-testid={testId} disabled={disabled} onClick={() => onChange(!checked)}>
       <span />
     </button>
   );

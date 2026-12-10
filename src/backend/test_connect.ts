@@ -22,12 +22,18 @@ export interface ConnectHarness {
   setError(message: string | null): void;
   /** The phone offers files to the PC (they wait for the user's answer). Returns the transfer key. */
   phoneOffers(deviceId: string, files: { name: string; size: number }[]): string;
+  /** This PC starts sending files to a connected phone (it waits for the phone to accept). Returns the transfer key. */
+  pcSends(deviceId: string, files: { name: string; size: number }[]): string;
   /** Move an active transfer forward by this many bytes (spread over its files in order). */
   advance(key: string, bytes: number, speedBps?: number): void;
   /** Finish, fail or cancel a transfer from the phone's side. */
   finish(key: string, state: 'done' | 'failed' | 'cancelled' | 'declined', reason?: string): void;
   /** What the native folder dialog will return next (null = closed without choosing). */
   setNextFolder(dir: string | null): void;
+  /** Add a paired phone without going through pairing. Returns its id. */
+  seedDevice(name?: string, connected?: boolean): string;
+  /** How many times the island asked for its transfer list (to check that bursts of progress are coalesced). */
+  readonly islandFetches: number;
   readonly transfers: ConnectTransfer[];
   readonly devices: ConnectDevice[];
   readonly calls: string[];
@@ -49,6 +55,7 @@ export function createTestConnect(getSettings: () => Settings) {
   let nextFolder: string | null = 'D:\\Received';
   let downloadDir = 'C:\\Users\\test\\Downloads\\VEX Connect';
   const calls: string[] = [];
+  let islandFetches = 0;
   const subs = new Set<() => void>();
   const changed = () => subs.forEach((cb) => cb());
   const check = () => {
@@ -112,7 +119,7 @@ export function createTestConnect(getSettings: () => Settings) {
     return key;
   };
 
-  const api: Pick<Backend, 'connectOpen' | 'connectStatus' | 'connectBeginPairing' | 'connectCancelPairing' | 'connectConfirmPairing' | 'connectRenameDevice' | 'connectDisconnectDevice' | 'connectRevokeDevice' | 'connectPickAndSend' | 'connectChooseDownloadDir' | 'connectTransferAction' | 'connectRetryTransfer' | 'connectClearTransfers' | 'connectOpenFolder' | 'onConnectChanged'> = {
+  const api: Pick<Backend, 'connectOpen' | 'connectStatus' | 'connectBeginPairing' | 'connectCancelPairing' | 'connectConfirmPairing' | 'connectRenameDevice' | 'connectDisconnectDevice' | 'connectRevokeDevice' | 'connectPickAndSend' | 'connectChooseDownloadDir' | 'connectTransferAction' | 'connectRetryTransfer' | 'connectClearTransfers' | 'connectIslandTransfers' | 'connectOpenFolder' | 'onConnectChanged'> = {
     async connectOpen() {
       calls.push('open');
     },
@@ -205,6 +212,14 @@ export function createTestConnect(getSettings: () => Settings) {
       transfers = transfers.filter((t) => ['offered', 'waiting', 'active'].includes(t.state));
       changed();
     },
+    async connectIslandTransfers() {
+      islandFetches++;
+      // Same rule as the native side: everything unfinished plus the three most recent results; nothing while Connect is off.
+      if (!getSettings().connect.enabled) return [];
+      const open = transfers.filter((t) => ['offered', 'waiting', 'active'].includes(t.state));
+      const done = transfers.filter((t) => !['offered', 'waiting', 'active'].includes(t.state)).sort((a, b) => (b.finishedMs ?? 0) - (a.finishedMs ?? 0)).slice(0, 3);
+      return [...open, ...done].map((t) => ({ ...t, files: t.files.map((f) => ({ ...f })) }));
+    },
     async connectOpenFolder(key) {
       calls.push(`open:${key}`);
       check();
@@ -252,6 +267,9 @@ export function createTestConnect(getSettings: () => Settings) {
       changed();
       return key;
     },
+    pcSends(deviceId, files) {
+      return startSend(deviceId, files);
+    },
     advance(key, bytes, speedBps = 1_000_000) {
       put(key, (t) => {
         const n = spread(t.state === 'waiting' ? { ...t, state: 'active' } : t, bytes);
@@ -272,6 +290,16 @@ export function createTestConnect(getSettings: () => Settings) {
     },
     setNextFolder(d) {
       nextFolder = d;
+    },
+    seedDevice(name = 'Nord', connected = true) {
+      counter++;
+      const id = `dev${counter}`;
+      devices = [...devices, { id, name, fingerprint: `a1b2-c3d4-e5f6-${String(counter).padStart(4, '0')}`, addedMs: Date.now(), lastSeenMs: Date.now(), connected }];
+      changed();
+      return id;
+    },
+    get islandFetches() {
+      return islandFetches;
     },
     get transfers() {
       return transfers;
@@ -297,6 +325,7 @@ export function createTestConnect(getSettings: () => Settings) {
       pairing = null;
       mine = theirs = fail = error = null;
       calls.length = 0;
+      islandFetches = 0;
       changed();
     },
   };

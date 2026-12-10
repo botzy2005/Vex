@@ -106,6 +106,7 @@ export function createTauriBackend(): Backend {
     connectTransferAction: (key, action) => invoke('connect_transfer_action', { key, action }),
     connectRetryTransfer: (key) => invoke('connect_retry_transfer', { key }),
     connectClearTransfers: () => invoke('connect_clear_transfers'),
+    connectIslandTransfers: () => invoke('connect_island_transfers'),
     connectOpenFolder: (key) => invoke('connect_open_folder', { key }),
     onConnectChanged: (cb) => sub<null>('connect-changed', () => cb()),
     hubOpen: (widget) => invoke('hub_open', { widget: widget ?? null }),

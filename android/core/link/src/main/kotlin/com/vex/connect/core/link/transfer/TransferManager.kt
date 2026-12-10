@@ -51,6 +51,11 @@ interface TransferLink {
 }
 
 const val TRANSFER_PROTOCOL = 2
+/**
+ * The reason both sides put in a Cancel message when the user cancelled on purpose (the PC uses the same text). A Cancel with
+ * any other reason means "stopped because something went wrong" and is shown as failed, with that reason, on both screens.
+ */
+const val USER_CANCEL = "Cancelled"
 const val MAX_ACTIVE_PER_DEVICE = 3
 const val MAX_FILES_PER_OFFER = 100
 private const val CHUNK = 32 * 1024
@@ -98,7 +103,8 @@ class TransferManager(
         data class Declined(val reason: String) : Ev
         data class Ack(val idx: Int, val offset: Long) : Ev
         data class Result(val idx: Int, val ok: Boolean, val reason: String?) : Ev
-        data class Cancelled(val reason: String) : Ev
+        /** The PC sent Cancel. [byUser]: it carried the user-cancel reason (a deliberate cancel), not a problem report. */
+        data class Cancelled(val reason: String, val byUser: Boolean) : Ev
         data object Lost : Ev
     }
 
@@ -214,11 +220,17 @@ class TransferManager(
 
     private sealed interface SendStop {
         data object Cancelled : SendStop
+        /** The user cancelled on the PC: recorded as cancelled (not failed), the same word the PC shows. */
+        data class RemoteCancelled(val reason: String) : SendStop
         data class Declined(val reason: String) : SendStop
         data class Failed(val reason: String) : SendStop
     }
 
     private class StopException(val stop: SendStop) : Exception()
+
+    /** A deliberate cancel on the PC ends as cancelled; a Cancel that reports a problem ends as failed with its reason. */
+    private fun cancelStop(e: Ev.Cancelled): SendStop =
+        if (e.byUser) SendStop.RemoteCancelled(e.reason.ifBlank { "Cancelled on the PC." }) else SendStop.Failed(e.reason)
 
     private suspend fun runSend(x: Xfer, infos: List<OfferFileInfo>) {
         try {
@@ -239,6 +251,7 @@ class TransferManager(
         } catch (e: StopException) {
             when (val s = e.stop) {
                 SendStop.Cancelled -> {}
+                is SendStop.RemoteCancelled -> end(x, TransferStatus.Cancelled, s.reason)
                 is SendStop.Declined -> end(x, TransferStatus.Failed, s.reason.ifBlank { "The PC declined." })
                 is SendStop.Failed -> {
                     runCatching { x.link.control(SessionMessage.Cancel(x.id, s.reason.take(200))) }
@@ -262,7 +275,7 @@ class TransferManager(
 
     private fun stopOn(e: Ev) {
         when (e) {
-            is Ev.Cancelled -> throw StopException(SendStop.Failed(e.reason.ifBlank { "Cancelled on the PC." }))
+            is Ev.Cancelled -> throw StopException(cancelStop(e))
             is Ev.Declined -> throw StopException(SendStop.Declined(e.reason))
             Ev.Lost -> throw StopException(SendStop.Failed(LOST))
             else -> {}
@@ -329,7 +342,7 @@ class TransferManager(
                     throw StopException(SendStop.Failed("The PC acknowledged data it was never sent."))
                 }
             }
-            is Ev.Cancelled -> throw StopException(SendStop.Failed(e.reason.ifBlank { "Cancelled on the PC." }))
+            is Ev.Cancelled -> throw StopException(cancelStop(e))
             is Ev.Declined -> throw StopException(SendStop.Declined(e.reason))
             Ev.Lost -> throw StopException(SendStop.Failed(LOST))
             else -> {}
@@ -621,15 +634,19 @@ class TransferManager(
         val key = "$deviceId:${m.id}"
         if (pending.remove(key) != null) { publishOffers(); return }
         val x = xfers[key] ?: return
-        val why = if (m.reason.isBlank()) "Cancelled on the PC." else "Cancelled on the PC: ${m.reason.take(120)}"
+        // The PC applies the same rule to our messages (see USER_CANCEL), so both screens always show the same word:
+        // a deliberate cancel is "cancelled", a Cancel that reports a problem is "failed" with its reason.
+        val reason = m.reason.trim()
+        val byUser = reason.isEmpty() || reason == USER_CANCEL
+        val why = if (byUser) "Cancelled on the PC." else "The PC stopped this transfer: ${reason.take(120)}"
         synchronized(x) {
             if (x.finished) return
             if (x.dir == TransferDirection.Sent) {
-                x.events.trySend(Ev.Cancelled(why))
+                x.events.trySend(Ev.Cancelled(why, byUser))
             } else {
                 closeCurrent(x, keepPartial = false)
-                deleteAllPartials(x) // someone cancelled on purpose: nothing to resume
-                end(x, TransferStatus.Cancelled, why)
+                deleteAllPartials(x) // stopped on purpose or for good: nothing to resume
+                end(x, if (byUser) TransferStatus.Cancelled else TransferStatus.Failed, why)
             }
         }
     }
@@ -642,7 +659,7 @@ class TransferManager(
         val x = xfers[key] ?: return
         synchronized(x) {
             if (x.finished) return
-            runCatching { x.link.control(SessionMessage.Cancel(x.id, "Cancelled")) }
+            runCatching { x.link.control(SessionMessage.Cancel(x.id, USER_CANCEL)) }
             x.job?.cancel()
             closeCurrent(x, keepPartial = false)
             if (x.dir == TransferDirection.Received) deleteAllPartials(x)

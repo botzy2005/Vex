@@ -562,3 +562,26 @@ describe('widget status on the collapsed island', () => {
     expect(resolveCompactView({ ...base, status: false })).toBe('idle');
   });
 });
+
+describe('file transfers on the collapsed island', () => {
+  const base = { assistant: 'idle' as const, hasSession: false, lyricsLineVisible: false };
+  it('a transfer outranks lyrics, media and the widget status, but not the assistant, a screenshot or a notification', () => {
+    expect(resolveCompactView({ ...base, transfer: true })).toBe('transfer');
+    expect(resolveCompactView({ ...base, transfer: true, hasSession: true })).toBe('transfer');
+    expect(resolveCompactView({ ...base, transfer: true, hasSession: true, lyricsLineVisible: true })).toBe('transfer');
+    expect(resolveCompactView({ ...base, transfer: true, status: true })).toBe('transfer');
+    expect(resolveCompactView({ ...base, transfer: true, notification: true })).toBe('notification');
+    expect(resolveCompactView({ ...base, transfer: true, screenshot: true })).toBe('screenshot');
+    expect(resolveCompactView({ ...base, transfer: true, assistant: 'thinking' })).toBe('assistant');
+  });
+  it('without a transfer nothing changes', () => {
+    expect(resolveCompactView({ ...base, transfer: false, hasSession: true })).toBe('media');
+    expect(resolveCompactView(base)).toBe('idle');
+  });
+  it('the pill and the Transfers tab have sizes that fit the screen', () => {
+    const l = computeLayout({ expanded: false, tab: 'music', compact: 'transfer', sizeScale: 1, shape: 'pill', cornerRadius: 26 });
+    expect([l.view, l.width, l.height]).toEqual(['transfer', 360, 46]);
+    const e = computeLayout({ expanded: true, tab: 'transfers', compact: 'idle', sizeScale: 1, shape: 'pill', cornerRadius: 26 });
+    expect([e.view, e.width]).toEqual(['expanded', 540]);
+  });
+});

@@ -527,3 +527,60 @@ html[data-backend='test'] body::after {
 .status-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none; box-shadow: 0 0 6px var(--accent); }
 .status-compact { gap: 8px; padding: 0 14px; }
 .status-compact .compact-title { text-align: left; font-variant-numeric: tabular-nums; }
+
+/* ---------- VEX Connect transfers (collapsed pill and Transfers tab) ----------
+   Only tokens from this file and tokens.css are used, so every appearance preset restyles them. Motion is transform and
+   opacity only and nothing animates while idle. */
+.transfer-compact { gap: 8px; padding: 0 14px; }
+.transfer-compact .compact-title { text-align: left; }
+.tx-glyph { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--chip-strong); color: var(--accent); flex: none; }
+.tx-glyph[data-kind='done'] { background: #4cc38a; color: #0d1f16; animation: tx-pop 280ms cubic-bezier(0.34, 1.4, 0.64, 1) both; }
+.tx-glyph[data-kind='failed'] { background: #d6453d; color: #fff; }
+.tx-glyph[data-kind='cancelled'], .tx-glyph[data-kind='declined'] { color: var(--fg-dim); }
+.tx-glyph[data-kind='offer'], .tx-glyph[data-kind='waiting'] { color: var(--fg); }
+.tx-count { flex: none; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: var(--on-accent); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+.tx-pct { flex: none; font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--fg-dim); }
+.tx-line { position: absolute; left: 16px; right: 16px; bottom: 4px; height: 3px; border-radius: 2px; background: var(--chip); overflow: hidden; }
+.tx-line i { display: block; height: 100%; background: var(--accent); transform-origin: left center; transition: transform 250ms linear; will-change: transform; }
+@keyframes tx-pop { from { transform: scale(0.4); opacity: 0; } to { transform: none; opacity: 1; } }
+
+.itx { display: flex; flex-direction: column; gap: 8px; height: 100%; min-height: 0; overflow: auto; scrollbar-width: thin; }
+.itx-chips { display: flex; gap: 6px; flex: none; overflow-x: auto; scrollbar-width: none; }
+.tx-chip { flex: none; max-width: 170px; }
+.tx-chip[data-active='true'] { background: var(--accent); color: var(--on-accent); }
+.tx-chip-ico { display: inline-flex; }
+.tx-chip-name { overflow: hidden; text-overflow: ellipsis; }
+.tx-chip-pct { font-variant-numeric: tabular-nums; opacity: 0.85; }
+.itx-detail { display: flex; flex-direction: column; gap: 7px; padding: 10px 12px; border-radius: var(--r-md, 14px); background: var(--chip); flex: none; }
+.itx-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.itx-kind { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: var(--chip-strong); color: var(--accent); flex: none; }
+.itx-detail[data-direction='receive'] .itx-kind svg { transform: none; }
+.itx-titles { min-width: 0; flex: 1; }
+.itx-name { font-size: 13px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.itx-sub { font-size: 11.5px; color: var(--fg-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.itx-state { flex: none; font-size: 11px; font-weight: 650; padding: 3px 9px; border-radius: 999px; background: var(--chip-strong); color: var(--fg-dim); }
+.itx-state[data-state='active'] { color: var(--accent); }
+.itx-state[data-state='done'] { color: #4cc38a; }
+.itx-state[data-state='failed'] { color: #ff7b72; }
+.itx-bar { height: 6px; border-radius: 3px; background: var(--chip-strong); overflow: hidden; }
+.itx-bar i { display: block; height: 100%; background: var(--accent); transform-origin: left center; transition: transform 250ms linear; will-change: transform; }
+.itx-detail[data-state='done'] .itx-bar i { background: #4cc38a; }
+.itx-stats { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 11.5px; color: var(--fg-dim); font-variant-numeric: tabular-nums; }
+.itx-reason { font-size: 11.5px; color: #ff9b94; }
+.itx-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.itx-actions .pill-btn { margin-top: 0; padding: 5px 12px; display: inline-flex; align-items: center; gap: 5px; }
+.itx-actions .pill-btn.primary { background: var(--accent); color: var(--on-accent); }
+.itx-actions .pill-btn:disabled { opacity: 0.5; cursor: default; }
+.itx-error { font-size: 11.5px; color: #ff9b94; flex: none; }
+.itx-recent { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; flex: none; }
+.itx-recent-row { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 8px; width: 100%; padding: 3px 4px; border-radius: 9px; cursor: pointer; font-size: 11.5px; color: var(--fg-dim); }
+.itx-recent-row:hover { background: var(--chip); color: var(--fg); }
+.itx-recent-row:focus-visible, .itx-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.itx-recent-row .tx-glyph { width: 18px; height: 18px; }
+.itx-recent-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.itx-link { all: unset; align-self: flex-start; font-size: 11.5px; color: var(--fg-dim); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; flex: none; }
+.itx-link:hover { color: var(--fg); }
+.itx-empty { display: grid; justify-items: center; align-content: center; gap: 6px; height: 100%; text-align: center; color: var(--fg-dim); }
+.itx-empty-title { font-size: 13px; font-weight: 650; color: var(--fg); }
+.itx-empty-body { font-size: 11.5px; max-width: 340px; }
+@media (prefers-reduced-motion: reduce) { .tx-line i, .itx-bar i { transition: none; } .tx-glyph[data-kind='done'] { animation: none; } }

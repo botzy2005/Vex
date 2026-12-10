@@ -88,6 +88,9 @@
     "enabled": false,
     "deviceName": "",
     "port": 47821,
-    "downloadDir": ""
+    "downloadDir": "",
+    "islandTransfers": true,
+    "revealOnTransfer": false,
+    "resultDelaySecs": 5
   }
 }

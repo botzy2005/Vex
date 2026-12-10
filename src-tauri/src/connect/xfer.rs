@@ -32,6 +32,10 @@ use vex_link::{
 };
 
 /// How long a sender waits for the phone to answer an offer (the phone's user has to tap Accept).
+/// The reason both sides put in a `Cancel` message when the user cancelled on purpose. Any other reason means "stopped because
+/// something went wrong" (see `on_peer_cancel`). The Android app uses the same text.
+pub const USER_CANCEL: &str = "Cancelled";
+
 const ACCEPT_WAIT: Duration = Duration::from_secs(150);
 /// How long a sender waits for the receiver's verdict on a finished file.
 const RESULT_WAIT: Duration = Duration::from_secs(120);
@@ -356,15 +360,23 @@ impl SessionXfer {
         self.hub.set_state(&self.dev, id, St::Failed, Some(reason.to_string()));
     }
 
+    /// The phone sent `Cancel`. A deliberate cancel carries the reason [`USER_CANCEL`] (or none) and is recorded as cancelled;
+    /// any other reason is the phone reporting a problem (no space, a file it could not read) and is recorded as failed with that
+    /// reason. The phone applies the same rule to the PC's messages, so both screens always say the same word.
     async fn on_peer_cancel(&mut self, id: u32, reason: &str) {
-        let why = if reason.trim().is_empty() { "Cancelled on the phone.".to_string() } else { format!("Cancelled on the phone: {}", reason.chars().take(120).collect::<String>()) };
-        self.stop(id, &why, false).await;
+        let r = reason.trim();
+        if r.is_empty() || r == USER_CANCEL {
+            self.stop(id, "Cancelled on the phone.", false, St::Cancelled).await;
+        } else {
+            let why = format!("The phone stopped this transfer: {}", r.chars().take(120).collect::<String>());
+            self.stop(id, &why, false, St::Failed).await;
+        }
     }
 
     /// Drop everything about transfer `id`: partial files are deleted (someone cancelled on purpose) and the record ends.
-    async fn stop(&mut self, id: u32, why: &str, tell_peer: bool) {
+    async fn stop(&mut self, id: u32, why: &str, tell_peer: bool, end: St) {
         if tell_peer {
-            self.out.control(Message::Cancel { id, reason: "Cancelled".into() });
+            self.out.control(Message::Cancel { id, reason: USER_CANCEL.into() });
         }
         if let Some(h) = self.send.remove(&id) {
             let _ = h.tx.send(SendEv::Cancel);
@@ -375,7 +387,7 @@ impl SessionXfer {
             delete_parts(&job).await;
         }
         self.pending.remove(&id);
-        self.hub.set_state(&self.dev, id, St::Cancelled, Some(why.to_string()));
+        self.hub.set_state(&self.dev, id, end, Some(why.to_string()));
     }
 
     // ------------------------------------------------------------ what the user asks
@@ -395,7 +407,7 @@ impl SessionXfer {
                 if self.pending.contains_key(&id) {
                     self.decline(id, "Declined on the PC.").await;
                 } else if self.recv.contains_key(&id) || self.send.contains_key(&id) {
-                    self.stop(id, "Cancelled on the PC.", true).await;
+                    self.stop(id, "Cancelled on the PC.", true, St::Cancelled).await;
                 }
             }
         }

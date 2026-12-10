@@ -32,6 +32,7 @@ import type {
   HubTimer,
   TimerFinished,
   ConnectStatus,
+  ConnectTransfer,
   WidgetDef,
   TransportCommand,
   UpdateResult,
@@ -275,6 +276,8 @@ export interface Backend {
   connectRetryTransfer(key: string): Promise<void>;
   /** Forget finished transfers. Received files are not deleted. */
   connectClearTransfers(): Promise<void>;
+  /** For the Dynamic Island: every unfinished transfer plus the three most recently finished (empty while Connect is off). */
+  connectIslandTransfers(): Promise<ConnectTransfer[]>;
   /** Show the folder of a received transfer in Explorer. */
   connectOpenFolder(key: string): Promise<void>;
   onConnectChanged(cb: () => void): Promise<Unsub>;

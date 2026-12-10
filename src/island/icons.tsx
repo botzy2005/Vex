@@ -83,3 +83,26 @@ export const VolumeIcon = ({ level, ...p }: SVGProps<SVGSVGElement> & { level: '
     {level === 'high' && <path d="M20.2 5.2a9.8 9.8 0 0 1 0 13.6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />}
   </svg>
 );
+
+const stroke = (p: SVGProps<SVGSVGElement>) => ({ ...base(p), fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const });
+export const ArrowUpIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...stroke(p)}><path d="M12 19V5M6 11l6-6 6 6" /></svg>
+);
+export const ArrowDownIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...stroke(p)}><path d="M12 5v14M6 13l6 6 6-6" /></svg>
+);
+export const CheckIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...stroke(p)}><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+);
+export const CrossIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...stroke(p)}><path d="M6 6l12 12M18 6L6 18" /></svg>
+);
+export const NoEntryIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...stroke(p)}><circle cx="12" cy="12" r="8" /><path d="M8.5 12h7" /></svg>
+);
+export const TransferIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...stroke(p)}><path d="M8 4v14M4 8l4-4 4 4M16 20V6M12 16l4 4 4-4" /></svg>
+);
+export const FolderIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...stroke(p)}><path d="M3.5 7.5a2 2 0 0 1 2-2H9l2 2.2h7.5a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7.5Z" /></svg>
+);

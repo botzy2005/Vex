@@ -296,6 +296,12 @@ pub fn connect_transfer_action(h: State<ConnectHandle>, key: String, action: Str
     h.engine.transfer_action(&key, &action)
 }
 
+/// Transfers for the Dynamic Island (see `Engine::island_transfers`).
+#[tauri::command]
+pub fn connect_island_transfers(h: State<ConnectHandle>) -> Vec<vex_core::connect::TransferView> {
+    h.engine.island_transfers()
+}
+
 #[tauri::command]
 pub fn connect_retry_transfer(h: State<ConnectHandle>, key: String) -> Result<(), String> {
     h.engine.retry_transfer(&key)

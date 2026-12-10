@@ -766,6 +766,7 @@ pub fn run() {
             connect::connect_transfer_action,
             connect::connect_retry_transfer,
             connect::connect_clear_transfers,
+            connect::connect_island_transfers,
             connect::connect_open_folder,
             launcher::launcher_hide,
             launcher::launcher_search,

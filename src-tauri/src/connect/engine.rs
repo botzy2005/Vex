@@ -312,6 +312,16 @@ impl Engine {
 
     // ------------------------------------------------------------ status
 
+    /// The few transfers the Dynamic Island shows: everything unfinished and the three most recently finished. They are the
+    /// same records as the history, only a shorter list, so the island can refresh it on every progress update cheaply.
+    /// Empty while VEX Connect is off.
+    pub fn island_transfers(&self) -> Vec<vex_core::connect::TransferView> {
+        if !lock(&self.run).enabled {
+            return Vec::new();
+        }
+        self.hub.island_view(3)
+    }
+
     pub fn status(&self) -> ConnectStatus {
         let now = self.now();
         let run = lock(&self.run);

@@ -117,3 +117,8 @@ message is displayed with a Dismiss button.
 
 **Known limit:** if the phone stays away longer than 20 s (a slow picker, a camera app) the links are closed and the send waits
 for them to reconnect, up to 10 s.
+
+## 8. Cancel versus failure (Stage 4 alignment)
+`Cancel` is used for two things: the user cancelling on purpose (reason `Cancelled`, or none) and a side stopping because of a
+problem (a descriptive reason such as "Not enough space"). Both sides now record the first as **cancelled** and the second as
+**failed** with that reason, so the PC's island and the phone's Transfers screen always agree. See `docs/VEX_CONNECT_STAGE4.md`.

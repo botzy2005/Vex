@@ -355,10 +355,30 @@ class TransferManagerTest {
         val (id, _) = startSend("m.bin", data((3 * MIB).toInt()))
         manager.onMessage("pc", SessionMessage.Accept(id, listOf(AcceptFileInfo(0, 0L))))
         awaitTrue("window full") { link.chunkBytes.get() >= MIB }
-        manager.onMessage("pc", SessionMessage.Cancel(id, "stopped"))
-        awaitTrue("failed") { repo.only()?.status == TransferStatus.Failed }
+        manager.onMessage("pc", SessionMessage.Cancel(id, USER_CANCEL))
+        awaitTrue("cancelled") { repo.only()?.status == TransferStatus.Cancelled }
         assertTrue(repo.only()!!.error!!.contains("Cancelled on the PC"))
         assertTrue(manager.active.value.isEmpty())
+        // the PC already knows: nothing is sent back to it
+        assertTrue(link.all<SessionMessage.Cancel>().none { it.id == id })
+    }
+
+    @Test fun whenThePcStopsAnUploadBecauseOfAProblemItIsRecordedAsFailedWithThatReason() {
+        val (id, _) = startSend("p.bin", data((3 * MIB).toInt()))
+        manager.onMessage("pc", SessionMessage.Accept(id, listOf(AcceptFileInfo(0, 0L))))
+        awaitTrue("window full") { link.chunkBytes.get() >= MIB }
+        manager.onMessage("pc", SessionMessage.Cancel(id, "Not enough space on this PC"))
+        awaitTrue("failed") { repo.only()?.status == TransferStatus.Failed }
+        assertTrue(repo.only()!!.error!!.contains("Not enough space on this PC"))
+        assertTrue(manager.active.value.isEmpty())
+    }
+
+    @Test fun aBlankCancelReasonFromThePcCountsAsADeliberateCancel() {
+        val (id, _) = startSend("b.bin", data((3 * MIB).toInt()))
+        manager.onMessage("pc", SessionMessage.Accept(id, listOf(AcceptFileInfo(0, 0L))))
+        awaitTrue("window full") { link.chunkBytes.get() >= MIB }
+        manager.onMessage("pc", SessionMessage.Cancel(id, "   "))
+        awaitTrue("cancelled") { repo.only()?.status == TransferStatus.Cancelled }
     }
 
     @Test fun losingTheLinkFailsTheSendWithAClearMessage() {
@@ -588,9 +608,20 @@ class TransferManagerTest {
         manager.onMessage("pc", offer(2, Triple("pc.bin", bytes.size.toLong(), 5L)))
         assertNull(accept(2))
         feed(2, 0, bytes.copyOfRange(0, 40_000))
-        manager.onMessage("pc", SessionMessage.Cancel(2, "changed my mind"))
+        manager.onMessage("pc", SessionMessage.Cancel(2, USER_CANCEL))
         assertTrue(store.partials.isEmpty())
         awaitTrue("cancelled") { repo.only()?.status == TransferStatus.Cancelled }
+    }
+
+    @Test fun whenThePcStopsADownloadBecauseOfAProblemItIsRecordedAsFailedAndTheFileIsRemoved() {
+        val bytes = data(100_000)
+        manager.onMessage("pc", offer(2, Triple("pc2.bin", bytes.size.toLong(), 5L)))
+        assertNull(accept(2))
+        feed(2, 0, bytes.copyOfRange(0, 40_000))
+        manager.onMessage("pc", SessionMessage.Cancel(2, "The PC ran out of memory"))
+        assertTrue(store.partials.isEmpty())
+        awaitTrue("failed") { repo.only()?.status == TransferStatus.Failed }
+        assertTrue(repo.only()!!.error!!.contains("The PC ran out of memory"))
     }
 
     @Test fun losingTheLinkWhileReceivingKeepsThePartialForNextTime() {

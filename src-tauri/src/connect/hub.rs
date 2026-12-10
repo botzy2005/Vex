@@ -255,6 +255,10 @@ impl Hub {
                 for f in &mut i.rec.files {
                     if f.state == "active" || f.state == "waiting" {
                         f.state = if st == St::Done { "done".into() } else { "skipped".into() };
+                        // A finished transfer reads as complete from its byte counts alone (the island draws its bar from them).
+                        if st == St::Done {
+                            f.done = f.size;
+                        }
                     }
                 }
             }
@@ -385,6 +389,15 @@ impl Hub {
             fa.cmp(&fb).then(b.started_ms.cmp(&a.started_ms))
         });
         v
+    }
+
+    /// What the island needs: every unfinished transfer plus the `recent` most recently finished ones. These are the same
+    /// records as the history (there is no second store); the list is only smaller, so it is cheap to send on every update.
+    pub fn island_view(&self, recent: usize) -> Vec<TransferView> {
+        let (open, mut done): (Vec<TransferView>, Vec<TransferView>) = self.view().into_iter().partition(|t| t.finished_ms.is_none());
+        done.sort_by(|a, b| b.finished_ms.cmp(&a.finished_ms).then(b.started_ms.cmp(&a.started_ms)));
+        done.truncate(recent);
+        open.into_iter().chain(done).collect()
     }
 
     fn trim_and_save(&self) {
@@ -567,6 +580,75 @@ mod tests {
             h.progress("d", 2, 0, i % 100);
         }
         assert!(n.load(Ordering::SeqCst) - before <= 2, "a burst of progress is one or two notifications");
+    }
+
+    #[test]
+    fn the_island_list_is_the_history_made_shorter_not_a_second_store() {
+        let (h, _, _) = hub("island");
+        for i in 0..6u32 {
+            let mut r = rec("d", i * 2 + 2, Dir::Send);
+            r.started_ms = 10 + i as u64;
+            h.add(r);
+            h.set_state("d", i * 2 + 2, St::Done, None);
+        }
+        h.add(rec("d", 100, Dir::Receive));
+        h.set_state("d", 100, St::Active, None);
+        h.progress("d", 100, 0, 30);
+        let full = h.view();
+        let island = h.island_view(3);
+        // everything unfinished, then the three most recent results
+        assert_eq!(island.len(), 4);
+        assert_eq!(island[0].key, "d:100");
+        assert_eq!(island[0].state, "active");
+        assert_eq!(island.iter().skip(1).map(|t| t.key.as_str()).collect::<Vec<_>>(), vec!["d:12", "d:10", "d:8"]);
+        // each entry is identical to the one in the history list: same records, nothing copied elsewhere
+        for t in &island {
+            assert_eq!(Some(t), full.iter().find(|f| f.key == t.key));
+        }
+        assert_eq!(h.island_view(0).len(), 1, "no results wanted: only the unfinished one");
+    }
+
+    #[test]
+    fn island_progress_completion_cancel_and_failure_are_reported_from_the_hub() {
+        let (h, _, _) = hub("island-states");
+        h.add(rec("d", 2, Dir::Send));
+        h.set_state("d", 2, St::Active, None);
+        h.progress("d", 2, 0, 50);
+        assert_eq!(h.island_view(3)[0].done_bytes, 50);
+        h.set_state("d", 2, St::Done, None);
+        let v = &h.island_view(3)[0];
+        assert_eq!((v.state.as_str(), v.done_bytes, v.total_bytes), ("done", 200, 200), "completion fills the bar");
+        h.add(rec("d", 4, Dir::Send));
+        h.set_state("d", 4, St::Cancelled, None);
+        h.add(rec("d", 6, Dir::Receive));
+        h.set_state("d", 6, St::Failed, Some("Wi-Fi lost".into()));
+        let states: Vec<_> = h.island_view(3).iter().map(|t| (t.key.clone(), t.state.clone())).collect();
+        assert!(states.contains(&("d:4".into(), "cancelled".into())));
+        assert!(states.contains(&("d:6".into(), "failed".into())));
+        assert!(h.island_view(3).iter().all(|t| t.state != "active" && t.state != "waiting"), "nothing stays active");
+    }
+
+    #[test]
+    fn several_open_transfers_are_all_listed_and_a_disconnect_ends_them_then_a_new_one_starts_clean() {
+        let (h, _, _) = hub("island-multi");
+        h.add(rec("d", 2, Dir::Send));
+        h.add(rec("d", 4, Dir::Send));
+        h.add(rec("other", 2, Dir::Send));
+        h.set_state("d", 2, St::Active, None);
+        h.set_state("d", 4, St::Active, None);
+        assert_eq!(h.island_view(3).iter().filter(|t| t.state == "active").count(), 2);
+        // the phone drops: its transfers end as failed; another phone's stay
+        h.fail_open_for_device("d", "Connection lost");
+        let v = h.island_view(3);
+        assert_eq!(v.iter().filter(|t| t.state == "failed" && t.reason.as_deref() == Some("Connection lost")).count(), 2);
+        assert_eq!(v.iter().find(|t| t.key == "other:2").unwrap().state, "waiting");
+        // it reconnects: a new transfer with a new id is a fresh open one, the failed ones stay as results
+        let id = h.new_id();
+        h.add(rec("d", id, Dir::Send));
+        h.set_state("d", id, St::Active, None);
+        let v = h.island_view(3);
+        assert_eq!(v.iter().filter(|t| t.finished_ms.is_none()).count(), 2, "the new one and the other phone's");
+        assert!(v.iter().any(|t| t.key == format!("d:{id}") && t.state == "active"));
     }
 
     #[test]

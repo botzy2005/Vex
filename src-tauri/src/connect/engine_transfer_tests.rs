@@ -338,10 +338,37 @@ async fn cancelling_from_the_phone_deletes_the_partial_file() {
     offer_and_accept(&rig, &mut l, &dev, 1, &[("movie.mp4", &data, Some(5))]).await;
     push_prefix(&mut l, 1, 0, &data, 524_288).await;
     assert_eq!(partials(&rig).len(), 1, "a partial file exists while receiving");
-    l.send(&Message::Cancel { id: 1, reason: "changed my mind".into() }).await;
+    // what a real phone sends when its user cancels
+    l.send(&Message::Cancel { id: 1, reason: "Cancelled".into() }).await;
     wait_hub(&rig, &dev, 1, St::Cancelled).await;
     assert!(listing(&rig).is_empty(), "{:?}", listing(&rig));
     assert!(reason_of(&rig, &dev, 1).contains("Cancelled"));
+    l.alive().await;
+}
+
+#[tokio::test]
+async fn a_cancel_with_a_problem_as_its_reason_is_recorded_as_failed_not_cancelled() {
+    // The phone stops a transfer because something went wrong (for example no space): the PC must say "failed" with that
+    // reason, the same word the phone shows, and still delete the unfinished file.
+    let (rig, _phone, dev, mut l) = paired("x-cancel-problem").await;
+    let data = bytes(3_000_000, 8);
+    offer_and_accept(&rig, &mut l, &dev, 1, &[("movie.mp4", &data, Some(5))]).await;
+    push_prefix(&mut l, 1, 0, &data, 524_288).await;
+    l.send(&Message::Cancel { id: 1, reason: "Not enough space on this phone".into() }).await;
+    wait_hub(&rig, &dev, 1, St::Failed).await;
+    assert!(listing(&rig).is_empty(), "{:?}", listing(&rig));
+    let why = reason_of(&rig, &dev, 1);
+    assert!(why.contains("Not enough space on this phone"), "{why}");
+    l.alive().await;
+}
+
+#[tokio::test]
+async fn a_blank_cancel_reason_counts_as_the_user_cancelling() {
+    let (rig, _phone, dev, mut l) = paired("x-cancel-blank").await;
+    let data = bytes(1_000_000, 8);
+    offer_and_accept(&rig, &mut l, &dev, 1, &[("a.bin", &data, Some(5))]).await;
+    l.send(&Message::Cancel { id: 1, reason: "  ".into() }).await;
+    wait_hub(&rig, &dev, 1, St::Cancelled).await;
     l.alive().await;
 }
 

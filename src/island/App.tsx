@@ -18,7 +18,7 @@ import { GridIcon } from '../hub/icons';
 import { WidgetsPanel } from '../hub/WidgetsPanel';
 import { ScreenshotErrorToast, ScreenshotPanel, ScreenshotToast } from '../screenshot/ScreenshotPanel';
 import { useScreenshotToast } from '../screenshot/useScreenshots';
-import { BellIcon, CameraIcon, ClipboardIcon, GearIcon, LyricsIcon, MusicIcon, PinIcon, PowerIcon, SparkIcon, VolumeIcon } from './icons';
+import { BellIcon, CameraIcon, ClipboardIcon, GearIcon, LyricsIcon, MusicIcon, PinIcon, PowerIcon, SparkIcon, TransferIcon, VolumeIcon } from './icons';
 import { onAccent } from './accent';
 import { useIslandDrag } from './useIslandDrag';
 import { playChime } from '../shared/chime';
@@ -36,6 +36,9 @@ import { MediaBackdrop } from './MediaBackdrop';
 import { Artwork, MusicPanel } from './MusicPanel';
 import { Transport } from './Transport';
 import { Visualizer } from './Visualizer';
+import { CompactTransfer, TransfersPanel } from './TransferViews';
+import { activitySignature } from './transfers';
+import { useIslandTransfers } from './useIslandTransfers';
 
 const TABS: Array<{ id: Tab; label: string; icon: typeof MusicIcon }> = [
   { id: 'music', label: 'Music', icon: MusicIcon },
@@ -45,6 +48,7 @@ const TABS: Array<{ id: Tab; label: string; icon: typeof MusicIcon }> = [
   { id: 'clipboard', label: 'Clipboard', icon: ClipboardIcon },
   { id: 'screenshot', label: 'Screenshot', icon: CameraIcon },
   { id: 'widgets', label: 'Widgets', icon: GridIcon },
+  { id: 'transfers', label: 'Transfers', icon: TransferIcon },
 ];
 
 const ASSISTANT_LABEL = { idle: '', listening: 'Listening', thinking: 'Thinking', speaking: 'Speaking', error: 'Error' } as const;
@@ -67,6 +71,10 @@ export function IslandApp() {
   const [volumeOpen, setVolumeOpen] = useState(false);
   const exp = useExpansion(settings?.island, inputFocused || drag.dragging, !!shot.toast);
   const volumeOn = !!settings?.island.volumeButton;
+  // File transfers (VEX Connect) on the island: only while Connect and the option are on; otherwise nothing runs.
+  const connectTab = !!settings?.connect.enabled && !!settings?.connect.islandTransfers;
+  const tx = useIslandTransfers(backend, connectTab, settings?.connect.resultDelaySecs ?? 5);
+  const revealOnTransfer = !!settings?.connect.revealOnTransfer;
   const volume = useVolume(backend, volumeOn && exp.expanded);
   // The panel belongs to the expanded island: it closes with it, and when the button is switched off.
   useEffect(() => {
@@ -78,7 +86,8 @@ export function IslandApp() {
     expanded: exp.expanded,
     pinned: exp.pinned,
     inputFocused: inputFocused || volumeOpen,
-    toast: !!shot.toast,
+    // A transfer keeps a revealed island up only when the user chose to let transfers reveal it.
+    toast: !!shot.toast || (revealOnTransfer && !!tx.model.current),
     dragging: drag.dragging,
     assistantBusy: assistant.state === 'listening' || assistant.state === 'thinking' || assistant.state === 'speaking',
   });
@@ -101,6 +110,26 @@ export function IslandApp() {
         .catch(() => {});
     },
   );
+  // A transfer that starts, asks for an answer or ends reveals a hidden island ONLY when the user turned that on
+  // (Settings > Phone). By default only the edge, the shortcut, the tray and a screenshot confirmation reveal it.
+  const txSignature = activitySignature(tx.model);
+  const txSeen = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const now = new Set(txSignature === '' ? [] : txSignature.split('|'));
+    const fresh = [...now].some((token) => !txSeen.current.has(token));
+    txSeen.current = now;
+    if (fresh && revealOnTransfer) hide.reveal();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [txSignature]);
+  // The Transfers tab disappears when Connect or the island option is switched off.
+  useEffect(() => {
+    if (!connectTab && tab === 'transfers') setTab('music');
+  }, [connectTab, tab]);
+  // Results the user has looked at do not come back on the collapsed island.
+  useEffect(() => {
+    if (exp.expanded && tab === 'transfers') tx.markSeen();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [exp.expanded, tab, tx.model.settled]);
   const shotShowing = !!shot.toast;
   useEffect(() => {
     if (shotShowing) hide.reveal();
@@ -140,6 +169,7 @@ export function IslandApp() {
     lyricsLineVisible: !!music?.lyricsEnabled && !!music?.lyricsInCollapsed && lyrics.doc !== null && activeIndex >= 0,
     notification: !!notif.preview && !!settings?.notifications.enabled,
     screenshot: !!shot.toast,
+    transfer: connectTab && !!tx.model.current,
   });
   const layout = computeLayout({
     expanded: exp.expanded,
@@ -195,6 +225,7 @@ export function IslandApp() {
         onClick={() => {
           if (exp.expanded) return;
           if (layout.view === 'notification') setTab('notifications'); // a click on the preview opens the full panel
+          if (layout.view === 'transfer') setTab('transfers');
           if (layout.view === 'screenshot') {
             if (shot.toast?.kind === 'shot') setPreviewId(shot.toast.shot.id);
             setTab('screenshot');
@@ -261,6 +292,8 @@ export function IslandApp() {
             </div>
           )}
 
+          {layout.view === 'transfer' && tx.model.current && <CompactTransfer model={tx.model} current={tx.model.current} />}
+
           {layout.view === 'notification' && notif.preview && (
             <NotificationPreview
               key={`n${notif.preview.id}`}
@@ -282,7 +315,7 @@ export function IslandApp() {
             <div className="v expanded" key="expanded" data-testid="view-expanded">
               <header className="bar-top">
                 <nav className="tabs" role="tablist">
-                  {TABS.map(({ id, label, icon: Icon }) => (
+                  {TABS.filter((t) => t.id !== 'transfers' || connectTab).map(({ id, label, icon: Icon }) => (
                     <button
                       key={id}
                       role="tab"
@@ -296,6 +329,7 @@ export function IslandApp() {
                     >
                       <Icon width={16} height={16} />
                       {id === 'clipboard' && clip.status.recording && <span className="tab-rec" data-testid="clip-rec-dot" title="Clipboard history is recording" />}
+                      {id === 'transfers' && tx.model.offeredCount > 0 && <span className="tab-badge" data-testid="tx-badge" title="Waiting for your answer">{tx.model.offeredCount}</span>}
                       {id === 'notifications' && settings.notifications.enabled && notif.view.unread > 0 && (
                         <span className="tab-badge" data-testid="notif-badge">{notif.view.unread > 9 ? '9+' : notif.view.unread}</span>
                       )}
@@ -369,6 +403,9 @@ export function IslandApp() {
                   <ScreenshotPanel hotkey={settings.screenshot.hotkey} hotkeyMode={settings.screenshot.hotkeyMode} previewId={previewId} onPreview={setPreviewId} onBeforeCapture={exp.collapse} onCaptureError={shot.fail} />
                 )}
                 {tab === 'widgets' && <WidgetsPanel />}
+                {tab === 'transfers' && connectTab && (
+                  <TransfersPanel model={tx.model} selectedKey={tx.selectedKey} onSelect={tx.select} onOpenConnect={() => void backend.connectOpen()} />
+                )}
                 {tab === 'notifications' && <NotificationsPanel view={notif.view} settings={settings.notifications} onOpenSettings={() => void backend.openSettings()} />}
                 {tab === 'assistant' && (
                   <AssistantPanel

@@ -416,13 +416,32 @@ pub struct Connect {
     pub port: u16,
     /// Where files received from a phone are saved. Empty means the "VEX Connect" folder inside Downloads.
     pub download_dir: String,
+    /// Show running and finished transfers on the Dynamic Island (and its Transfers tab).
+    pub island_transfers: bool,
+    /// Let a transfer starting or finishing bring back an island hidden by Auto-Hide. Off: only the edge, the shortcut and
+    /// the tray do that.
+    pub reveal_on_transfer: bool,
+    /// How long a finished transfer's result stays on the collapsed island.
+    pub result_delay_secs: u32,
 }
+
+pub const MIN_RESULT_DELAY_SECS: u32 = 2;
+pub const MAX_RESULT_DELAY_SECS: u32 = 30;
+pub const DEFAULT_RESULT_DELAY_SECS: u32 = 5;
 
 pub const DEFAULT_CONNECT_PORT: u16 = 47821;
 
 impl Default for Connect {
     fn default() -> Self {
-        Self { enabled: false, device_name: String::new(), port: DEFAULT_CONNECT_PORT, download_dir: String::new() }
+        Self {
+            enabled: false,
+            device_name: String::new(),
+            port: DEFAULT_CONNECT_PORT,
+            download_dir: String::new(),
+            island_transfers: true,
+            reveal_on_transfer: false,
+            result_delay_secs: DEFAULT_RESULT_DELAY_SECS,
+        }
     }
 }
 
@@ -608,6 +627,7 @@ impl Settings {
 
         self.clipboard.max_items = self.clipboard.max_items.clamp(10, 200);
         self.connect.port = self.connect.port.clamp(1024, 65535);
+        self.connect.result_delay_secs = self.connect.result_delay_secs.clamp(MIN_RESULT_DELAY_SECS, MAX_RESULT_DELAY_SECS);
         self.connect.device_name = crate::connect::clean_name(&self.connect.device_name);
         self.connect.download_dir = self.connect.download_dir.chars().filter(|c| !c.is_control()).take(500).collect::<String>().trim().to_string();
 
@@ -875,6 +895,22 @@ mod tests {
         assert!(old.island.show_widget_status);
         let off = d.with_patch(&json!({"island": {"showWidgetStatus": false}})).unwrap();
         assert!(!off.island.show_widget_status);
+    }
+
+    #[test]
+    fn island_transfer_settings_default_quiet_and_the_delay_is_bounded() {
+        let d = Settings::default();
+        assert!(d.connect.island_transfers, "transfers show on the island by default");
+        assert!(!d.connect.reveal_on_transfer, "but never bring back a hidden island unless asked");
+        assert_eq!(d.connect.result_delay_secs, 5);
+        let s = d.with_patch(&json!({"connect": {"resultDelaySecs": 0}})).unwrap();
+        assert_eq!(s.connect.result_delay_secs, 2);
+        let s = s.with_patch(&json!({"connect": {"resultDelaySecs": 9999, "revealOnTransfer": true, "islandTransfers": false}})).unwrap();
+        assert_eq!((s.connect.result_delay_secs, s.connect.reveal_on_transfer, s.connect.island_transfers), (30, true, false));
+        // a settings file from Stage 3 (no such keys) gets the defaults
+        let old: Settings = serde_json::from_str(r#"{"connect":{"enabled":true,"port":47821}}"#).unwrap();
+        assert!(old.connect.enabled && old.connect.island_transfers && !old.connect.reveal_on_transfer);
+        assert_eq!(old.connect.result_delay_secs, 5);
     }
 
     #[test]
