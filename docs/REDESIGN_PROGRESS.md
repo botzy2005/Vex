@@ -31,7 +31,7 @@ Each stage: one commit, tests, Windows CI green, a short report with before/afte
 | 1 | Design foundations (tokens, type scale, primitives) | Done, `d4d8b29`, device-tested and approved |
 | 2 | Dynamic Island shell | Done, `af32af9`, device-tested and approved |
 | 3a | Lyrics: timing log, line vs word highlighting, one text run, fit inside the island, duration-aware matching | Done (see git log), needs device test |
-| 3b | Lyrics: correction threshold and buffering detection from the user's timing logs | **Pending**: waiting for timing CSV logs from the user's Windows laptop. The analyser (`tools/timing_report.py`) is ready; no timing code has changed and nothing is decided until real logs are analysed |
+| 3b | Lyrics synchronisation from the user's timing logs (Spotify, Brave) | Implemented and regression-tested from real logs (see docs/REDESIGN_STAGE3B.md); **not yet physically verified**: needs a re-recording with the new build, plus buffering, Windows Media Player, a long session and a speed change |
 | 4 | Expanded panels (media, notifications, clipboard, widgets, transfers, assistant header) | Done (see git log), needs device test |
 | 5 | Main app: window, sidebar, settings, Appearance Studio, Mica | Done (see git log), needs device test (Mica on Windows 11) |
 | 6 | Widgets Hub: Mica, one accent, suggestions, card titles, Pomodoro CSS leak fix | Done (see git log), needs device test (Mica on Windows 11) |
@@ -40,7 +40,9 @@ Each stage: one commit, tests, Windows CI green, a short report with before/afte
 | 9 | Utilities: Quick Launcher full redesign, screenshot editor (one accent, one stylesheet layer), clipboard rows | Done (see git log), needs device test |
 | 10 | Final QA: accessibility audit and fixes (46 surfaces), clean-up, hardware test plan | Done (see git log) |
 
-## Stage 3b inputs needed from the user
+## Stage 3b inputs still wanted from the user
+
+The first two logs (Spotify, Brave) are analysed in docs/REDESIGN_STAGE3B.md. Still wanted:
 
 Settings > Developer > Playback timing log: turn on, play songs with synced lyrics in each player you use (Spotify,
 a browser, Windows Media Player, ...), press **Line started** when a line is heard, include a pause, a seek and a
@@ -51,7 +53,7 @@ buffering moment if possible, turn off, and share the CSV files (Show file).
 The full checklist is in `docs/HARDWARE_TEST_PLAN.md`.
 
 
-* Stage 3a/3b: lyric timing on real players (needs the CSV logs above).
+* Stage 3b: re-record with the new build (Brave resume, Spotify paused restart) and the scenarios not yet captured: mid-song buffering, Windows Media Player, a 30 to 45 minute session, a speed change.
 * Stage 4: expanded panels on the laptop.
 * Stage 5: Settings window with Mica on Windows 11 (and the solid fallback).
 * Stage 6: Widgets Hub with Mica on Windows 11.

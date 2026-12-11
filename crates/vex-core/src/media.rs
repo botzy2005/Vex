@@ -151,8 +151,13 @@ pub fn windows_ticks_to_epoch_ms(ticks: i64) -> Option<u64> {
 
 // ------------------------------------------------------------------ change detection
 
-/// Position differences below this are normal playback drift, not a seek.
-pub const SEEK_TOLERANCE_MS: i64 = 1500;
+/// A fresh reading that disagrees with what the UI is extrapolating by more than this is sent to the UI (a seek, a
+/// stall, a restart while paused). Chosen from timing logs recorded on the user's Windows laptop (stage 3b, see
+/// docs/REDESIGN_STAGE3B.md): in steady playing the disagreement stayed within 50 ms (Spotify, Brave) and while
+/// paused it was exactly 0, so 250 ms never fires spuriously; the previous 1500 ms let Brave's start-up stall
+/// (position frozen for 1.6 s while "Playing") run the lyrics a line ahead and then snap back, and missed a 1.07 s
+/// restart-to-zero while paused.
+pub const SEEK_TOLERANCE_MS: i64 = 250;
 
 /// Whether the UI must be told about `next`. Position alone does not trigger an update
 /// (the UI extrapolates it) unless it jumped, i.e. the user seeked.
@@ -607,9 +612,68 @@ mod tests {
         assert!(!needs_emit(&a, &a));
         let b = st(sess("T", Playing, 10_500, 1_500)); // half a second later, half a second further
         assert!(!needs_emit(&a, &b));
-        let drift = st(sess("T", Playing, 10_900, 1_500)); // 400 ms off: within tolerance
+        let drift = st(sess("T", Playing, 10_700, 1_500)); // 200 ms off: within tolerance (steady logs stay within 50 ms)
         assert!(!needs_emit(&a, &drift));
+        let off = st(sess("T", Playing, 10_900, 1_500)); // 400 ms off: corrected
+        assert!(needs_emit(&a, &off));
     }
+    /// Replays the start of the Brave (Chromium) recording, media-timing-1797013037388.csv: after Play the browser
+    /// reported "Playing" but its position stayed near 1.13 s for 1.6 s, publishing a fresh reading every ~270 ms.
+    /// `(ms since the first Playing sample, position VEX computed from the reading)`, every 100 ms sample as logged.
+    const BRAVE_START: [(u64, u64); 45] = [
+        (0, 1223), (107, 1330), (213, 1164), (320, 1271), (427, 1378), (536, 1199), (645, 1308), (754, 1148), (863, 1257),
+        (972, 1366), (1079, 1215), (1186, 1322), (1295, 1156), (1405, 1266), (1606, 1271), (1729, 1394), (1838, 1503),
+        (1945, 1610), (2053, 1718), (2162, 1827), (2271, 1936), (2379, 2044), (2488, 2153), (2595, 2260), (2705, 2370),
+        (2812, 2477), (2920, 2585), (3028, 2693), (3168, 2833), (3276, 2941), (3384, 3049), (3493, 3158), (3601, 3266),
+        (3710, 3375), (3818, 3483), (3928, 3593), (4036, 3701), (4150, 3815), (4267, 3932), (4374, 4039), (4484, 4149),
+        (4590, 4255), (4698, 4363), (4807, 4472), (4914, 4579),
+    ];
+    /// That song's first two lyric lines (ms), as the island logged them.
+    const BRAVE_LINES: [u64; 2] = [130, 2710];
+
+    /// Runs the readings through change detection at a given poll step (in samples) and returns, for each poll, the
+    /// position the UI is extrapolating and the reported one.
+    fn replay(step: usize) -> Vec<(u64, u64)> {
+        let t0 = 1_000_000;
+        let mut last = MediaState::default();
+        let mut out = vec![];
+        for &(t, pos) in BRAVE_START.iter().step_by(step) {
+            let next = st(sess("T", Playing, pos, t0 + t));
+            if needs_emit(&last, &next) {
+                last = next;
+            }
+            let ui = last.session.as_ref().map(|s| s.position_ms + (t0 + t - s.position_updated_at)).unwrap();
+            out.push((ui, pos));
+        }
+        out
+    }
+
+    #[test]
+    fn a_chromium_start_up_stall_does_not_run_the_lyrics_ahead() {
+        for step in [1, 5] {
+            // the normal poll is 500 ms (5 samples); the log sampled every 100 ms
+            let polls = replay(step);
+            let worst = polls.iter().map(|&(ui, rep)| ui.abs_diff(rep)).max().unwrap();
+            assert!(worst < 700, "step {step}: the UI ran {worst} ms away from the reported position");
+            // the line the UI shows never goes back (no flicker): the second line appears only once it is due
+            let line = |p: u64| BRAVE_LINES.iter().rposition(|&l| p >= l).unwrap_or(0);
+            let shown: Vec<usize> = polls.iter().map(|&(ui, _)| line(ui)).collect();
+            assert!(shown.windows(2).all(|w| w[1] >= w[0]), "step {step}: lines went backwards: {shown:?}");
+            let first_line_2 = polls.iter().position(|&(ui, _)| ui >= BRAVE_LINES[1]).unwrap();
+            assert!(polls[first_line_2].1 + 300 >= BRAVE_LINES[1], "step {step}: line 2 shown {} ms early", BRAVE_LINES[1] - polls[first_line_2].1);
+        }
+    }
+
+    #[test]
+    fn a_restart_while_paused_reaches_the_ui() {
+        // Spotify, media-timing-1797012199675.csv: paused at 1.070 s, then Spotify moved to 0 (still paused); the UI
+        // kept showing 1.070 s until Play two seconds later.
+        let at_1070 = st(sess("T", Paused, 1_070, 1_000));
+        assert!(needs_emit(&at_1070, &st(sess("T", Paused, 0, 1_760))));
+        // paused readings that do not move are never re-sent (Spotify re-published the same position every 4.5 s)
+        assert!(!needs_emit(&at_1070, &st(sess("T", Paused, 1_070, 6_000))));
+    }
+
     #[test]
     fn seeks_are_detected_while_playing_and_paused() {
         let a = st(sess("T", Playing, 10_000, 1_000));

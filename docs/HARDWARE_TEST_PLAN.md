@@ -6,12 +6,17 @@ green Windows CI run, and the `vex-connect-debug-apk` artifact of the latest gre
 
 ## Laptop (ASUS TUF F15, Windows)
 
-### Stage 3b: lyrics timing (blocks the remaining lyrics work)
+### Stage 3b: lyrics timing
+First logs (Spotify, Brave) are analysed and fixed (docs/REDESIGN_STAGE3B.md). With the new build, re-record: a Brave
+resume (the lyrics must not jump ahead and back), a Spotify restart while paused, and the scenarios not yet captured
+(mid-song buffering, Windows Media Player, a 30 to 45 minute session, a speed change).
+
 - [ ] Settings > Developer > Playback timing log: turn on.
 - [ ] Play songs with synced lyrics in each player you use (Spotify, a browser, Windows Media Player, ...).
 - [ ] Press **Line started** when you hear a line begin; include a pause, a seek and a buffering moment if you can.
-- [ ] Turn the log off and share the CSV files (Show file). Nothing about the correction threshold or buffering
-      detection is decided until these arrive.
+- [ ] Turn the log off and share the CSV files (Show file).
+- [ ] Brave: pause and resume a song: the lyrics must not jump a line ahead and then back.
+- [ ] Spotify: pause, drag back to the start, and check the island shows the first line before pressing Play.
 
 ### Mica (Windows 11)
 - [ ] Settings, Widgets Hub and VEX Connect windows show the Mica backdrop (desktop colour shows through softly).

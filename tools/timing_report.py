@@ -40,7 +40,7 @@ THRESHOLDS_MS = (250, 1500)
 # a heard mark is matched to a line start only within this distance (a mark further away is not attributable)
 MATCH_WINDOW_MS = 2500
 # two reports this far apart (or more) count as separate, even if the player keeps the same last_updated value
-STALL_MIN_MS = 400
+STALL_MIN_MS = 200
 # an event the UI was not told about within this long counts as "not followed"
 FOLLOW_WINDOW_MS = 5000
 
@@ -198,8 +198,11 @@ def analyse(rows: list[Row]) -> dict:
                     moved = r.pos - lr[1]
                     expected = du * (lr[2] or 1)
                     s.consistency.append(moved - expected)
-                    if expected >= STALL_MIN_MS and moved < expected * 0.5:
+                    if expected >= STALL_MIN_MS and -1000 <= moved < expected * 0.5:  # (a big backward move is a seek or a new track)
                         s.stalls.append({"title": r.title, "wall": r.wall, "reported_ms": moved, "expected_ms": expected})
+                # a seek, restart or new track ends a drift stretch (a jump would otherwise read as drift)
+                if lr is not None and (r.title != lr[5] or abs((r.pos - lr[1]) - (r.updated - lr[0]) * (lr[2] or 1)) > 1000):
+                    fit_drift(s, segment.pop(key, []))
                 last_report[key] = (r.updated, r.pos, r.rate, r.wall, r.status, r.title)
                 if playing:
                     segment.setdefault(key, []).append((r.updated, r.pos, r.title, r.rate))
