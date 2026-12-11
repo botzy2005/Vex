@@ -227,9 +227,11 @@ with sync_playwright() as p:
         at(5500); at(10500)
         sp.locator('[data-testid="timing-heard"]').click(); sp.wait_for_timeout(200)
         expect(sp.locator('[data-testid="timing-marks"]')).to_have_text("1 line marked")
+        at(15500)  # the word-timed line
         events = pg.evaluate("window.__harness.timingEvents")
         lines = [e for e in events if e["kind"] == "line"]
-        assert any("index=1 line_ms=10000" in e["note"] for e in lines), events
+        assert any("index=1 line_ms=10000" in e["note"] and "words=0" in e["note"] for e in lines), events
+        assert any("index=2 line_ms=15000" in e["note"] and "words=1 first_word_ms=15000 words_end_ms=20000" in e["note"] for e in lines), lines
         assert all("Hold on" not in e["note"] and "First" not in e["note"] for e in events), "lyric text was logged"
         assert any(e["kind"] == "heard" for e in events), events
         sp.locator('[data-testid="timing-toggle"]').click(); sp.wait_for_timeout(300)

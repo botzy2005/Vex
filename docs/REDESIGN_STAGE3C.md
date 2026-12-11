@@ -1,0 +1,118 @@
+# Stage 3c: character-by-character karaoke from real word timing
+
+Status: implemented and tested automatically; **not yet physically verified** on the laptop (see the end).
+
+## The problem
+
+The sweep renderer from Stage 3a already did what was asked visually: one text run, a gradient behind
+`background-clip: text`, and one CSS variable per frame. But it only switches on when a lyric line has genuine word
+timestamps. VEX's only automatic source, LRCLIB, was read through its `syncedLyrics` field, which is line-level. Both
+real Windows timing logs (Stage 3b) show `words=0` on every line, so the sweep never ran and every line lit up whole.
+
+## Where real word timing comes from
+
+LRCLIB now stores, next to `syncedLyrics`, a YAML **Lyricsfile** (`lyricsfile` field) with per-word start times and a
+`hasWordSync` flag. Both are returned by `/api/get` and `/api/search`. The schema was confirmed against LRCLIB's own
+source (`core/src/lyricsfile.rs`, `server/src/routes/*`):
+
+```yaml
+lines:
+  - text: <line>
+    start_ms: 13140
+    end_ms: 14571          # optional
+    words:                 # optional; present on word-synced uploads
+      - { text: "<word> ", start_ms: 13179 }
+```
+
+Coverage depends on what the LRCLIB community has uploaded. For example, 5 of 6 LRCLIB records for one popular track
+had word timing, but many songs still have line timing only.
+
+Other sources were looked at and not used. Musixmatch word-level lyrics need a paid licence. Spotify's in-app lyrics
+need a private API and the user's login cookie. Apple Music syllable lyrics need a subscription token. NetEase and QQ
+use unofficial APIs. Aligning lyrics to the audio on the laptop would need loopback capture plus a speech model, with
+unproven accuracy over music. None of these is free, sanctioned and accurate, so none is used.
+
+## What changed
+
+### Backend (`crates/vex-core`)
+* New `lyricsfile.rs` reads the Lyricsfile with `serde_norway` (a maintained fork of `serde_yaml`). The input is
+  capped at 512 KB, and odd scalars are read leniently: one bad field skips its line, never the whole file.
+* A line's word timing is used only if all of these hold. Otherwise the line stays line-level.
+  * Every word has a start time.
+  * The stamps never go backwards.
+  * They sit inside the line, allowing 500 ms either side.
+  * The words spell the line exactly.
+* `merge_word_timing` keeps the record's own `syncedLyrics` untouched: every line stamp, empty break lines and
+  metadata. It only adds enhanced-LRC word tags (`<mm:ss.mmm>`) to lines whose text matches a Lyricsfile line in order
+  and within 1 s. The line's `end_ms` becomes the closing tag, so the last word finishes when singing finishes.
+  * Lyrics with an `[offset:]` tag stay line-level, because the two clocks could disagree.
+  * Lines with several stamps stay line-level.
+  * So line timing, and with it every Stage 3b fix, is exactly what it was.
+* Record choice (`pick_best`): word timing only breaks ties. A record with a worse duration, title or artist is never
+  chosen for having word timing. When the exact `get` match has no word timing, one extra search (free, cached for
+  the session) looks for an equally good upload that has it. If that search fails, the exact match is kept.
+
+### Frontend
+* `sungShare` (in `sync.ts`) converts the extrapolated playback position into the share of the line that has been
+  sung.
+  * It is anchored to the real word stamps.
+  * Within each word it moves at an even speed across that word's rendered width. The widths come from canvas
+    measurement of the same font and weight, as one run, so kerning is preserved and wide letters don't jump.
+  * Nothing moves before a word's stamp, and the space before a word lights when that word starts.
+  * The old grapheme-based helper (`sungGraphemes`) is kept with its tests.
+* **Soft-edge fix:** the edge used to sit 0.6 em ahead of the sung point, so the first letter was partly lit before
+  it was sung. Now `--s` (0..1) maps the edge from fully before the text (nothing lit at 0) to fully past it (all lit
+  at 1). `--p` is still written, as a percentage, for diagnostics and tests.
+* **Lyrics footer:** says "word timing" or "line timing", so a line-only song explains why it does not sweep.
+* **Developer timing log:** word-timed line rows now also record `first_word_ms` and `words_end_ms`, which helps check
+  word sync from laptop logs.
+
+### Unchanged on purpose
+* Stage 3b: `SEEK_TOLERANCE_MS` (250), change detection, extrapolation and the line-change logic. No file under
+  `media.rs` / `media_timing.rs` changed.
+* Line-level lyrics still light up whole at their timestamp. No speed is invented for them.
+* The animation-speed setting only changes the line's fade, never the sweep or line timing.
+* Pause, seek, track change and playback rate all follow the position, as before.
+* Long collapsed lines still scroll to keep the sung part in view, inside the fixed 400 x 38 pill.
+
+## Tests
+
+| Layer | New / changed |
+|---|---|
+| Rust (`lyricsfile.rs`) | 11 tests. Covered: <br>• reading the format, including LRCLIB's stored shape with 10 ms synced stamps; <br>• merging, with every line stamp kept; <br>• untrustworthy words dropped: backwards, misspelled, untimed, outside the line, tag-like; <br>• lines without word arrays; <br>• matching by text and nearby time, in order; <br>• repeated-stamp lines; <br>• YAML scalars; <br>• `[offset:]`, including multi-byte lines; <br>• oversized input; <br>• stamp format. |
+| Rust (`lyrics.rs`) | 7 tests. Covered: <br>• word timing attached from an exact match with no extra request; <br>• an equally good word-synced upload preferred; <br>• a worse match never taken for word timing; <br>• a failed extra search keeps the exact match; <br>• broken YAML falls back to line-level; <br>• unexpected field types don't break a record; <br>• tie-breaking. <br><br>Changed: `exact_match_wins_and_is_cached` now expects the one extra word-timing search. Its cache assertion is unchanged. |
+| vitest (`tests/karaoke.test.ts`) | 11 tests. Covered: <br>• unlit before the first word and fully lit at the closing tag; <br>• even speed across a word's width; <br>• the space lights when the next word starts; <br>• the share is monotonic, bounded and deterministic; <br>• no closing tag; <br>• line-level gets no sweep; <br>• leading spaces; <br>• the backend's merged format parses with unchanged line stamps. |
+| Playwright (`tests/karaoke_ui_test.py`) | 18 checks. Covered: <br>• footer caption; <br>• one text run; <br>• **the sweep reaches each word's first letter at its stamp, measured against real DOM letter positions**; <br>• **halfway in time is halfway across the word, using a deliberately uneven word "WWiii"**; <br>• 20+ distinct, never-decreasing positions within one word while playing; <br>• **pixels: nothing lit before the first word, sung part lit, rest dim**; <br>• pause freezes; <br>• seek back rewinds; <br>• **2x playback follows the faster position**; <br>• speed setting never moves the sweep; <br>• lyrics offset shifts the sweep like the lines; <br>• RTL sweeps from the right; <br>• Line style off; <br>• line-only song (whole lines, "line timing"); <br>• track changes; <br>• collapsed pill fit; <br>• no page errors. |
+| Playwright (`lyrics_sync_ui_test.py`) | The timing-log check also asserts `words=1 first_word_ms=… words_end_ms=…` for a word-timed line. |
+
+Mutation checks: two checks were confirmed to fail when the old behaviour was put back, then pass again with the fix.
+
+* Restoring the old soft edge fails the pixel check: something was lit at 565 against a fully lit 647 before singing
+  started.
+* Restoring even-per-letter timing fails the halfway check ("WWiii": 27.9 px against 18.2 px).
+
+## Known limitations
+
+* **Coverage:** word timing exists only where LRCLIB has a word-synced upload of the same recording, matched by
+  duration. Other songs fall back to whole lines and say "line timing".
+* **Precision inside a word:** within a word, the highlight is interpolated across its width between two genuine
+  stamps. LRCLIB has no syllable or letter timing, so this interpolation is the finest honest resolution available.
+* **Accuracy of the word stamps:** they are only as accurate as the uploader's work. VEX cannot check them against the
+  audio.
+* **Soft edge:** the 0.6 em soft edge sits on the sung point but leans up to ±0.3 em at the very start and end of a
+  line, so that nothing is lit at 0 and everything is lit at 1. This is cosmetic.
+* **Wrapped lines:** when an active line wraps onto two lines in the expanded view, the collapsed space at the wrap can
+  shift the sweep on the second line by up to one space width.
+* **Not supported:** lyrics with an `[offset:]` tag, and lines that carry several timestamps, stay line-level.
+
+## Still needs the laptop (not performed; CI does not count)
+
+* Play a song whose lyrics footer says "word timing" in Spotify and in a browser. The highlight should travel letter
+  by letter with the singer, with no visible stepping, in both the collapsed pill and the expanded lyrics.
+* Pause, resume, seek back and change track mid-line: the sweep follows at once, and the Stage 3b checks still hold:
+  * Brave resume: no line jumping ahead and back.
+  * Spotify restart while paused: the first line shows before Play.
+* A song that says "line timing": whole lines, no sweep.
+* Smoothness on WebView2 at the laptop's refresh rate, and CPU use while sweeping.
+* Optional: record a timing log while singing along, and press **Line started** at word-timed lines. The log now
+  carries `first_word_ms` / `words_end_ms` for comparison.

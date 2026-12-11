@@ -1,9 +1,9 @@
-import { useLayoutEffect, useRef, type CSSProperties } from 'react';
+import { useLayoutEffect, useMemo, useRef, type CSSProperties } from 'react';
 import type { LyricsHook } from './useLyrics';
 import type { MediaSession, Settings } from '../shared/types';
 import { SungLine } from './SungLine';
 import { fitFontSize, listBaseSize } from './fit';
-import { lineEndMs, lyricsSweep } from './sync';
+import { hasReliableWords, lineEndMs, lyricsSweep } from './sync';
 import { canvasMeasure, familyOf, useElementSize } from './useTextFit';
 
 export function LyricsView({
@@ -23,6 +23,8 @@ export function LyricsView({
   onSeek(positionMs: number): void;
 }) {
   const { doc } = lyrics;
+  // Whether these lyrics carry real word timing (the sweep needs it); shown in the footer so a line-only song explains itself.
+  const wordTimed = useMemo(() => !!doc && doc.lines.some((l, i) => hasReliableWords(l, lineEndMs(doc.lines, i))), [doc]);
   const viewport = useRef<HTMLDivElement>(null);
   const track = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -132,7 +134,12 @@ export function LyricsView({
         </div>
       </div>
       <div className="lyr-foot">
-        <span>{doc.source === 'LRCLIB' ? 'Lyrics from LRCLIB' : doc.source}</span>
+        <span>
+          {doc.source === 'LRCLIB' ? 'Lyrics from LRCLIB' : doc.source}
+          <span className="lyr-timing" data-testid="lyrics-timing" data-kind={wordTimed ? 'word' : 'line'}>
+            {wordTimed ? ' · word timing' : ' · line timing'}
+          </span>
+        </span>
         <button className="link-btn" onClick={lyrics.clear} data-testid="clear-lrc">Remove</button>
       </div>
     </div>

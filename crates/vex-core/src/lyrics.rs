@@ -26,7 +26,7 @@ pub struct TrackQuery {
 }
 
 /// One LRCLIB record (fields we use).
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Candidate {
     #[serde(default)]
@@ -41,6 +41,31 @@ pub struct Candidate {
     pub plain_lyrics: Option<String>,
     #[serde(default)]
     pub synced_lyrics: Option<String>,
+    /// LRCLIB marks records whose Lyricsfile has word-level timing. Read leniently: an unexpected value counts as
+    /// "no", never as a broken record.
+    #[serde(default, deserialize_with = "lenient_true")]
+    pub has_word_sync: bool,
+    /// Raw Lyricsfile YAML (see [`crate::lyricsfile`]), when the record has one.
+    #[serde(default, deserialize_with = "lenient_string")]
+    pub lyricsfile: Option<String>,
+}
+
+fn lenient_true<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    Ok(matches!(serde_json::Value::deserialize(d)?, serde_json::Value::Bool(true)))
+}
+
+fn lenient_string<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Ok(match serde_json::Value::deserialize(d)? {
+        serde_json::Value::String(s) => Some(s),
+        _ => None,
+    })
+}
+
+impl Candidate {
+    /// The record says it has word timing and carries the Lyricsfile to read it from.
+    pub fn word_synced(&self) -> bool {
+        self.has_word_sync && self.lyricsfile.as_deref().is_some_and(|s| !s.trim().is_empty())
+    }
 }
 
 /// Result handed to the UI. `synced` is raw LRC text; the UI parses it.
@@ -251,6 +276,8 @@ fn parse_stamp(tag: &str) -> Option<u64> {
 /// Choose the best record with synced lyrics for the playing track, or None.
 /// Records whose duration disagrees by more than the tolerance are rejected
 /// (they are almost always a different recording with different timing).
+/// Word timing only breaks ties: among equally good matches a word-synced record wins, but a worse match (other
+/// duration, title or artist) is never chosen for having word timing.
 pub fn pick_best<'a>(cands: &'a [Candidate], title: &str, artist: &str, duration_ms: Option<u64>) -> Option<&'a Candidate> {
     let want_title = normalize(&clean_title(title));
     let want_artist = normalize(&primary_artist(artist));
@@ -291,7 +318,11 @@ pub fn pick_best<'a>(cands: &'a [Candidate], title: &str, artist: &str, duration
                 continue; // lyrics run past the end of this recording
             }
         }
-        if best.is_none_or(|(_, s)| score > s) {
+        let better = match best {
+            None => true,
+            Some((b, s)) => score > s || (score == s && c.word_synced() && !b.word_synced()),
+        };
+        if better {
             best = Some((c, score));
         }
     }
@@ -304,8 +335,14 @@ fn word_prefix(long: &str, short: &str) -> bool {
 }
 
 fn result_from(c: &Candidate) -> LyricsResult {
+    let synced = c.synced_lyrics.clone().filter(|s| !s.trim().is_empty());
+    // Word timing is added to the record's own line-level lyrics; the line stamps themselves never change.
+    let synced = match (&synced, c.lyricsfile.as_deref()) {
+        (Some(lrc), Some(file)) => crate::lyricsfile::merge_word_timing(lrc, file).or(synced),
+        _ => synced,
+    };
     LyricsResult {
-        synced: c.synced_lyrics.clone().filter(|s| !s.trim().is_empty()),
+        synced,
         plain: c.plain_lyrics.clone().filter(|s| !s.trim().is_empty()),
         instrumental: c.instrumental,
         source: "LRCLIB".to_string(),
@@ -387,6 +424,18 @@ impl<H: HttpGet> LyricsClient<H> {
                         return Ok(Some(result_from(&c)));
                     }
                     if pick_best(std::slice::from_ref(&c), &q.title, &q.artist, q.duration_ms).is_some() {
+                        if !c.word_synced() {
+                            // LRCLIB often holds several uploads of the same recording; one of them may have word
+                            // timing. Look once, and only take one that matches at least as well as this record.
+                            if let Ok(Some(body)) = self.http.get(&search_url(&title, &artist_main)) {
+                                if let Ok(mut cands) = serde_json::from_str::<Vec<Candidate>>(&body) {
+                                    cands.insert(0, c.clone());
+                                    if let Some(best) = pick_best(&cands, &q.title, &q.artist, q.duration_ms) {
+                                        return Ok(Some(result_from(best)));
+                                    }
+                                }
+                            }
+                        }
                         return Ok(Some(result_from(&c)));
                     }
                 }
@@ -436,6 +485,7 @@ mod tests {
             instrumental: false,
             plain_lyrics: None,
             synced_lyrics: Some(lrc.into()),
+            ..Default::default()
         };
         // the record claims the right length but its lines run to 4:10 on a 3:20 track
         let long = [cand("[00:01.00]a\n[04:10.00]b", 200.0)];
@@ -497,6 +547,7 @@ mod tests {
             instrumental: false,
             plain_lyrics: None,
             synced_lyrics: synced.map(Into::into),
+            ..Default::default()
         }
     }
 
@@ -575,9 +626,89 @@ mod tests {
         let r = c.lookup(&q()).unwrap().unwrap();
         assert_eq!(r.synced.as_deref(), Some("[00:01.00] la"));
         assert_eq!(r.source, "LRCLIB");
-        assert_eq!(f.calls.borrow().len(), 1);
+        // the exact record has no word timing, so one search looks for an equally good upload that has it
+        assert_eq!(*f.calls.borrow(), vec![get_url("Song", "Artist", Some("Album"), Some(200)), search_url("Song", "Artist")]);
         c.lookup(&q()).unwrap();
-        assert_eq!(f.calls.borrow().len(), 1, "second lookup is served from cache");
+        assert_eq!(f.calls.borrow().len(), 2, "second lookup is served from cache");
+    }
+
+    // ---- word timing (LRCLIB Lyricsfile)
+
+    const LF: &str = "lines:\n  - text: la la\n    start_ms: 1000\n    end_ms: 2000\n    words:\n      - {text: 'la ', start_ms: 1000}\n      - {text: la, start_ms: 1500}\n";
+
+    fn rec(dur: u32, word: bool) -> String {
+        let extra = if word { format!(r#","hasWordSync":true,"lyricsfile":{}"#, serde_json::to_string(LF).unwrap()) } else { r#","hasWordSync":false,"lyricsfile":null"#.into() };
+        format!(r#"{{"trackName":"Song","artistName":"Artist","duration":{dur},"instrumental":false,"plainLyrics":"la la","syncedLyrics":"[00:01.00] la la"{extra}}}"#)
+    }
+
+    const WORDS: &str = "[00:01.000]<00:01.000>la <00:01.500>la<00:02.000>\n";
+
+    #[test]
+    fn word_timing_from_the_lyricsfile_is_attached() {
+        let mut f = Fake::new();
+        f.routes.insert(get_url("Song", "Artist", Some("Album"), Some(200)), Ok(Some(rec(200, true))));
+        let mut c = LyricsClient::new(&f);
+        let r = c.lookup(&q()).unwrap().unwrap();
+        assert_eq!(r.synced.as_deref(), Some(WORDS));
+        assert_eq!(f.calls.borrow().len(), 1, "a word-synced exact match needs no search");
+    }
+
+    #[test]
+    fn an_equally_good_word_synced_upload_is_preferred() {
+        let mut f = Fake::new();
+        f.routes.insert(get_url("Song", "Artist", Some("Album"), Some(200)), Ok(Some(rec(200, false))));
+        f.routes.insert(search_url("Song", "Artist"), Ok(Some(format!("[{},{}]", rec(200, false), rec(200, true)))));
+        let mut c = LyricsClient::new(&f);
+        assert_eq!(c.lookup(&q()).unwrap().unwrap().synced.as_deref(), Some(WORDS));
+    }
+
+    #[test]
+    fn a_worse_match_is_never_taken_for_its_word_timing() {
+        let mut f = Fake::new();
+        f.routes.insert(get_url("Song", "Artist", Some("Album"), Some(200)), Ok(Some(rec(200, false))));
+        // 3 s longer: inside the duration tolerance, but a worse match than the exact record
+        f.routes.insert(search_url("Song", "Artist"), Ok(Some(format!("[{}]", rec(203, true)))));
+        let mut c = LyricsClient::new(&f);
+        assert_eq!(c.lookup(&q()).unwrap().unwrap().synced.as_deref(), Some("[00:01.00] la la"));
+    }
+
+    #[test]
+    fn a_failed_word_timing_search_keeps_the_exact_match() {
+        let mut f = Fake::new();
+        f.routes.insert(get_url("Song", "Artist", Some("Album"), Some(200)), Ok(Some(rec(200, false))));
+        f.routes.insert(search_url("Song", "Artist"), Err("offline".into()));
+        let mut c = LyricsClient::new(&f);
+        assert_eq!(c.lookup(&q()).unwrap().unwrap().synced.as_deref(), Some("[00:01.00] la la"));
+    }
+
+    #[test]
+    fn broken_word_timing_falls_back_to_line_level() {
+        let mut f = Fake::new();
+        let body = r#"{"trackName":"Song","artistName":"Artist","duration":200,"syncedLyrics":"[00:01.00] la la","hasWordSync":true,"lyricsfile":"lines: [oops"}"#;
+        f.routes.insert(get_url("Song", "Artist", Some("Album"), Some(200)), Ok(Some(body.into())));
+        let mut c = LyricsClient::new(&f);
+        assert_eq!(c.lookup(&q()).unwrap().unwrap().synced.as_deref(), Some("[00:01.00] la la"));
+    }
+
+    #[test]
+    fn unexpected_word_sync_fields_do_not_break_a_record() {
+        let c: Candidate = serde_json::from_str(r#"{"trackName":"S","artistName":"A","syncedLyrics":"[00:01.00]x","hasWordSync":null,"lyricsfile":{"a":1}}"#).unwrap();
+        assert!(!c.has_word_sync && c.lyricsfile.is_none() && !c.word_synced());
+        assert_eq!(c.synced_lyrics.as_deref(), Some("[00:01.00]x"));
+    }
+
+    #[test]
+    fn ties_prefer_word_timing_but_score_comes_first() {
+        let mut plain = cand("Song", "Artist", Some(200.0), Some("[00:01.00] a"));
+        let mut words = plain.clone();
+        words.has_word_sync = true;
+        words.lyricsfile = Some(LF.into());
+        let cands = vec![plain.clone(), words.clone()];
+        assert!(pick_best(&cands, "Song", "Artist", Some(200_000)).unwrap().word_synced());
+        words.duration = Some(201.0);
+        plain.duration = Some(200.0);
+        let cands = vec![words, plain];
+        assert!(!pick_best(&cands, "Song", "Artist", Some(200_000)).unwrap().word_synced(), "closer duration wins");
     }
 
     #[test]

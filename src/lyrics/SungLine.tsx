@@ -1,14 +1,16 @@
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { LyricLine } from '../shared/types';
 import { useFrameLoop } from '../island/hooks';
-import { followScroll, graphemes, hasReliableWords, isRtl, revealScroll, sungGraphemes } from './sync';
+import { followScroll, graphemes, hasReliableWords, isRtl, revealScroll, sungShare } from './sync';
 import { canvasMeasure } from './useTextFit';
 
 /**
  * The active lyric line as ONE text run (natural shaping and kerning, nothing overlaps).
  *
- * - With reliable word timing (enhanced LRC) and `sweep` on, the sung part is painted with a gradient mask that
- *   follows the word timestamps: one CSS variable per frame, no per-letter elements.
+ * - With reliable word timing (enhanced LRC, or LRCLIB's Lyricsfile merged in by the backend) and `sweep` on, the sung
+ *   part is painted with a gradient that travels across the letters: within each word it moves at an even speed from
+ *   the word's timestamp to the next one, driven by the extrapolated playback position (never by animation speed).
+ *   One CSS variable per frame, no per-letter elements.
  * - Otherwise the whole line is lit the moment it starts. Line-level LRC says nothing about how fast a line is sung,
  *   so no sweep is invented.
  * - `follow` (collapsed island): a single line inside a clipped viewport. When it is wider than the viewport it scrolls
@@ -46,7 +48,7 @@ export function SungLine({
   const rtl = useMemo(() => isRtl(text), [text]);
   const span = useRef<HTMLSpanElement>(null);
   const viewport = useRef<HTMLSpanElement>(null);
-  const last = useRef({ p: '', x: -1, fs: '', fe: '' });
+  const last = useRef({ s: '', x: -1, fs: '', fe: '' });
   const [overflows, setOverflows] = useState(false);
 
   // Cumulative canvas widths per grapheme, to turn "graphemes sung" into a share of the line's width.
@@ -69,15 +71,13 @@ export function SungLine({
     const pos = getPos() - offsetMs;
     let share = 1;
     if (words && prefix) {
-      const head = sungGraphemes(line, endMs, pos) ?? 0;
-      const i = Math.floor(head);
-      const total = prefix[prefix.length - 1] || 1;
-      const px = prefix[Math.min(i, prefix.length - 1)] + (head - i) * ((prefix[Math.min(i + 1, prefix.length - 1)] ?? 0) - prefix[Math.min(i, prefix.length - 1)]);
-      share = Math.min(1, Math.max(0, px / total));
-      const p = `${(share * 100).toFixed(1)}%`;
-      if (p !== last.current.p) {
-        el.style.setProperty('--p', p);
-        last.current.p = p;
+      share = sungShare(line, endMs, pos, prefix) ?? 0;
+      const sv = share.toFixed(4);
+      if (sv !== last.current.s) {
+        // --s drives the gradient; --p (the same share in %) is kept for diagnostics and tests
+        el.style.setProperty('--s', sv);
+        el.style.setProperty('--p', `${(share * 100).toFixed(2)}%`);
+        last.current.s = sv;
       }
     }
     if (!follow) return;

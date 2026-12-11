@@ -8,6 +8,8 @@ description = "Platform-neutral core of VEX: settings schema, persistence and wi
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Reads LRCLIB's Lyricsfile (YAML) for word-level lyric timing. Maintained fork of serde_yaml.
+serde_norway = "0.9"
 thiserror = "2"
 base64 = "0.22"
 # PNG for clipboard images (already part of the dependency tree through Tauri).

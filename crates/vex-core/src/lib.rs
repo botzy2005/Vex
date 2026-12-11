@@ -12,6 +12,7 @@ pub mod hub;
 pub mod jsonfile;
 pub mod launcher;
 pub mod lyrics;
+pub mod lyricsfile;
 pub mod media;
 pub mod media_timing;
 pub mod notifications;

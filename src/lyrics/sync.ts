@@ -106,6 +106,36 @@ export function sungGraphemes(line: LyricLine, endMs: number, posMs: number): nu
 }
 
 /**
+ * Share (0..1) of the line's width that has been sung at `posMs`, from real word timing, for the gradient sweep.
+ *
+ * `prefix[i]` is the rendered width of the first `i` graphemes of `line.text.trim()` (shaped as one run, so kerning
+ * is included). Each word is swept from its first to its last letter between its own timestamp and the next word's
+ * (or the line's closing tag), at an even speed across its width, so wide and narrow letters take their natural
+ * share of the word's time. The space before a word lights when that word starts; nothing moves before a word's
+ * stamp. Returns null without reliable word timing: callers then light the whole line instead of guessing.
+ */
+export function sungShare(line: LyricLine, endMs: number, posMs: number, prefix: number[]): number | null {
+  if (!hasReliableWords(line, endMs) || prefix.length < 2) return null;
+  const words = line.words!;
+  const f = wordFractions(line, endMs, posMs);
+  const joined = words.map((w) => w.text).join('');
+  const lead = graphemes(joined).length - graphemes(joined.trimStart()).length;
+  const last = prefix.length - 1;
+  const at = (g: number) => prefix[Math.min(last, Math.max(0, g))];
+  const total = prefix[last] || 1;
+  let start = 0; // grapheme offset of the word inside `joined`
+  let px = 0;
+  words.forEach((w, i) => {
+    const all = graphemes(w.text).length;
+    const g0 = start + (all - graphemes(w.text.trimStart()).length) - lead; // first letter (leading spaces skipped)
+    const g1 = start + graphemes(w.text.trimEnd()).length - lead; // after the last letter (trailing space not sung)
+    if (f[i] > 0 && g1 > g0) px = at(g0) + f[i] * (at(g1) - at(g0));
+    start += all;
+  });
+  return Math.min(1, Math.max(0, px / total));
+}
+
+/**
  * Horizontal scroll (px) that keeps the sung part of a single-line lyric visible in a viewport narrower than the
  * text. The sung point sits at `anchor` (fraction of the viewport) once it gets there; the text never scrolls past
  * its start or end.

@@ -153,7 +153,9 @@ export function IslandApp() {
     if (!timingOn || !lyrics.doc || activeIndex < 0) return;
     const line = lyrics.doc.lines[activeIndex];
     const words = hasReliableWords(line, lineEndMs(lyrics.doc.lines, activeIndex)) ? 1 : 0;
-    void backend.mediaTimingEvent('line', `index=${activeIndex} line_ms=${line.timeMs} offset_ms=${lyricsOffset} words=${words}`).catch(() => {});
+    // Word-timed lines also record their first word stamp and, when the source has it, when singing ends.
+    const extra = words && line.words ? ` first_word_ms=${line.words[0].timeMs}${line.wordsEndMs !== undefined ? ` words_end_ms=${line.wordsEndMs}` : ''}` : '';
+    void backend.mediaTimingEvent('line', `index=${activeIndex} line_ms=${line.timeMs} offset_ms=${lyricsOffset} words=${words}${extra}`).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeIndex, lyrics.doc, timingOn]);
   const theme = useResolvedTheme(settings?.appearance.theme);

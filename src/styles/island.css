@@ -178,20 +178,23 @@ html[data-backend='test'] body::after {
 .assistant-form .icon-btn.accent { flex: none; width: 32px; height: 32px; }
 
 /* ---------- the sung line: one text run ----------
-   Line-level timing: the whole line is lit at its timestamp. Word timing: a gradient mask follows the words (--p is the
-   sung share of the text's width). As an inline box with box-decoration-break: slice, the gradient runs across wrapped
-   lines in reading order. It fades in when its line starts; the lyrics speed setting only changes that fade. */
+   Line-level timing: the whole line is lit at its timestamp. Word timing: a gradient travels across the letters (--s
+   is the sung share of the text's width, from the word timestamps and the playback position). As an inline box with
+   box-decoration-break: slice, the gradient runs across wrapped lines in reading order. It fades in when its line starts; the lyrics speed setting only changes that fade. */
 .sung {
-  --lyric-on: var(--fg); --lyric-off: color-mix(in srgb, var(--fg) 38%, transparent); --p: 0%;
+  --lyric-on: var(--fg); --lyric-off: color-mix(in srgb, var(--fg) 38%, transparent); --s: 0; --feather: 0.6em;
   display: inline; color: var(--lyric-on); font-weight: 700; white-space: inherit;
   -webkit-box-decoration-break: slice; box-decoration-break: slice;
   animation: lyric-in clamp(60ms, calc(120ms / var(--speed, 1)), 240ms) var(--ease-out) both;
 }
+/* --s is the sung share (0..1). The soft edge (--feather wide) travels from fully before the text (nothing lit at 0)
+   to fully past it (everything lit at 1), so no letter is half-lit before it is sung. */
 .sung[data-mode='sweep'] {
+  --head: calc(var(--s) * (100% + var(--feather)));
   color: transparent; -webkit-background-clip: text; background-clip: text;
-  background-image: linear-gradient(90deg, var(--lyric-on) var(--p), var(--lyric-off) calc(var(--p) + 0.6em));
+  background-image: linear-gradient(90deg, var(--lyric-on) calc(var(--head) - var(--feather)), var(--lyric-off) var(--head));
 }
-.sung[data-mode='sweep'][data-rtl] { background-image: linear-gradient(270deg, var(--lyric-on) var(--p), var(--lyric-off) calc(var(--p) + 0.6em)); }
+.sung[data-mode='sweep'][data-rtl] { background-image: linear-gradient(270deg, var(--lyric-on) calc(var(--head) - var(--feather)), var(--lyric-off) var(--head)); }
 @keyframes lyric-in { from { opacity: 0; } to { opacity: 1; } }
 
 /* Collapsed island: one line, clipped to the slot; long lines scroll inside it with fades only where text is hidden. */

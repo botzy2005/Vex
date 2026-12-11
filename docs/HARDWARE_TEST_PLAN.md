@@ -18,6 +18,18 @@ resume (the lyrics must not jump ahead and back), a Spotify restart while paused
 - [ ] Brave: pause and resume a song: the lyrics must not jump a line ahead and then back.
 - [ ] Spotify: pause, drag back to the start, and check the island shows the first line before pressing Play.
 
+### Stage 3c: karaoke sweep
+Details in docs/REDESIGN_STAGE3C.md. Open the lyrics tab: its footer says "word timing" or "line timing".
+
+- [ ] Find a song whose footer says **word timing** (popular tracks on LRCLIB often have it). In Spotify and in a
+      browser, the highlight travels letter by letter with the singer, without visible steps, in the collapsed pill
+      and in the expanded lyrics.
+- [ ] Nothing is lit before the first word of a line is sung; the line is fully lit when its singing ends.
+- [ ] Pause, resume, seek back and change track in the middle of a word-timed line: the sweep follows immediately.
+- [ ] A song whose footer says **line timing**: whole lines light at their time, with no sweep.
+- [ ] Settings > Music & lyrics: animation speed changes only the fade; the sweep stays in time.
+- [ ] Task Manager: CPU use stays low while a line sweeps.
+
 ### Mica (Windows 11)
 - [ ] Settings, Widgets Hub and VEX Connect windows show the Mica backdrop (desktop colour shows through softly).
 - [ ] Text and cards stay readable over a bright and a dark wallpaper, in Dark and Daylight.
