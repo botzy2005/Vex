@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useBackend } from '../backend/hooks';
-import { CloseIcon, PinIcon } from '../island/icons';
+import { ClipboardIcon, CloseIcon, PinIcon } from '../island/icons';
+import { PanelHeader } from '../island/PanelHeader';
+import { Button, EmptyState } from '../shared/ui/primitives';
 import type { ClipboardItem, ClipboardStatus } from '../shared/types';
 import { describeItem, sensitiveNote, statusLine } from './format';
 import { useClipboard } from './useClipboard';
@@ -39,21 +41,26 @@ export function ClipboardPanel({ enabled, onOpenSettings }: { enabled: boolean; 
 
   return (
     <div className="clip-panel" data-testid="clipboard-panel">
-      <div className="clip-head">
-        <span className="clip-state" data-testid="clip-status" data-tone={line.tone} data-recording={status.recording}>
-          <i className="clip-dot" aria-hidden />
-          {line.text}
-        </span>
-        <span className="grow" />
-        <button className="pill-btn" data-testid="clip-clear" disabled={status.count === status.pinned} onClick={() => void act(() => backend.clipboardClear(true))} title="Remove everything except pinned entries">
-          Clear
-        </button>
-      </div>
+      <PanelHeader
+        title="Clipboard"
+        meta={
+          enabled ? (
+            <span className="clip-state" data-testid="clip-status" data-tone={line.tone} data-recording={status.recording}>
+              <i className="clip-dot" aria-hidden />
+              {line.text}
+            </span>
+          ) : null
+        }
+        actions={
+          enabled && status.count > status.pinned ? (
+            <Button variant="quiet" size="sm" data-testid="clip-clear" onClick={() => void act(() => backend.clipboardClear(true))} title="Remove everything except pinned entries">
+              Clear
+            </Button>
+          ) : null
+        }
+      />
       {!enabled ? (
-        <div className="notif-empty" data-testid="clip-off">
-          <p>Clipboard history is off. Turn it on in Settings to keep what you copy on this PC.</p>
-          <button className="pill-btn" onClick={onOpenSettings}>Open settings</button>
-        </div>
+        <EmptyState testId="clip-off" icon={<ClipboardIcon />} title="Clipboard history is off" body="Turn it on in Settings to keep what you copy on this PC." action={<Button size="sm" onClick={onOpenSettings}>Open settings</Button>} />
       ) : (
         <>
           <input
@@ -69,9 +76,7 @@ export function ClipboardPanel({ enabled, onOpenSettings }: { enabled: boolean; 
             <div className="notif-note" role="status" data-testid="clip-note">{error ?? status.note ?? privacy}</div>
           )}
           {items.length === 0 ? (
-            <div className="notif-empty" data-testid="clip-empty">
-              <p>{query ? 'No copied text matches.' : status.recording ? 'Nothing yet. Copy some text or an image.' : 'Nothing saved.'}</p>
-            </div>
+            <EmptyState testId="clip-empty" title={query ? 'No copied text matches.' : status.recording ? 'Nothing copied yet' : 'Nothing saved'} body={query ? undefined : status.recording ? 'Copy some text or an image and it appears here.' : undefined} />
           ) : (
             <div className="clip-list" data-testid="clip-list">
               {items.map((i) => (

@@ -224,7 +224,8 @@ export function createTestBackend(): Backend {
   // ---- simulated Windows notifications (stand-in for the native listener; the real rules live in Rust)
   const notifChannel = new BroadcastChannel('vex-test-notifications');
   const notifSubs = new Set<(v: NotificationsView) => void>();
-  let nview: NotificationsView = { access: { state: 'idle' }, entries: [], apps: [], unread: 0 };
+  // Starts from the loaded settings, as the Rust centre does at launch (it used to stay 'idle' until a settings change).
+  let nview: NotificationsView = { access: { state: settings.notifications.enabled ? 'allowed' : 'idle' }, entries: [], apps: [], unread: 0 };
   let nextNid = 1;
   let accessOverride: NotificationAccess | null = null;
   const notificationOpens: number[] = [];

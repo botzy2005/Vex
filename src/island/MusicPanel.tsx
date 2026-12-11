@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import type { MediaSession, Settings } from '../shared/types';
 import { MusicIcon } from './icons';
+import { EmptyState } from '../shared/ui/primitives';
 import { ProgressBar } from './ProgressBar';
 import { Transport } from './Transport';
 import { Visualizer } from './Visualizer';
@@ -29,18 +30,21 @@ export function MusicPanel({
 
   if (!session) {
     return (
-      <div className="empty" data-testid="music-empty">
-        <MusicIcon width={28} height={28} />
-        <strong>Nothing playing</strong>
-        <span>Play something in Spotify, YouTube Music, a browser tab or any media player.</span>
-      </div>
+      <EmptyState
+        testId="music-empty"
+        icon={<MusicIcon />}
+        title="Nothing playing"
+        body="Play something in Spotify, YouTube Music, a browser tab or any media player."
+      />
     );
   }
 
+  // Now-playing row (cover, titles, controls), the lyric stage, then the timeline: the same order as the Lyrics tab,
+  // so switching between the two keeps everything in place.
   return (
     <div className="music-panel" data-testid="music-panel" data-art={music.artwork}>
-      {music.artwork && <Artwork session={session} className="large" />}
-      <div className="music-head">
+      <div className="np">
+        {music.artwork && <Artwork session={session} className="np-art" />}
         <div className="titles">
           <div className="title-row">
             <div className="title" data-testid="track-title" title={session.title}>{session.title}</div>
@@ -48,11 +52,11 @@ export function MusicPanel({
           </div>
           <div className="artist" data-testid="track-artist" title={session.artist}>{session.artist}</div>
         </div>
-        <div className="music-stage">{peek}</div>
+        <Transport session={session} onError={setError} />
       </div>
+      <div className="music-stage">{peek}</div>
       <div className="music-foot">
         <ProgressBar session={session} getPos={getPos} onError={setError} />
-        <Transport session={session} onError={setError} />
         {error && <div className="inline-error" role="alert" onAnimationEnd={() => setError(null)}>{error}</div>}
       </div>
     </div>

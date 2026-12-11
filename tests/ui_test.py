@@ -1075,7 +1075,7 @@ def main():
             expect(page.locator('[data-testid="clip-item"]')).to_have_count(1)  # only the pinned entry survives Clear
             page.locator('[data-testid="clip-delete"]').click(); page.wait_for_timeout(300)
             expect(page.locator('[data-testid="clip-item"]')).to_have_count(0)
-            expect(page.locator('[data-testid="clip-clear"]')).to_be_disabled()
+            expect(page.locator('[data-testid="clip-clear"]')).to_have_count(0)  # nothing left to clear: the action is not offered
         check("clipboard: pin lifts an entry, Clear keeps pinned ones, delete removes one", clip_pin_delete_clear)
 
         def clip_pause_and_resume():

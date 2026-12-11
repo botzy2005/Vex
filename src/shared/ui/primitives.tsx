@@ -50,9 +50,9 @@ export function Card({ title, sub, tone, interactive, children }: { title?: Reac
 }
 
 /** Icon, one line, at most one action. */
-export function EmptyState({ icon, title, body, action }: { icon?: ReactNode; title: ReactNode; body?: ReactNode; action?: ReactNode }) {
+export function EmptyState({ icon, title, body, action, testId }: { icon?: ReactNode; title: ReactNode; body?: ReactNode; action?: ReactNode; testId?: string }) {
   return (
-    <div className="vx-empty" role="status">
+    <div className="vx-empty" role="status" data-testid={testId}>
       {icon && <span className="vx-empty-icon" aria-hidden>{icon}</span>}
       <p className="vx-empty-title">{title}</p>
       {body && <p className="vx-empty-body">{body}</p>}

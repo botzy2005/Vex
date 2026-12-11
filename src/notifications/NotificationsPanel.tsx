@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useBackend } from '../backend/hooks';
-import { CloseIcon } from '../island/icons';
+import { BellIcon, CloseIcon } from '../island/icons';
+import { PanelHeader } from '../island/PanelHeader';
+import { Button, EmptyState } from '../shared/ui/primitives';
 import type { NotificationEntry, NotificationsView, Settings } from '../shared/types';
 import { accessMessage, groupEntries, relativeTime } from './group';
 
@@ -53,20 +55,21 @@ export function NotificationsPanel({ view, settings, onOpenSettings }: { view: N
 
   return (
     <div className="notif-panel" data-testid="notifications-panel">
-      <div className="notif-head">
-        <span className="notif-count">{view.entries.length === 0 ? 'No notifications' : `${view.entries.length} notification${view.entries.length === 1 ? '' : 's'}`}</span>
-        <span className="grow" />
-        <button className="pill-btn" data-testid="notif-mark-read" disabled={view.unread === 0} onClick={() => void backend.notificationDismissAll()}>Mark all read</button>
-        <button className="pill-btn" data-testid="notif-clear-all" disabled={view.entries.length === 0} onClick={() => void backend.notificationClearAll()}>Clear all</button>
-      </div>
+      <PanelHeader
+        title="Notifications"
+        meta={view.entries.length === 0 ? null : view.unread === 0 ? view.entries.length : view.unread === view.entries.length ? `${view.unread} new` : `${view.entries.length} · ${view.unread} new`}
+        actions={
+          <>
+            {view.unread > 0 && <Button variant="quiet" size="sm" data-testid="notif-mark-read" onClick={() => void backend.notificationDismissAll()}>Mark all read</Button>}
+            {view.entries.length > 0 && <Button variant="quiet" size="sm" data-testid="notif-clear-all" onClick={() => void backend.notificationClearAll()}>Clear all</Button>}
+          </>
+        }
+      />
       {problem && (
-        <div className="notif-empty" data-testid="notif-status">
-          <p>{problem}</p>
-          <button className="pill-btn" onClick={onOpenSettings}>Open settings</button>
-        </div>
+        <EmptyState testId="notif-status" icon={<BellIcon />} title={settings.enabled ? 'Notifications unavailable' : 'Notifications are off'} body={problem} action={<Button size="sm" onClick={onOpenSettings}>Open settings</Button>} />
       )}
       {note && <div className="notif-note" role="status" data-testid="notif-note">{note}</div>}
-      {!problem && view.entries.length === 0 && <div className="notif-empty" data-testid="notif-empty"><p>Nothing yet. New Windows notifications will appear here.</p></div>}
+      {!problem && view.entries.length === 0 && <EmptyState testId="notif-empty" icon={<BellIcon />} title="No notifications" body="New Windows notifications appear here." />}
       <div className="notif-list" data-testid="notif-list">
         {groups.map((g) => {
           const multi = settings.grouping && g.items.length > 1;

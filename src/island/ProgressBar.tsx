@@ -25,11 +25,16 @@ export function ProgressBar({
   const dur = session.durationMs;
   const canSeek = session.capabilities.seek && dur != null && dur > 0;
 
+  // Writes only when something visible changes (a 0.1% step of the bar, under half a pixel at the panel's width, or a
+  // new second), so the shared frame loop costs almost nothing here.
+  const shown = useRef({ ratio: '', time: '' });
   const paint = useCallback(
     (pos: number) => {
-      const ratio = dur ? Math.min(1, pos / dur) : 0;
-      if (fill.current) fill.current.style.transform = `scaleX(${ratio})`;
-      if (cur.current) cur.current.textContent = fmt(pos);
+      const ratio = (dur ? Math.min(1, pos / dur) : 0).toFixed(3);
+      const time = fmt(pos);
+      if (fill.current && ratio !== shown.current.ratio) fill.current.style.transform = `scaleX(${ratio})`;
+      if (cur.current && time !== shown.current.time) cur.current.textContent = time;
+      shown.current = { ratio, time };
     },
     [dur],
   );

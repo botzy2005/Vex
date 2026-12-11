@@ -32,7 +32,7 @@ Each stage: one commit, tests, Windows CI green, a short report with before/afte
 | 2 | Dynamic Island shell | Done, `af32af9`, device-tested and approved |
 | 3a | Lyrics: timing log, line vs word highlighting, one text run, fit inside the island, duration-aware matching | Done (see git log), needs device test |
 | 3b | Lyrics: correction threshold and buffering detection from the user's timing logs | Waiting for logs from the user's laptop |
-| 4 | Expanded panels (media, notifications, clipboard, widgets, transfers, assistant) | Pending |
+| 4 | Expanded panels (media, notifications, clipboard, widgets, transfers, assistant header) | Done (see git log), needs device test |
 | 5 | Main app: window, sidebar, settings, Appearance Studio, Mica | Pending |
 | 6 | Widgets Hub | Pending |
 | 7 | AI Assistant | Pending |

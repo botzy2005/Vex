@@ -4,6 +4,8 @@ import type { ConnectTransfer } from '../shared/types';
 import { formatBytes, formatEta, formatSpeed, headline, isOpen, percent, titleOf } from '../connect/transferFormat';
 import { ArrowDownIcon, ArrowUpIcon, CheckIcon, CrossIcon, FolderIcon, NoEntryIcon, TransferIcon } from './icons';
 import { compactText, directionText, fileKind, type CompactKind, type IslandModel } from './transfers';
+import { PanelHeader } from './PanelHeader';
+import { Button, EmptyState } from '../shared/ui/primitives';
 
 function Glyph({ kind, direction }: { kind: CompactKind; direction: ConnectTransfer['direction'] }) {
   const p = { width: 15, height: 15 };
@@ -135,18 +137,29 @@ export function TransfersPanel({ model, selectedKey, onSelect, onOpenConnect }: 
   const shown = (selectedKey ? all.find((t) => t.key === selectedKey) : undefined) ?? model.current ?? model.open[0] ?? model.finished[0] ?? null;
   const others = model.finished.filter((t) => t.key !== shown?.key);
 
+  const header = (
+    <PanelHeader
+      title="Transfers"
+      meta={model.open.length > 0 ? `${model.open.length} active` : null}
+      actions={<Button variant="quiet" size="sm" data-testid="itx-open-connect" onClick={onOpenConnect}>Open VEX Connect</Button>}
+    />
+  );
   if (!shown) {
     return (
-      <div className="itx-empty" data-testid="itx-empty">
-        <TransferIcon width={22} height={22} />
-        <div className="itx-empty-title">No transfers right now</div>
-        <div className="itx-empty-body">Send files from the VEX Connect app on your phone, or choose files in VEX Connect on this PC.</div>
-        <button className="pill-btn" data-testid="itx-open-connect" onClick={onOpenConnect}>Open VEX Connect</button>
+      <div className="itx" data-testid="itx-empty-panel">
+        {header}
+        <EmptyState
+          testId="itx-empty"
+          icon={<TransferIcon />}
+          title="No transfers right now"
+          body="Send files from the VEX Connect app on your phone, or choose files in VEX Connect on this PC."
+        />
       </div>
     );
   }
   return (
     <div className="itx" data-testid="itx-panel">
+      {header}
       {model.open.length > 1 && (
         <div className="itx-chips" role="tablist" aria-label="Transfers in progress" data-testid="itx-chips">
           {model.open.map((t) => <Chip key={t.key} t={t} selected={t.key === shown.key} onPick={() => onSelect(t.key)} />)}
@@ -169,7 +182,6 @@ export function TransfersPanel({ model, selectedKey, onSelect, onOpenConnect }: 
           })}
         </ul>
       )}
-      <button className="itx-link" data-testid="itx-open-connect" onClick={onOpenConnect}>Open VEX Connect</button>
     </div>
   );
 }

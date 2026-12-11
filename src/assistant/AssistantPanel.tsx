@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { AssistantHook } from '../backend/hooks';
 import type { AiProvider, ChatMessage, ContextPayload, Settings } from '../shared/types';
 import { ClockIcon, MicIcon, PlusIcon, SendIcon, StopIcon, TrashIcon } from '../island/icons';
+import { PanelHeader } from '../island/PanelHeader';
 import { AssistantFace } from './AssistantFace';
 import { detectContextRequest, type ContextWants } from './context';
 import { Markdown } from './Markdown';
@@ -108,21 +109,26 @@ export function AssistantPanel({
 
   return (
     <div className="assistant-panel chat" data-testid="assistant-panel">
-      <div className="chat-head">
-        <button type="button" className="chip-btn" onClick={onOpenSettings} title="Change provider or model in Settings" data-testid="model-chip">
-          <span className="dot" data-ready={!!model} />
-          {PROVIDER_NAMES[ai.provider]} · {model || 'choose a model'}
-        </button>
-        <span className="chat-title" title={chat.title} data-testid="chat-title">{chat.messages.length ? chat.title : ''}</span>
-        <div className="chat-tools">
-          <button type="button" className="icon-btn small" aria-label="Chat history" title="Chat history" aria-pressed={showHistory} data-active={showHistory} data-testid="btn-history" onClick={() => { setShowHistory((v) => !v); setConfirmClear(false); }}>
-            <ClockIcon width={15} height={15} />
+      <PanelHeader
+        title={chat.messages.length ? chat.title : 'Assistant'}
+        titleTestId="chat-title"
+        meta={
+          <button type="button" className="chip-btn" onClick={onOpenSettings} title="Change provider or model in Settings" data-testid="model-chip">
+            <span className="dot" data-ready={!!model} />
+            {PROVIDER_NAMES[ai.provider]} · {model || 'choose a model'}
           </button>
-          <button type="button" className="icon-btn small" aria-label="New chat" title="New chat" disabled={busy} data-testid="btn-new-chat" onClick={() => { chat.newChat(); setShowHistory(false); }}>
-            <PlusIcon width={15} height={15} />
-          </button>
-        </div>
-      </div>
+        }
+        actions={
+          <>
+            <button type="button" className="vx-icon-btn" data-size="sm" aria-label="Chat history" data-tip="Chat history" data-tip-align="end" aria-pressed={showHistory} data-active={showHistory || undefined} data-testid="btn-history" onClick={() => { setShowHistory((v) => !v); setConfirmClear(false); }}>
+              <ClockIcon width={15} height={15} />
+            </button>
+            <button type="button" className="vx-icon-btn" data-size="sm" aria-label="New chat" data-tip="New chat" data-tip-align="end" disabled={busy} data-testid="btn-new-chat" onClick={() => { chat.newChat(); setShowHistory(false); }}>
+              <PlusIcon width={15} height={15} />
+            </button>
+          </>
+        }
+      />
 
       {showHistory ? (
         <div className="history" data-testid="history-panel">

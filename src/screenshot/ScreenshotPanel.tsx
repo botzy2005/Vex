@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useBackend } from '../backend/hooks';
-import { CloseIcon } from '../island/icons';
+import { CameraIcon, CloseIcon } from '../island/icons';
+import { PanelHeader } from '../island/PanelHeader';
+import { Button, EmptyState } from '../shared/ui/primitives';
 import { relativeTime } from '../notifications/group';
 import type { CaptureMode, Settings, ShotView } from '../shared/types';
 import { useShotList } from './useScreenshots';
@@ -75,15 +77,19 @@ export function ScreenshotPanel({
 
   return (
     <div className="shot-panel" data-testid="screenshot-panel">
-      <div className="shot-modes">
-        {MODES.map((m) => (
-          <button key={m.id} className="pill-btn" title={m.hint} data-testid={`shot-${m.id}`} onClick={() => void capture(m.id)}>
-            {m.label}
-          </button>
-        ))}
-        <span className="grow" />
-        <button className="pill-btn" data-testid="shot-clear" disabled={items.length === 0} onClick={() => void backend.screenshotClear().then(reload)}>Clear</button>
-      </div>
+      <PanelHeader
+        title="Screenshots"
+        actions={
+          <>
+            {MODES.map((m) => (
+              <Button key={m.id} size="sm" title={m.hint} data-testid={`shot-${m.id}`} onClick={() => void capture(m.id)}>
+                {m.label}
+              </Button>
+            ))}
+            {items.length > 0 && <Button variant="quiet" size="sm" data-testid="shot-clear" onClick={() => void backend.screenshotClear().then(reload)}>Clear</Button>}
+          </>
+        }
+      />
       <div className="shot-shortcut" data-testid="shot-shortcut">
         {hotkey ? <>Shortcut <kbd>{hotkey}</kbd> captures {hotkeyMode === 'region' ? 'an area' : hotkeyMode === 'window' ? 'the active window' : 'the full screen'}</> : 'No shortcut set. You can choose one in Settings.'}
       </div>
@@ -94,7 +100,7 @@ export function ScreenshotPanel({
         </div>
       )}
       {items.length === 0 ? (
-        <div className="notif-empty" data-testid="shot-empty"><p>No screenshots yet. Use a button above or the shortcut.</p></div>
+        <EmptyState testId="shot-empty" icon={<CameraIcon />} title="No screenshots yet" body="Capture an area, a window or the full screen with the buttons above or the shortcut." />
       ) : (
         <div className="shot-list" data-testid="shot-list">
           {items.map((s) => (

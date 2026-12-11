@@ -1,4 +1,6 @@
 import { useBackend } from '../backend/hooks';
+import { PanelHeader } from '../island/PanelHeader';
+import { Button, EmptyState } from '../shared/ui/primitives';
 import { GridIcon, TimerIcon } from './icons';
 import { entryOf } from './registry';
 import { formatRemaining, remainingMs } from './timeFormat';
@@ -24,13 +26,14 @@ export function WidgetsPanel() {
 
   return (
     <div className="wt" data-testid="widgets-tab">
-      <div className="wt-head">
-        <span className="wt-title">Widgets</span>
-        <span className="grow" />
-        <button className="pill-btn" data-testid="open-hub" onClick={() => open()}>
-          <GridIcon width={13} height={13} /> Open Hub
-        </button>
-      </div>
+      <PanelHeader
+        title="Widgets"
+        actions={
+          <Button size="sm" data-testid="open-hub" icon={<GridIcon width={13} height={13} />} onClick={() => open()}>
+            Open Hub
+          </Button>
+        }
+      />
 
       {ordered.length > 0 && (
         <div className="wt-statuses" data-testid="widget-statuses">
@@ -44,10 +47,7 @@ export function WidgetsPanel() {
       )}
 
       {pinned.length === 0 ? (
-        <div className="wt-empty" data-testid="widgets-empty">
-          <strong>No pinned widgets</strong>
-          Pin a widget in the Hub to reach it from here.
-        </div>
+        <EmptyState testId="widgets-empty" icon={<GridIcon />} title="No pinned widgets" body="Pin a widget in the Hub to reach it from here." />
       ) : (
         <div className="wt-grid" data-testid="pinned-list">
           {pinned.map((p) => {
