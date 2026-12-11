@@ -31,7 +31,7 @@ Each stage: one commit, tests, Windows CI green, a short report with before/afte
 | 1 | Design foundations (tokens, type scale, primitives) | Done, `d4d8b29`, device-tested and approved |
 | 2 | Dynamic Island shell | Done, `af32af9`, device-tested and approved |
 | 3a | Lyrics: timing log, line vs word highlighting, one text run, fit inside the island, duration-aware matching | Done (see git log), needs device test |
-| 3b | Lyrics: correction threshold and buffering detection from the user's timing logs | **Pending**: waiting for timing CSV logs from the user's Windows laptop; nothing is decided or tuned until they arrive |
+| 3b | Lyrics: correction threshold and buffering detection from the user's timing logs | **Pending**: waiting for timing CSV logs from the user's Windows laptop. The analyser (`tools/timing_report.py`) is ready; no timing code has changed and nothing is decided until real logs are analysed |
 | 4 | Expanded panels (media, notifications, clipboard, widgets, transfers, assistant header) | Done (see git log), needs device test |
 | 5 | Main app: window, sidebar, settings, Appearance Studio, Mica | Done (see git log), needs device test (Mica on Windows 11) |
 | 6 | Widgets Hub: Mica, one accent, suggestions, card titles, Pomodoro CSS leak fix | Done (see git log), needs device test (Mica on Windows 11) |
