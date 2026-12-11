@@ -34,6 +34,11 @@ export function ProgressBar({
       const time = fmt(pos);
       if (fill.current && ratio !== shown.current.ratio) fill.current.style.transform = `scaleX(${ratio})`;
       if (cur.current && time !== shown.current.time) cur.current.textContent = time;
+      // the slider's value for assistive tech, at most once a second (with the visible time)
+      if (bar.current && time !== shown.current.time) {
+        bar.current.setAttribute('aria-valuenow', String(Math.round(dur ? Math.min(pos, dur) : 0)));
+        bar.current.setAttribute('aria-valuetext', dur ? `${time} of ${fmt(dur)}` : time);
+      }
       shown.current = { ratio, time };
     },
     [dur],

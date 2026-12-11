@@ -38,7 +38,7 @@ Each stage: one commit, tests, Windows CI green, a short report with before/afte
 | 7 | AI Assistant: provider picker, growing composer, copy, one error at a time, no voice button | Done (see git log), needs device test |
 | 8 | VEX Connect: Windows window (Mica, switch, one accent per phone); Android Daylight colours + contrast test | Done (see git log), needs device tests (Mica; phone) |
 | 9 | Utilities: Quick Launcher full redesign, screenshot editor (one accent, one stylesheet layer), clipboard rows | Done (see git log), needs device test |
-| 10 | Final QA and optimisation | Pending |
+| 10 | Final QA: accessibility audit and fixes (46 surfaces), clean-up, hardware test plan | Done (see git log) |
 
 ## Stage 3b inputs needed from the user
 
@@ -47,6 +47,9 @@ a browser, Windows Media Player, ...), press **Line started** when a line is hea
 buffering moment if possible, turn off, and share the CSV files (Show file).
 
 ## Hardware checks still pending (none has been performed; CI does not count)
+
+The full checklist is in `docs/HARDWARE_TEST_PLAN.md`.
+
 
 * Stage 3a/3b: lyric timing on real players (needs the CSV logs above).
 * Stage 4: expanded panels on the laptop.

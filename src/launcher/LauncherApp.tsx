@@ -446,7 +446,7 @@ export function LauncherApp() {
         {ai ? (
           <AiPanel ai={ai} info={aiInfo} onBack={stopAi} onCopy={() => void copy(ai.answer, 'Answer')} />
         ) : (
-          <div className="lx-list" id="lx-list" role="listbox" ref={listRef} data-testid="lx-list">
+          <div className="lx-list" id="lx-list" role={rows.length > 0 ? 'listbox' : undefined} ref={listRef} data-testid="lx-list">
             {rows.map((row, i) => (
               <div key={row.key}>
                 {(i === 0 || rows[i - 1].section !== row.section) && (
@@ -480,11 +480,13 @@ export function LauncherApp() {
                   {row.category === 'ai' && aiInfo && <span className="lx-chip" data-testid="lx-ai-chip">{aiInfo.provider} · {aiInfo.model || 'no model'}</span>}
                   {kindLabel(row) && <span className="lx-chip lx-kind">{kindLabel(row)}</span>}
                   {row.pinned && <span className="lx-pinmark" title="Pinned"><StarIcon filled /></span>}
+                  {/* Pointer shortcuts only: the option itself is what keyboards and screen readers use, and these actions
+                      have keys (Ctrl+P, Shift+Enter) listed in the footer, so these are plain clickable marks, outside the tab order and the accessibility tree. */}
                   {row.category === 'app' && (
-                    <button
+                    <span
                       className="lx-act"
+                      aria-hidden="true"
                       data-testid="lx-pin"
-                      aria-label={row.pinned ? `Unpin ${row.title}` : `Pin ${row.title}`}
                       title={row.pinned ? 'Unpin' : 'Pin'}
                       onClick={(e) => {
                         e.stopPropagation();
@@ -492,20 +494,20 @@ export function LauncherApp() {
                       }}
                     >
                       <StarIcon filled={row.pinned} />
-                    </button>
+                    </span>
                   )}
                   {(row.category === 'file' || row.category === 'folder') && (
-                    <button
+                    <span
                       className="lx-act lx-act-text"
+                      aria-hidden="true"
                       data-testid="lx-reveal"
-                      aria-label={`Show ${row.title} in its folder`}
                       onClick={(e) => {
                         e.stopPropagation();
                         void run(row, true);
                       }}
                     >
                       Show in folder
-                    </button>
+                    </span>
                   )}
                   <span className="lx-enter" aria-hidden="true" data-testid={i === selected ? 'lx-enter' : undefined}>
                     {enterLabel(row)} <kbd>↵</kbd>

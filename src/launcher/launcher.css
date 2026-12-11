@@ -45,6 +45,8 @@ body { font-family: var(--font); color: var(--vex-text); -webkit-font-smoothing:
 .lx-section { padding: 12px 12px 4px; font-size: var(--fs-sm); font-weight: var(--fw-semi); color: var(--vex-text-dim); }
 .lx-row { display: flex; align-items: center; gap: 12px; height: 46px; padding: 0 10px; border-radius: var(--r-md); cursor: default; position: relative; }
 .lx-row[data-selected='true'] { background: var(--lx-select); }
+/* secondary text on the raised selection is lifted so it keeps 4.5:1 */
+.lx-row[data-selected='true'] .lx-sub, .lx-row[data-selected='true'] .lx-enter { color: color-mix(in srgb, var(--vex-text) 72%, var(--vex-text-dim)); }
 .lx-row[data-available='false'] .lx-title { color: var(--vex-text-dim); }
 .lx-row[data-available='false'] .lx-icon { opacity: 0.6; }
 
@@ -90,7 +92,7 @@ body { font-family: var(--font); color: var(--vex-text); -webkit-font-smoothing:
   background: var(--lx-hover); color: var(--vex-text); transition: background var(--d-micro) var(--ease-std);
 }
 .lx-try:hover { background: var(--lx-select); }
-.lx-dim { color: var(--vex-text-faint); font-size: var(--fs-sm); display: inline-flex; align-items: center; gap: 6px; }
+.lx-dim { color: var(--vex-text-dim); font-size: var(--fs-sm); display: inline-flex; align-items: center; gap: 6px; }
 
 /* ---------- footer: status on the left, keys on the right ---------- */
 .lx-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 14px; height: 40px; border-top: 1px solid var(--vex-line); font-size: var(--fs-sm); color: var(--vex-text-dim); }

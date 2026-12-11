@@ -19,7 +19,7 @@ aside { background: var(--panel); border-right: 1px solid var(--line); padding: 
 .brand { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-1) var(--sp-3) var(--sp-4); font: var(--fw-bold) var(--fs-lg) / 1 var(--font-display); letter-spacing: 0.06em; }
 .brand-mark { width: 18px; height: 8px; border-radius: var(--r-pill); background: var(--fg); }
 .nav-group { display: flex; flex-direction: column; gap: 2px; margin-bottom: var(--sp-3); }
-.nav-label { padding: 0 var(--sp-3); margin: var(--sp-1) 0 var(--sp-1); font-size: var(--fs-xs); font-weight: var(--fw-semi); color: var(--vex-text-faint); letter-spacing: 0.03em; }
+.nav-label { padding: 0 var(--sp-3); margin: var(--sp-1) 0 var(--sp-1); font-size: var(--fs-xs); font-weight: var(--fw-semi); color: var(--vex-text-dim); letter-spacing: 0.03em; }
 aside button { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 7px var(--sp-3); border-radius: var(--r-sm); cursor: pointer; color: var(--dim); transition: background var(--d-micro) var(--ease-std), color var(--d-micro) var(--ease-std); }
 aside button svg { flex: none; color: var(--vex-text-faint); transition: color var(--d-micro) var(--ease-std); }
 aside button:hover { background: var(--chip); color: var(--fg); }
@@ -111,7 +111,7 @@ aside button:focus-visible, .segmented button:focus-visible, .toggle:focus-visib
 .status-line[data-state='unavailable'], .status-line[data-state='denied'] { border: 1px solid var(--vex-warn-line); }
 .status-line[data-state='recording'] { border-left: 3px solid var(--vex-record); }
 .status-line[data-state='paused'] { border-left: 3px solid var(--vex-warn); }
-.empty-note { text-align: center; color: var(--vex-text-faint); font-size: var(--fs-sm); padding: var(--sp-5) 0; }
+.empty-note { text-align: center; color: var(--vex-text-dim); font-size: var(--fs-sm); padding: var(--sp-5) 0; }
 .dim { color: var(--dim); }
 .ed-dim { color: var(--dim); font-size: var(--fs-md); }
 

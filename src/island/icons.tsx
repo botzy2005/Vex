@@ -42,9 +42,6 @@ export const PinIcon = (p: SVGProps<SVGSVGElement>) => (
 export const PowerIcon = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base(p)} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 3v8M6.6 6.8a8 8 0 1 0 10.800 0" /></svg>
 );
-export const MicIcon = (p: SVGProps<SVGSVGElement>) => (
-  <svg {...base(p)}><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11.500a6.500 6.500 0 0 0 13 0M12 18v3" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
-);
 export const SendIcon = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base(p)}><path d="M3.4 20.4 21 12 3.400 3.600l-.1 6.500L15 12 3.300 13.900l.1 6.500Z" /></svg>
 );

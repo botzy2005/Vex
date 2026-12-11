@@ -164,7 +164,6 @@ html[data-backend='test'] body::after {
 
 /* ---------- assistant ---------- */
 .assistant-panel { display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; }
-.assistant-face-wrap { height: 70px; display: grid; place-items: center; }
 .assistant-status { font-size: var(--fs-md); color: var(--fg-dim); min-height: 18px; text-align: center; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .assistant-status[data-state='error'] { color: var(--vex-danger); }
 .assistant-form { display: flex; gap: 6px; width: 100%; margin-top: auto; align-items: flex-end; }
@@ -394,7 +393,7 @@ html[data-backend='test'] body::after {
 .clip-item[data-pinned='true'] { box-shadow: inset 0 0 0 1px var(--edge), inset 3px 0 0 var(--accent); }
 .shot-thumb { border-radius: var(--r-xs); box-shadow: inset 0 0 0 1px var(--edge); transition: transform var(--d-micro) var(--ease-out); }
 .shot-thumb:hover { transform: scale(1.03); }
-.shot-thumb:focus-visible, .shot-main:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.shot-thumb:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .clip-thumb { border-radius: var(--r-xs); }
 
 /* Secondary buttons inside panels: quieter than the primary pill, same size everywhere */
@@ -409,7 +408,7 @@ html[data-backend='test'] body::after {
 
 /* Empty states */
 .chat-empty, .empty { color: var(--fg-dim); }
-.empty-note { text-align: center; color: var(--fg-faint); font-size: var(--fs-sm); padding: 24px 0; }
+.empty-note { text-align: center; color: var(--fg-dim); font-size: var(--fs-sm); padding: 24px 0; }
 
 /* Status notes and inline feedback fade in instead of popping */
 .notif-note { border-radius: var(--r-sm); animation: body-in var(--d-content) var(--ease-out) both; }
