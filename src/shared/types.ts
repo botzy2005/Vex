@@ -158,6 +158,15 @@ export interface MediaCapabilities {
   seek: boolean;
 }
 
+/** The developer playback-timing log (Settings > Developer). */
+export interface TimingStatus {
+  enabled: boolean;
+  /** The CSV file being written, or the last one written. */
+  path: string | null;
+  /** Rows in the last log, once it is stopped. */
+  rows: number | null;
+}
+
 export interface MediaSession {
   appId: string;
   title: string;
@@ -229,6 +238,8 @@ export interface LyricLine {
   text: string;
   /** Present only when the source provides word-level timing (enhanced LRC). */
   words?: LyricWord[];
+  /** When the last word ends, if the source marks it (a closing `<mm:ss.xx>` tag in enhanced LRC). */
+  wordsEndMs?: number;
 }
 
 export interface LyricsDoc {

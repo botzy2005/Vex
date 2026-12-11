@@ -14,12 +14,13 @@ function toMs(min: string, sec: string, frac?: string): number {
 }
 
 /** Parse the `<mm:ss.xx>` word tags of enhanced LRC. Returns undefined when there are none. */
-function parseWords(raw: string, offsetMs: number): { text: string; words?: LyricWord[] } {
+function parseWords(raw: string, offsetMs: number): { text: string; words?: LyricWord[]; wordsEndMs?: number } {
   WORD_TAG.lastIndex = 0;
   const tags = [...raw.matchAll(WORD_TAG)];
   if (tags.length === 0) return { text: raw.trim() };
 
   const words: LyricWord[] = [];
+  let wordsEndMs: number | undefined;
   let leading = raw.slice(0, tags[0].index);
   tags.forEach((m, i) => {
     const start = (m.index ?? 0) + m[0].length;
@@ -27,6 +28,10 @@ function parseWords(raw: string, offsetMs: number): { text: string; words?: Lyri
     const text = raw.slice(start, end);
     if (text.trim().length > 0) {
       words.push({ timeMs: Math.max(0, toMs(m[1], m[2], m[3]) - offsetMs), text });
+    } else if (i === tags.length - 1 && words.length > 0) {
+      // a closing tag with nothing after it marks when the last word ends
+      wordsEndMs = Math.max(0, toMs(m[1], m[2], m[3]) - offsetMs);
+      words[words.length - 1].text += text;
     } else if (words.length > 0) {
       // trailing whitespace belongs to the previous word so spacing survives
       words[words.length - 1].text += text;
@@ -34,7 +39,7 @@ function parseWords(raw: string, offsetMs: number): { text: string; words?: Lyri
   });
   leading = leading.trim();
   const text = (leading + ' ' + words.map((w) => w.text).join('')).trim();
-  return { text, words: words.length > 0 ? words : undefined };
+  return { text, words: words.length > 0 ? words : undefined, wordsEndMs: words.length > 0 ? wordsEndMs : undefined };
 }
 
 /**
@@ -75,7 +80,12 @@ export function parseLrc(input: string, source = 'lrc'): LyricsDoc | null {
       // LRC spec: a positive [offset] makes lyrics appear sooner.
       const timeMs = Math.max(0, stamp - offsetMs);
       const parsed = parseWords(body, offsetMs);
-      lines.push({ timeMs, text: parsed.text, ...(parsed.words ? { words: parsed.words } : {}) });
+      lines.push({
+        timeMs,
+        text: parsed.text,
+        ...(parsed.words ? { words: parsed.words } : {}),
+        ...(parsed.wordsEndMs !== undefined ? { wordsEndMs: parsed.wordsEndMs } : {}),
+      });
     }
   }
 

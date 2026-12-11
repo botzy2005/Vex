@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Backend } from '../backend/backend';
 import type { LyricsDoc, MediaSession } from '../shared/types';
 import { onlineProvider } from './online';
@@ -31,6 +31,12 @@ export interface LyricsHook {
 }
 
 const AUTO_RETRY_MS = 20_000;
+/**
+ * Players often publish a track's length a moment after its title. An online lookup without the length cannot tell
+ * recordings apart (an extended or live version has different timing), so it waits this long for one first, and runs
+ * again once the length is known.
+ */
+export const DURATION_WAIT_MS = 1500;
 
 export function useLyrics(session: MediaSession | null, backend: Backend, online: boolean): LyricsHook {
   const track = useMemo(() => (session ? trackKeyOf(session) : null), [session?.title, session?.artist, session?.album, session?.durationMs]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -43,21 +49,30 @@ export function useLyrics(session: MediaSession | null, backend: Backend, online
   const [status, setStatus] = useState<LyricsStatus>('no-track');
   const [error, setError] = useState<string | null>(null);
   const [nonce, setNonce] = useState(0);
+  const hasDuration = !!track?.durationMs;
+  const lastId = useRef<string | null>(null);
 
   useEffect(() => {
     setError(null);
-    setOutcome(null);
+    // The same track again because its length just arrived: keep what is showing until the better lookup answers.
+    const sameTrack = id !== null && lastId.current === id;
+    lastId.current = id;
+    if (!sameTrack) setOutcome(null);
     if (!track) {
       setStatus('no-track');
       return;
     }
     let cancelled = false;
     let retryTimer: number | undefined;
-    setStatus('loading');
+    if (!sameTrack) setStatus('loading');
     (async () => {
       let failed = false;
       let fallback: LyricsOutcome | null = null; // plain/instrumental result, used if nothing synced turns up
       for (const p of providers) {
+        if (p.id === 'lrclib' && !track.durationMs) {
+          await new Promise((r) => window.setTimeout(r, DURATION_WAIT_MS));
+          if (cancelled) return;
+        }
         try {
           const found = await p.fetch(track);
           if (cancelled) return;
@@ -72,6 +87,7 @@ export function useLyrics(session: MediaSession | null, backend: Backend, online
         }
       }
       if (cancelled) return;
+      if (sameTrack) setOutcome(null); // the lookup with the length found nothing better: drop the unverified result
       if (fallback) {
         setOutcome(fallback);
         setStatus(fallback.kind === 'plain' ? 'plain' : 'instrumental');
@@ -87,7 +103,7 @@ export function useLyrics(session: MediaSession | null, backend: Backend, online
       window.clearTimeout(retryTimer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, providers, nonce]);
+  }, [id, hasDuration, providers, nonce]);
 
   const loadFromText = useCallback(
     (text: string) => {

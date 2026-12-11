@@ -212,6 +212,42 @@ pub fn search_url(title: &str, artist: &str) -> String {
 /// Max difference between the player's duration and a record's duration.
 pub const DURATION_TOLERANCE_SECS: f64 = 4.0;
 
+/// How far a synced record's last line may sit past the end of the playing track. A record whose lyrics run
+/// longer than the track belongs to a longer recording (extended or live version) and is out of time with it.
+pub const LAST_LINE_SLACK_MS: u64 = 3000;
+
+/// Latest `[mm:ss.xx]` line stamp in LRC text (milliseconds), ignoring metadata tags and `<word>` tags.
+pub fn last_line_ms(lrc: &str) -> Option<u64> {
+    let mut last: Option<u64> = None;
+    for line in lrc.lines() {
+        let mut rest = line.trim_start();
+        while let Some(stripped) = rest.strip_prefix('[') {
+            let Some(close) = stripped.find(']') else { break };
+            let tag = &stripped[..close];
+            if let Some(ms) = parse_stamp(tag) {
+                last = Some(last.map_or(ms, |l| l.max(ms)));
+            }
+            rest = &stripped[close + 1..];
+        }
+    }
+    last
+}
+
+fn parse_stamp(tag: &str) -> Option<u64> {
+    let (min, sec) = tag.split_once(':')?;
+    let min: u64 = min.trim().parse().ok()?;
+    let (whole, frac) = match sec.split_once(['.', ':']) {
+        Some((w, f)) => (w, f),
+        None => (sec, ""),
+    };
+    if whole.len() != 2 || !whole.bytes().all(|b| b.is_ascii_digit()) || !frac.bytes().all(|b| b.is_ascii_digit()) || frac.len() > 3 {
+        return None;
+    }
+    let s: u64 = whole.parse().ok()?;
+    let f: u64 = if frac.is_empty() { 0 } else { format!("{frac:0<3}").parse().ok()? };
+    Some((min * 60 + s) * 1000 + f)
+}
+
 /// Choose the best record with synced lyrics for the playing track, or None.
 /// Records whose duration disagrees by more than the tolerance are rejected
 /// (they are almost always a different recording with different timing).
@@ -249,6 +285,11 @@ pub fn pick_best<'a>(cands: &'a [Candidate], title: &str, artist: &str, duration
                 continue;
             }
             score += 4.0 - diff; // closer is better
+        }
+        if let (Some(want), Some(last)) = (duration_ms, c.synced_lyrics.as_deref().and_then(last_line_ms)) {
+            if last > want + LAST_LINE_SLACK_MS {
+                continue; // lyrics run past the end of this recording
+            }
         }
         if best.is_none_or(|(_, s)| score > s) {
             best = Some((c, score));
@@ -377,6 +418,34 @@ mod tests {
     use super::*;
     use std::cell::RefCell;
     use std::collections::HashMap;
+
+    #[test]
+    fn finds_the_last_line_stamp() {
+        assert_eq!(last_line_ms("[ar:x]\n[00:01.00]a\n[03:20.5]b\n[00:10.00][02:00.00]c"), Some(200_500));
+        assert_eq!(last_line_ms("[00:05.123]<00:05.200>w"), Some(5_123));
+        assert_eq!(last_line_ms("no stamps"), None);
+        assert_eq!(last_line_ms("[offset:+200]\n[length:3:20]"), None);
+    }
+
+    #[test]
+    fn rejects_lyrics_that_run_past_the_end_of_the_track() {
+        let cand = |lrc: &str, dur: f64| Candidate {
+            track_name: "Song".into(),
+            artist_name: "Band".into(),
+            duration: Some(dur),
+            instrumental: false,
+            plain_lyrics: None,
+            synced_lyrics: Some(lrc.into()),
+        };
+        // the record claims the right length but its lines run to 4:10 on a 3:20 track
+        let long = [cand("[00:01.00]a\n[04:10.00]b", 200.0)];
+        assert!(pick_best(&long, "Song", "Band", Some(200_000)).is_none());
+        let fits = [cand("[00:01.00]a\n[03:18.00]b", 200.0)];
+        assert!(pick_best(&fits, "Song", "Band", Some(200_000)).is_some());
+        // a last line just past the end (outro credit, rounding) is still accepted
+        let edge = [cand("[00:01.00]a\n[03:22.00]b", 200.0)];
+        assert!(pick_best(&edge, "Song", "Band", Some(200_000)).is_some());
+    }
 
     #[test]
     fn cleans_titles() {

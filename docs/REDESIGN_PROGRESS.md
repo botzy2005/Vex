@@ -1,0 +1,47 @@
+# VEX redesign: progress and plan
+
+This file is the single place to resume the redesign from (it survives session and usage-limit interruptions).
+Each stage: one commit, tests, Windows CI green, a short report with before/after screenshots.
+
+## Working agreement (from the user, 2026-12-11)
+
+* Stages run one at a time with separate commits, tests and CI.
+* After Stage 2's approval (given 13:40), later stages proceed **without waiting for routine approval**.
+* Stop only for: critical blockers, unresolved test failures, security concerns, paid services, or decisions that need
+  the user's physical-device testing. Never claim hardware testing passed unless the user reports it.
+* No paid API usage. A standing `send_later` reminder resumes the session after usage-limit resets; re-arm it.
+* Do not touch: installer/CI workflow, Rust/frontend boundaries, existing settings (no removals), File Tray (stays out),
+  MSIX (not added), voice assistant / wake word (not added).
+
+## Decisions
+
+* Native Mica for rectangular windows on Windows 11, clean fallback elsewhere (planned with Stage 5).
+* Dynamic Island stays painted black glass.
+* Expanded island 540 x 300 x size setting, for every tab.
+* Quit lives in the island's More menu.
+* Quick Launcher: complete redesign in Stage 9 (after island and main app); not modified before then.
+* Lyrics: no invented sweep for line-level lyrics; word sweep only with genuine word timestamps; the lyrics
+  animation-speed setting is cosmetic only. Position-correction threshold and buffering detection are decided from
+  real timing logs recorded on the user's laptop (Stage 3b), not assumptions.
+
+## Stages
+
+| Stage | Scope | Status |
+|---|---|---|
+| 1 | Design foundations (tokens, type scale, primitives) | Done, `d4d8b29`, device-tested and approved |
+| 2 | Dynamic Island shell | Done, `af32af9`, device-tested and approved |
+| 3a | Lyrics: timing log, line vs word highlighting, one text run, fit inside the island, duration-aware matching | Done (see git log), needs device test |
+| 3b | Lyrics: correction threshold and buffering detection from the user's timing logs | Waiting for logs from the user's laptop |
+| 4 | Expanded panels (media, notifications, clipboard, widgets, transfers, assistant) | Pending |
+| 5 | Main app: window, sidebar, settings, Appearance Studio, Mica | Pending |
+| 6 | Widgets Hub | Pending |
+| 7 | AI Assistant | Pending |
+| 8 | VEX Connect (Windows window; Android styling) | Pending |
+| 9 | Utilities: screenshot editor, clipboard, Quick Launcher full redesign | Pending |
+| 10 | Final QA and optimisation | Pending |
+
+## Stage 3b inputs needed from the user
+
+Settings > Developer > Playback timing log: turn on, play songs with synced lyrics in each player you use (Spotify,
+a browser, Windows Media Player, ...), press **Line started** when a line is heard, include a pause, a seek and a
+buffering moment if possible, turn off, and share the CSV files (Show file).

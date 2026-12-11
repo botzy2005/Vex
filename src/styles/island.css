@@ -99,12 +99,6 @@ html[data-backend='test'] body::after {
 .assistant-compact { justify-content: center; gap: 8px; }
 .assistant-compact .grow { flex: none; }
 
-.swap { position: relative; height: 20px; overflow: hidden; font-size: var(--fs-md); font-weight: 650; text-align: center; }
-.swap span { position: absolute; inset: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 20px; }
-.swap-in { animation: swap-in calc(400ms / var(--speed, 1)) cubic-bezier(0.22, 1, 0.36, 1) both; }
-.swap-out { animation: swap-out calc(320ms / var(--speed, 1)) ease-in both; }
-@keyframes swap-in { from { transform: translateY(100%); opacity: 0; } to { transform: none; opacity: 1; } }
-@keyframes swap-out { from { transform: none; opacity: 1; } to { transform: translateY(-100%); opacity: 0; } }
 
 /* ---------- expanded ---------- */
 .expanded { display: flex; flex-direction: column; padding: 8px 14px 12px; box-sizing: border-box; }
@@ -154,10 +148,11 @@ html[data-backend='test'] body::after {
   mask-image: linear-gradient(transparent, var(--mask) 22%, var(--mask) 78%, transparent);
   text-align: center;
 }
-.lyr-track { transition: transform calc(560ms / var(--speed, 1)) cubic-bezier(0.22, 1, 0.36, 1); will-change: transform; }
+.lyr-track { transition: transform clamp(140ms, calc(280ms / var(--speed, 1)), 480ms) var(--ease-out); will-change: transform; }
+/* The active line's emphasis switches at its timestamp; only the list's scroll is animated. */
 .lyr-line {
   font-size: var(--lyric-size, var(--fs-lg)); line-height: 1.35; padding: 5px 2px; font-weight: 600; transform-origin: center;
-  opacity: 0.3; transition: opacity calc(420ms / var(--speed, 1)) ease, transform calc(420ms / var(--speed, 1)) var(--ease-out);
+  opacity: 0.3; transition: opacity clamp(60ms, calc(120ms / var(--speed, 1)), 240ms) ease;
 }
 .lyr-line[data-seekable='true'] { cursor: pointer; }
 .lyr-line[data-seekable='true']:hover { opacity: 0.7; }
@@ -165,10 +160,6 @@ html[data-backend='test'] body::after {
 .lyr-line[data-dist='1'] { opacity: 0.55; }
 .lyr-line[data-dist='2'] { opacity: 0.34; }
 .lyr-line[data-dist='3'] { opacity: 0.18; }
-.kw {
-  background: linear-gradient(90deg, var(--accent) var(--p, 0%), var(--fg-faint) var(--p, 0%));
-  -webkit-background-clip: text; background-clip: text; color: transparent;
-}
 .lyr-foot { display: flex; justify-content: space-between; align-items: center; font-size: var(--fs-xs); color: var(--fg-faint); padding-top: 3px; }
 
 /* ---------- assistant ---------- */
@@ -184,33 +175,38 @@ html[data-backend='test'] body::after {
 .assistant-form input:focus { border-color: var(--accent); }
 .assistant-form input::placeholder { color: var(--fg-faint); }
 
-/* ---------- per-letter lyrics ---------- */
-.letters { display: inline; }
-.lw { display: inline-block; white-space: nowrap; }
-.lt {
-  display: inline-block; white-space: pre;
-  animation: letter-in calc(520ms / var(--speed, 1)) cubic-bezier(0.22, 1, 0.36, 1) var(--d, 0ms) both;
+/* ---------- the sung line: one text run ----------
+   Line-level timing: the whole line is lit at its timestamp. Word timing: a gradient mask follows the words (--p is the
+   sung share of the text's width). As an inline box with box-decoration-break: slice, the gradient runs across wrapped
+   lines in reading order. It fades in when its line starts; the lyrics speed setting only changes that fade. */
+.sung {
+  --lyric-on: var(--fg); --lyric-off: color-mix(in srgb, var(--fg) 38%, transparent); --p: 0%;
+  display: inline; color: var(--lyric-on); font-weight: 700; white-space: inherit;
+  -webkit-box-decoration-break: slice; box-decoration-break: slice;
+  animation: lyric-in clamp(60ms, calc(120ms / var(--speed, 1)), 240ms) var(--ease-out) both;
 }
-/* --l is how "sung" the letter is (0..1), --g peaks while the sweep passes over it. */
-.lf {
-  display: inline-block; --l: 0; --g: 0;
-  opacity: calc(0.34 + 0.66 * var(--l));
-  transform: translateY(calc(var(--g) * -1.5px)) scale(calc(1 + var(--g) * 0.08));
-  text-shadow: 0 0 calc(var(--g) * 10px) color-mix(in srgb, var(--accent) 70%, var(--vex-white));
+.sung[data-mode='sweep'] {
+  color: transparent; -webkit-background-clip: text; background-clip: text;
+  background-image: linear-gradient(90deg, var(--lyric-on) var(--p), var(--lyric-off) calc(var(--p) + 0.6em));
 }
-@keyframes letter-in {
-  from { opacity: 0; transform: translateY(0.7em) scale(0.8); }
-  to { opacity: 1; transform: none; }
-}
-.lyr-line[data-dist='0'] .lf { opacity: calc(0.4 + 0.6 * var(--l)); }
-.compact-letters {
-  height: 20px; line-height: 20px; font-size: var(--fs-md); font-weight: 650; text-align: center; white-space: nowrap; overflow: hidden;
-  -webkit-mask-image: linear-gradient(90deg, transparent, var(--mask) 5%, var(--mask) 95%, transparent); mask-image: linear-gradient(90deg, transparent, var(--mask) 5%, var(--mask) 95%, transparent);
+.sung[data-mode='sweep'][data-rtl] { background-image: linear-gradient(270deg, var(--lyric-on) var(--p), var(--lyric-off) calc(var(--p) + 0.6em)); }
+@keyframes lyric-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* Collapsed island: one line, clipped to the slot; long lines scroll inside it with fades only where text is hidden. */
+.compact-lyric { height: 20px; line-height: 20px; font-size: var(--fs-md); text-align: center; overflow: clip; }
+.sung-follow { display: block; width: 100%; height: 100%; overflow: clip; white-space: nowrap; --fade: 14px; }
+.sung-follow .sung { display: inline-block; white-space: nowrap; will-change: transform; }
+.sung-follow[data-fade-start='true'], .sung-follow[data-fade-end='true'] { text-align: left; }
+.sung-follow[data-rtl][data-fade-start='true'], .sung-follow[data-rtl][data-fade-end='true'] { text-align: right; }
+.sung-follow[data-fade-start='true'] { -webkit-mask-image: linear-gradient(90deg, transparent, var(--mask) var(--fade)); mask-image: linear-gradient(90deg, transparent, var(--mask) var(--fade)); }
+.sung-follow[data-fade-end='true'] { -webkit-mask-image: linear-gradient(270deg, transparent, var(--mask) var(--fade)); mask-image: linear-gradient(270deg, transparent, var(--mask) var(--fade)); }
+.sung-follow[data-fade-start='true'][data-fade-end='true'] {
+  -webkit-mask-image: linear-gradient(90deg, transparent, var(--mask) var(--fade), var(--mask) calc(100% - var(--fade)), transparent);
+  mask-image: linear-gradient(90deg, transparent, var(--mask) var(--fade), var(--mask) calc(100% - var(--fade)), transparent);
 }
 
 /* lyric peek inside the player */
 .peek-hint { font-size: var(--fs-sm); color: var(--fg-faint); }
-.peek-fade { animation: view-in 0.35s ease both; display: inline-block; }
 .plain-note { font-size: var(--fs-xs); color: var(--fg-faint); padding-bottom: 4px; }
 .plain-text { flex: 1; overflow-y: auto; white-space: pre-wrap; color: var(--fg-dim); line-height: 1.5; user-select: text; scrollbar-width: thin; }
 
@@ -470,13 +466,11 @@ html[data-backend='test'] body::after {
 .peek { height: 100%; padding: 0 2px; box-sizing: border-box; }
 .peek-prev, .peek-next { font-size: var(--peek-side, var(--fs-sm)); line-height: 1.3; }
 .peek-now { font-size: var(--peek-now, var(--fs-lg)); line-height: 1.25; max-height: none; overflow: hidden; overflow-wrap: anywhere; hyphens: auto; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.peek-fade { display: inline; animation: peek-in var(--d-content) var(--ease-out) both; }
-@keyframes peek-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
 .lyr-viewport { padding: 0 var(--sp-4); box-sizing: border-box; }
 .lyr-line { width: 94%; margin: 0 auto; padding: 4px 0; overflow-wrap: anywhere; hyphens: auto; line-height: 1.32; }
 .lyr-line[data-dist='0'] { transform: none; }
-.lyr-line:not([data-dist='0']) { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.lyr-line[data-dist='0'] .lf, .lyr-line[data-dist='0'] .lw { max-width: 100%; }
+/* Every line, the active one included, stays within two lines; the active line's size is fitted so it rarely needs to clamp. */
+.lyr-line { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .peek { text-align: center; } .peek-prev, .peek-next { text-align: center; }
 
 /* Widgets tab: pinned widgets, widget status lines and shared timers (the Hub window has its own stylesheet). */

@@ -1,10 +1,9 @@
 import { useLayoutEffect, useRef, type CSSProperties } from 'react';
 import type { LyricsHook } from './useLyrics';
 import type { MediaSession, Settings } from '../shared/types';
-import { useFrameLoop } from '../island/hooks';
-import { LetterLine } from './LetterLine';
+import { SungLine } from './SungLine';
 import { fitFontSize, listBaseSize } from './fit';
-import { lineEndMs, wordFractions } from './sync';
+import { lineEndMs, lyricsSweep } from './sync';
 import { canvasMeasure, familyOf, useElementSize } from './useTextFit';
 
 export function LyricsView({
@@ -30,10 +29,11 @@ export function LyricsView({
   const [offset, speed] = [music.lyricsOffsetMs, music.lyricsAnimationSpeed];
   const { width: vw, height: vh } = useElementSize(viewport);
   const base = vw > 0 ? listBaseSize(vw, music.lyricsFontSize) : music.lyricsFontSize;
+  const family = music.lyricsFont || familyOf(viewport.current) || 'sans-serif';
   // The current line shrinks (up to two lines, inside the padded width) instead of overflowing.
   const activeText = doc && activeIndex >= 0 ? doc.lines[activeIndex].text || '♪' : '';
   const activeSize = vw > 0 && vh > 0 && activeText
-    ? fitFontSize(activeText, { maxWidth: vw * 0.86, maxHeight: vh * 0.42, max: base, min: 11, maxLines: 2, lineHeight: 1.35, breakWords: music.lyricsStyle !== 'letters', measure: canvasMeasure(music.lyricsFont || familyOf(viewport.current) || 'sans-serif', 700) })
+    ? fitFontSize(activeText, { maxWidth: vw * 0.86, maxHeight: vh * 0.42, max: base, min: 11, maxLines: 2, lineHeight: 1.35, measure: canvasMeasure(family, 700) })
     : base;
 
   // Keep the active line vertically centred; the CSS transition makes it a smooth scroll.
@@ -46,20 +46,6 @@ export function LyricsView({
     tr.style.transform = `translateY(${vp.clientHeight / 2 - (el.offsetTop + el.offsetHeight / 2)}px)`;
   }, [activeIndex, doc, base, activeSize, vh]);
 
-  // Karaoke: fill the words of the active line according to the live position.
-  const line = doc && activeIndex >= 0 ? doc.lines[activeIndex] : null;
-  const letters = music.lyricsStyle === 'letters';
-  const karaoke = !letters && music.karaoke && !!line?.words;
-  const paintWords = () => {
-    if (!doc || !line?.words || !track.current) return;
-    const spans = track.current.querySelectorAll<HTMLElement>('[data-active="true"] .kw');
-    const f = wordFractions(line, lineEndMs(doc.lines, activeIndex), getPos() - offset);
-    spans.forEach((s, i) => s.style.setProperty('--p', `${((f[i] ?? 0) * 100).toFixed(1)}%`));
-  };
-  useFrameLoop(karaoke && session?.status === 'playing', paintWords);
-  useLayoutEffect(() => {
-    if (karaoke) paintWords();
-  }); // paint once after every render (covers paused / seek)
 
   const onFile = async (file: File | undefined) => {
     if (!file) return;
@@ -135,10 +121,8 @@ export function LyricsView({
                 style={active ? { fontSize: activeSize } : undefined}
                 onClick={() => session.capabilities.seek && onSeek(l.timeMs + offset)}
               >
-                {active && letters ? (
-                  <LetterLine key={`a${i}`} line={l} endMs={lineEndMs(doc.lines, i)} getPos={getPos} offsetMs={offset} playing={session.status === 'playing'} speed={speed} />
-                ) : active && karaoke && l.words ? (
-                  l.words.map((w, wi) => <span key={wi} className="kw">{w.text}</span>)
+                {active ? (
+                  <SungLine key={`a${i}`} line={l} endMs={lineEndMs(doc.lines, i)} getPos={getPos} offsetMs={offset} playing={session.status === 'playing'} sweep={lyricsSweep(music)} family={family} speed={speed} />
                 ) : (
                   l.text || '♪'
                 )}

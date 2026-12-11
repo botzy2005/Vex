@@ -94,8 +94,8 @@ with sync_playwright() as p:
                 set_range(sp, 'lyrics-size', size); sp.wait_for_timeout(250)
                 for style in styles:
                     sp.locator(f'[data-testid="lyrics-style-{style}"]').click(); sp.wait_for_timeout(200)
-                    # the long unbreakable word is only expected to fit when words may be broken ("line" style); letters style keeps words whole
-                    names = [n for n, _ in LINES] if style == "line" else [n for n, _ in LINES if n != "word"]
+                    # both styles draw one text run that may break long words, so every line (even the unbreakable word) must fit
+                    names = [n for n, _ in LINES]
                     move_pointer_away(); setup(pg, "short")
                     for tab, fn in (("music", peek_ok), ("lyrics", lyrics_ok)):
                         open_tab(pg, tab)

@@ -4,9 +4,8 @@ import { AssistantPanel } from '../assistant/AssistantPanel';
 import { buildContext } from '../assistant/context';
 import { useChat } from '../assistant/useChat';
 import { useAssistant, useBackend, useMedia, useResolvedTheme, useSettings, useSubscription } from '../backend/hooks';
-import { LetterLine } from '../lyrics/LetterLine';
-import { LineSwap } from '../lyrics/LineSwap';
-import { lineEndMs } from '../lyrics/sync';
+import { SungLine } from '../lyrics/SungLine';
+import { hasReliableWords, lineEndMs, lyricsSweep } from '../lyrics/sync';
 import { LyricPeek } from '../lyrics/LyricPeek';
 import { LyricsView } from '../lyrics/LyricsView';
 import { useLyrics } from '../lyrics/useLyrics';
@@ -146,7 +145,17 @@ export function IslandApp() {
   const lyrics = useLyrics(session, backend, music?.lyricsOnline ?? true);
   const lyricsOffset = music?.lyricsOffsetMs ?? 0;
   const activeIndex = useActiveLine(music?.lyricsEnabled ? lyrics.doc : null, getPos, lyricsOffset, session);
-  const activeText = lyrics.doc && activeIndex >= 0 ? lyrics.doc.lines[activeIndex].text : '';
+  // Developer timing log: note the moment each lyric line is shown (index and stamp only, never the text).
+  const [timingOn, setTimingOn] = useState(false);
+  useEffect(() => void backend.mediaTimingStatus().then((t) => setTimingOn(t.enabled)).catch(() => {}), [backend]);
+  useSubscription<{ enabled: boolean }>((cb) => backend.onMediaTiming(cb), (t) => setTimingOn(t.enabled));
+  useEffect(() => {
+    if (!timingOn || !lyrics.doc || activeIndex < 0) return;
+    const line = lyrics.doc.lines[activeIndex];
+    const words = hasReliableWords(line, lineEndMs(lyrics.doc.lines, activeIndex)) ? 1 : 0;
+    void backend.mediaTimingEvent('line', `index=${activeIndex} line_ms=${line.timeMs} offset_ms=${lyricsOffset} words=${words}`).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeIndex, lyrics.doc, timingOn]);
   const theme = useResolvedTheme(settings?.appearance.theme);
   const accent = readableAccent(useAccent(settings, session?.artworkUrl), theme);
 
@@ -272,21 +281,20 @@ export function IslandApp() {
           {layout.view === 'lyrics' && session && (
             <div className="v compact" key="lyrics" data-testid="view-lyrics">
               {music.artwork && session.artworkUrl && <Artwork session={session} className="mini" />}
-              <div className="grow" style={{ fontFamily: music.lyricsFont }}>
-                {music.lyricsStyle === 'letters' && lyrics.doc && activeIndex >= 0 ? (
-                  <div className="compact-letters" data-testid="compact-lyric">
-                    <LetterLine
-                      key={`c${activeIndex}`}
-                      line={lyrics.doc.lines[activeIndex]}
-                      endMs={lineEndMs(lyrics.doc.lines, activeIndex)}
-                      getPos={getPos}
-                      offsetMs={lyricsOffset}
-                      playing={playing}
-                      speed={music.lyricsAnimationSpeed}
-                    />
-                  </div>
-                ) : (
-                  <LineSwap text={activeText} speed={music.lyricsAnimationSpeed} />
+              <div className="grow compact-lyric" style={{ fontFamily: music.lyricsFont }} data-testid="compact-lyric">
+                {lyrics.doc && activeIndex >= 0 && (
+                  <SungLine
+                    key={`c${activeIndex}`}
+                    line={lyrics.doc.lines[activeIndex]}
+                    endMs={lineEndMs(lyrics.doc.lines, activeIndex)}
+                    getPos={getPos}
+                    offsetMs={lyricsOffset}
+                    playing={playing}
+                    sweep={lyricsSweep(music)}
+                    follow
+                    family={music.lyricsFont}
+                    speed={music.lyricsAnimationSpeed}
+                  />
                 )}
               </div>
               {music.visualizer && <Visualizer playing={playing} />}

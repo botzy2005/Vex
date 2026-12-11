@@ -18,6 +18,12 @@ const SAMPLE = `[ti:Test Track]
 `;
 
 describe('parseLrc', () => {
+  it('keeps the closing word tag as the end of the last word (enhanced LRC)', () => {
+    const doc = parseLrc('[00:15.00]<00:15.00>long <00:15.70>road<00:16.40>\n[00:20.00]next')!;
+    expect(doc.lines[0].text).toBe('long road');
+    expect(doc.lines[0].wordsEndMs).toBe(16_400);
+    expect(doc.lines[1].wordsEndMs).toBeUndefined();
+  });
   it('parses timestamps, ignores metadata and sorts', () => {
     const doc = parseLrc(SAMPLE)!;
     expect(doc.lines.map((l) => l.timeMs)).toEqual([1000, 3500, 3500, 10000, 12500, 60123]);
@@ -229,49 +235,77 @@ describe('accent extraction', () => {
   });
 });
 
-import { estimatedSingMs, headPosition, letterLevels } from '../src/lyrics/sync';
+import { followScroll, graphemes, hasReliableWords, isRtl, lyricsSweep, revealScroll, sungGraphemes } from '../src/lyrics/sync';
 
-describe('letter sweep', () => {
+describe('sung position (redesign stage 3)', () => {
   const plain = { timeMs: 1000, text: 'Hello world' };
-  it('starts unlit, ends fully lit', () => {
-    expect(letterLevels(11, 0).every((v) => v === 0)).toBe(true);
-    expect(letterLevels(11, 11).every((v) => v === 1)).toBe(true);
+  const timed = {
+    timeMs: 0,
+    text: 'Hello world',
+    words: [
+      { timeMs: 0, text: 'Hello ' },
+      { timeMs: 3000, text: 'world' },
+    ],
+  };
+  it('line-level lyrics never get an invented sweep', () => {
+    expect(hasReliableWords(plain, 9000)).toBe(false);
+    expect(sungGraphemes(plain, 9000, 1500)).toBeNull();
+    expect(sungGraphemes(plain, 9000, 20_000)).toBeNull();
   });
-  it('lights letters left to right with a soft edge', () => {
-    const l = letterLevels(10, 5);
-    for (let i = 1; i < l.length; i++) expect(l[i]).toBeLessThanOrEqual(l[i - 1]);
-    expect(l[0]).toBe(1);
-    expect(l[9]).toBe(0);
-    expect(l.some((v) => v > 0 && v < 1)).toBe(true);
+  it('the last word ends at its closing tag, not at the next line', () => {
+    const closed = { ...timed, wordsEndMs: 4000 };
+    expect(sungGraphemes(closed, 9000, 4000)).toBe(11);
+    expect(sungGraphemes(timed, 9000, 4000)).toBeLessThan(11);
   });
-  it('estimates plain-LRC timing, capped by the line slot', () => {
-    expect(estimatedSingMs(10, 10_000)).toBe(1200);
-    expect(estimatedSingMs(100, 3000)).toBe(3000);
-    expect(estimatedSingMs(1, 10_000)).toBe(570);
+  it('word-timed lines follow the real words', () => {
+    expect(sungGraphemes(timed, 6000, -1)).toBe(0);
+    expect(sungGraphemes(timed, 6000, 1500)).toBeCloseTo(2.5, 5); // half of "Hello"
+    expect(sungGraphemes(timed, 6000, 2999)).toBeCloseTo(5, 2); // "Hello" done; its space is not sung yet
+    expect(sungGraphemes(timed, 6000, 4500)).toBeCloseTo(6 + 2.5, 5); // space + half of "world"
+    expect(sungGraphemes(timed, 6000, 6000)).toBe(11);
   });
-  it('plain line: head is 0 before, n after, and monotonic', () => {
-    expect(headPosition(plain.text, plain, 9000, 500)).toBe(0);
-    expect(headPosition(plain.text, plain, 9000, 20_000)).toBe(11);
-    const a = headPosition(plain.text, plain, 9000, 1500);
-    const b = headPosition(plain.text, plain, 9000, 1800);
-    expect(b).toBeGreaterThan(a);
+  it('pausing freezes the sung position: same position, same answer', () => {
+    expect(sungGraphemes(timed, 6000, 1234)).toBe(sungGraphemes(timed, 6000, 1234));
   });
-  it('word-timed line: head follows the real words, not an estimate', () => {
-    const line = {
-      timeMs: 0,
-      text: 'Hello world',
-      words: [
-        { timeMs: 0, text: 'Hello ' },
-        { timeMs: 3000, text: 'world' },
-      ],
-    };
-    expect(headPosition(line.text, line, 6000, 1500)).toBeCloseTo(2.5, 5); // halfway through "Hello" (5 letters)
-    expect(headPosition(line.text, line, 6000, 3000)).toBeGreaterThanOrEqual(5);
-    expect(headPosition(line.text, line, 6000, 6000)).toBe(11);
+  it('rejects word timing that is inconsistent, so it is treated as line-level', () => {
+    expect(hasReliableWords({ timeMs: 0, text: 'Different', words: [{ timeMs: 0, text: 'Hello' }] }, 9000)).toBe(false);
+    const backwards = { timeMs: 0, text: 'a b', words: [{ timeMs: 2000, text: 'a ' }, { timeMs: 1000, text: 'b' }] };
+    expect(hasReliableWords(backwards, 9000)).toBe(false);
+    const outside = { timeMs: 0, text: 'a b', words: [{ timeMs: 0, text: 'a ' }, { timeMs: 20_000, text: 'b' }] };
+    expect(hasReliableWords(outside, 9000)).toBe(false);
+    expect(hasReliableWords(timed, 6000)).toBe(true);
   });
-  it('word timing that does not match the text falls back to the estimate', () => {
-    const line = { timeMs: 0, text: 'Different', words: [{ timeMs: 0, text: 'Hello' }] };
-    expect(headPosition(line.text, line, 9000, 20_000)).toBe(9);
+  it('counts emoji, combining marks and CJK as single characters', () => {
+    expect(graphemes('👍🏽a')).toHaveLength(2);
+    expect(graphemes('e\u0301')).toHaveLength(1);
+    expect(graphemes('夜空の星')).toHaveLength(4);
+    const cjk = { timeMs: 0, text: '夜空の星', words: [{ timeMs: 0, text: '夜空' }, { timeMs: 1000, text: 'の星' }] };
+    expect(sungGraphemes(cjk, 2000, 1000)).toBe(2);
+  });
+  it('detects right-to-left lines', () => {
+    expect(isRtl('مرحبا بالعالم')).toBe(true);
+    expect(isRtl('שלום')).toBe(true);
+    expect(isRtl('Hello')).toBe(false);
+    expect(isRtl('123 hello')).toBe(false);
+  });
+  it('keeps the sung part of a long collapsed line in view, never scrolling past either end', () => {
+    expect(followScroll(200, 300, 150)).toBe(0); // fits: no scroll
+    expect(followScroll(1000, 300, 100)).toBe(0); // head still in view
+    expect(followScroll(1000, 300, 500)).toBeCloseTo(500 - 300 * 0.62, 5);
+    expect(followScroll(1000, 300, 1000)).toBe(700); // end of the text at the right edge
+  });
+  it('reveals a long line without word timing across its slot, holding at the start', () => {
+    expect(revealScroll(1000, 300, 0, 10_000, 500)).toBe(0); // hold
+    expect(revealScroll(1000, 300, 0, 10_000, 9800)).toBe(700); // done before the next line
+    const mid = revealScroll(1000, 300, 0, 10_000, 5000);
+    expect(mid).toBeGreaterThan(0);
+    expect(mid).toBeLessThan(700);
+    expect(revealScroll(200, 300, 0, 10_000, 5000)).toBe(0); // fits: never scrolls
+  });
+  it('a sweep needs the user setting (Sweep style or word-by-word on)', () => {
+    expect(lyricsSweep({ lyricsStyle: 'letters', karaoke: false })).toBe(true);
+    expect(lyricsSweep({ lyricsStyle: 'line', karaoke: true })).toBe(true);
+    expect(lyricsSweep({ lyricsStyle: 'line', karaoke: false })).toBe(false);
   });
 });
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useBackend, useSubscription } from '../backend/hooks';
-import type { BenchRow, MetricsView, RequestMetrics, Settings } from '../shared/types';
+import type { BenchRow, MetricsView, RequestMetrics, Settings, TimingStatus } from '../shared/types';
 import { Row, Toggle } from './controls';
 
 const sec = (ms: number | null | undefined) => (ms == null ? '–' : ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(ms < 10_000 ? 2 : 1)} s`);
@@ -30,9 +30,67 @@ export function DeveloperPage({ s }: { s: Settings }) {
       <p className="dim">
         Timing for each AI request. Only numbers and the model name are recorded, never your messages, music context or keys, and nothing is saved to disk: it resets when VEX restarts.
       </p>
+      <TimingLog />
       <Measurements view={view} onClear={() => void backend.aiMetricsClear().then(refresh)} />
       {s.ai.provider === 'ollama' ? <Benchmark s={s} /> : <p className="dim" data-testid="bench-needs-ollama">The Ollama benchmark appears here when the provider is Ollama.</p>}
     </section>
+  );
+}
+
+/**
+ * Playback timing log (redesign stage 3): measures how the playing app reports its position, so lyric timing
+ * corrections are based on real players rather than assumptions. Off by default and never saved as a setting.
+ */
+function TimingLog() {
+  const backend = useBackend();
+  const [status, setStatus] = useState<TimingStatus>({ enabled: false, path: null, rows: null });
+  const [marks, setMarks] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    void backend.mediaTimingStatus().then(setStatus).catch(() => {});
+  }, [backend]);
+  useSubscription<TimingStatus>((cb) => backend.onMediaTiming(cb), setStatus);
+
+  const toggle = (on: boolean) => {
+    setError(null);
+    if (on) setMarks(0);
+    backend.mediaTimingSet(on).then(setStatus, (e) => setError(String(e instanceof Error ? e.message : e)));
+  };
+  const heard = () => {
+    setMarks((n) => n + 1);
+    void backend.mediaTimingEvent('heard', '');
+  };
+
+  return (
+    <div data-testid="timing-log">
+      <div className="dev-head">
+        <h3>Playback timing log</h3>
+      </div>
+      <p className="section-note">
+        Records, ten times a second, how the playing app reports its position, and when the island shows each lyric line, to a CSV file on this PC.
+        Play a song with lyrics and press <b>Line started</b> the moment you hear each line begin. Nothing is sent anywhere, no lyrics text is
+        written, and the log stops by itself after about an hour.
+      </p>
+      <Row label="Record playback timing" hint="Not saved as a setting: it is off again when VEX restarts.">
+        <Toggle label="Record playback timing" testId="timing-toggle" checked={status.enabled} onChange={toggle} />
+      </Row>
+      {status.enabled && (
+        <div className="timing-live">
+          <button type="button" className="btn timing-heard" data-testid="timing-heard" onClick={heard}>Line started</button>
+          <span className="dim" data-testid="timing-marks">{marks === 1 ? '1 line marked' : `${marks} lines marked`}</span>
+        </div>
+      )}
+      {status.path && (
+        <div className="timing-file">
+          <span className="dim" data-testid="timing-path">
+            {status.enabled ? 'Recording to ' : `Saved${status.rows != null ? ` (${status.rows} rows)` : ''}: `}
+            <code>{status.path}</code>
+          </span>
+          <button type="button" className="btn" data-testid="timing-reveal" onClick={() => void backend.mediaTimingReveal().catch((e) => setError(String(e instanceof Error ? e.message : e)))}>Show file</button>
+        </div>
+      )}
+      {error && <p className="status-line bad" role="alert">{error}</p>}
+    </div>
   );
 }
 

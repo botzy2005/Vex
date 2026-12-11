@@ -145,12 +145,20 @@ def main():
         check("lyrics freeze while paused", stops_when_paused)
 
         def karaoke_fill():
-            page.evaluate("window.__harness.patchSettings({music:{lyricsStyle:'line'}})")
-            page.evaluate("window.__harness.setSession({title:'Lyric Song', artist:'LRC Band', durationMs:60000, positionMs:10500, status:'paused'})")
-            page.wait_for_timeout(500)
-            ps = page.locator('[data-testid="lyric-active"] .kw').evaluate_all("els => els.map(e => e.style.getPropertyValue('--p'))")
-            assert len(ps) == 3 and ps[0] == "100.0%" and ps[1] == "50.0%" and ps[2] == "0.0%", ps
-        check("word-by-word fill matches position (100% / 50% / 0%)", karaoke_fill)
+            # Line style with word-by-word highlighting on (the default): the word-timed line sweeps, as one text run.
+            page.evaluate("window.__harness.patchSettings({music:{lyricsStyle:'line', karaoke:true}})")
+            ps = []
+            for pos in (9000, 10000, 10500, 12500):
+                page.evaluate(f"window.__harness.setSession({{title:'Lyric Song', artist:'LRC Band', durationMs:60000, positionMs:{pos}, status:'paused'}})")
+                page.wait_for_timeout(350)
+                act = page.locator('[data-testid="lyric-active"] [data-testid="sung-line"]')
+                assert act.get_attribute("data-mode") == "sweep"
+                ps.append(float(act.evaluate("e => e.style.getPropertyValue('--p')").rstrip('%')))
+            assert ps[0] == 0 and 0 < ps[1] < ps[2] < ps[3] < 100, ps
+            page.evaluate("window.__harness.patchSettings({music:{karaoke:false}})"); page.wait_for_timeout(300)
+            assert page.locator('[data-testid="lyric-active"] [data-testid="sung-line"]').get_attribute("data-mode") == "line"
+            page.evaluate("window.__harness.patchSettings({music:{karaoke:true}})")
+        check("word-by-word fill follows the word timing; switching it off lights the whole line", karaoke_fill)
         page.evaluate("window.__harness.patchSettings({music:{lyricsStyle:'letters'}})")
 
         def click_line_seeks():
@@ -170,67 +178,65 @@ def main():
             page.evaluate("window.__harness.setSession({title:'Lyric Song', artist:'LRC Band', durationMs:60000, positionMs:6000, status:'paused'})")
             page.mouse.move(5, 380); page.wait_for_timeout(2000)
             expect(isl).to_have_attribute("data-view", "lyrics")
-            expect(page.locator('[data-testid="compact-lyric"] [data-testid="letter-line"]')).to_have_text("bravo line")
+            expect(page.locator('[data-testid="compact-lyric"] [data-testid="sung-line"]')).to_have_text("bravo line")
         check("collapsed island shows the current lyric line", compact_lyrics)
 
         def compact_swap_animation():
             page.evaluate("window.__harness.setSession({title:'Lyric Song', artist:'LRC Band', durationMs:60000, positionMs:8800, status:'playing'})")
             page.wait_for_timeout(450)  # 9.0s crossing inside; capture the transition
             page.wait_for_timeout(100)
-            expect(page.locator('[data-testid="compact-lyric"] [data-testid="letter-line"]')).to_have_text("char lie delta")
+            expect(page.locator('[data-testid="compact-lyric"] [data-testid="sung-line"]')).to_have_text("char lie delta")
         check("collapsed lyric line changes when the line changes", compact_swap_animation)
 
-        # ---- letters, automatic lookup, statuses ----
+        # ---- sung line, automatic lookup, statuses ----
         AUTO = "[00:01.00]first auto line\n[00:05.00]second auto line\n[00:09.00]third auto line\n"
-        def levels():
-            return page.locator('[data-testid="compact-lyric"] .lf').evaluate_all("els => els.map(e => parseFloat(e.style.getPropertyValue('--l')))")
         def set_pos(pos, status='paused', title='Lyric Song', artist='LRC Band', dur=60000):
             page.evaluate(f"window.__harness.setSession({{title:'{title}', artist:'{artist}', durationMs:{dur}, positionMs:{pos}, status:'{status}'}})")
             page.wait_for_timeout(450)
+        sung = lambda: page.locator('[data-testid="compact-lyric"] [data-testid="sung-line"]')
 
-        def letters_structure():
+        def one_text_run():
             set_pos(6000)
-            n = page.locator('[data-testid="compact-lyric"] .lt').count()
-            assert n == len("bravoline"), n
-            ds = page.locator('[data-testid="compact-lyric"] .lt').evaluate_all("els => els.map(e => parseFloat(e.style.getPropertyValue('--d')))")
-            assert ds == sorted(ds) and ds[-1] > ds[0] >= 0, ds
-        check("each letter is its own element with a rising stagger delay", letters_structure)
+            assert sung().count() == 1
+            assert sung().evaluate("e => e.children.length") == 0, "the line is split into elements"
+            assert page.locator('[data-testid="compact-lyric"] .lf, [data-testid="compact-lyric"] .lt').count() == 0
+        check("the sung line is a single text run (no per-letter elements)", one_text_run)
 
-        def letters_sweep():
-            set_pos(5000); l0 = levels()
-            assert all(v == 0 for v in l0), l0
-            set_pos(5400); lm = levels()
-            assert lm[0] > 0 and lm[-1] == 0 and all(lm[i] >= lm[i+1] for i in range(len(lm)-1)), lm
-            set_pos(8500); l1 = levels()
-            assert all(v == 1 for v in l1), l1
-        check("letters light up left to right with the song position (and freeze when paused)", letters_sweep)
+        def line_level_lights_whole_line():
+            set_pos(5000); a = sung().get_attribute("data-mode"); c0 = sung().evaluate("e => getComputedStyle(e).color")
+            set_pos(8500); c1 = sung().evaluate("e => getComputedStyle(e).color")
+            assert a == "line", a
+            assert c0 == c1 and not c0.endswith(", 0)"), (c0, c1)  # fully lit at its start, unchanged later: no invented sweep
+        check("a line without word timing lights up as a whole at its timestamp (no invented sweep)", line_level_lights_whole_line)
 
-        def letters_follow_words():
-            set_pos(10500)  # line 'char lie delta': 'char' fully sung, 'lie' half
-            l = levels()
-            assert all(v == 1 for v in l[:5]) and 0 < l[5] < 1 and l[-1] == 0, l  # 'char' + 'l' sung, 'i' mid-sweep
-        check("with word timing the sweep follows the real words", letters_follow_words)
+        def sweep_follows_words():
+            set_pos(9000); p0 = float(sung().evaluate("e => e.style.getPropertyValue('--p')").rstrip('%'))
+            set_pos(10500); p1 = float(sung().evaluate("e => e.style.getPropertyValue('--p')").rstrip('%'))
+            set_pos(13900); p2 = float(sung().evaluate("e => e.style.getPropertyValue('--p')").rstrip('%'))
+            assert sung().get_attribute("data-mode") == "sweep"
+            assert p0 == 0 and 0 < p1 < p2 <= 100, (p0, p1, p2)
+        check("with word timing the sweep follows the real words (and holds while paused)", sweep_follows_words)
 
         def line_style_setting():
-            page.evaluate("window.__harness.patchSettings({music:{lyricsStyle:'line'}})"); set_pos(6000)
-            expect(page.locator('[data-testid="compact-lyric-text"]')).to_have_text("bravo line")
-            assert page.locator('[data-testid="compact-lyric"] .lt').count() == 0
-            page.evaluate("window.__harness.patchSettings({music:{lyricsStyle:'letters'}})"); page.wait_for_timeout(300)
-        check("'Line' animation setting switches letters off", line_style_setting)
+            page.evaluate("window.__harness.patchSettings({music:{lyricsStyle:'line', karaoke:false}})"); set_pos(10500)
+            expect(sung()).to_have_text("char lie delta")
+            assert sung().get_attribute("data-mode") == "line"
+            page.evaluate("window.__harness.patchSettings({music:{lyricsStyle:'letters', karaoke:true}})"); page.wait_for_timeout(300)
+        check("'Line' highlight with word-by-word off never sweeps", line_style_setting)
 
         def auto_lookup():
             page.evaluate("window.__harness.setLyricsReply({synced: %r, plain: null, instrumental: false, source: 'LRCLIB'})" % AUTO)
             set_pos(6000, title='Auto Song', artist='Net Band', dur=30000)
             calls = page.evaluate("window.__harness.lyricsCalls")
             assert any(c["title"] == "Auto Song" and c["artist"] == "Net Band" and c["durationMs"] == 30000 for c in calls), calls
-            expect(page.locator('[data-testid="compact-lyric"] [data-testid="letter-line"]')).to_have_text("second auto line")
+            expect(page.locator('[data-testid="compact-lyric"] [data-testid="sung-line"]')).to_have_text("second auto line")
         check("a new track triggers automatic lookup and its lyrics appear without any file", auto_lookup)
 
         def local_file_wins():
             # 'Lyric Song' has a user .lrc; the online service must not override it
             page.evaluate("window.__harness.setLyricsReply({synced: %r, plain: null, instrumental: false, source: 'LRCLIB'})" % AUTO)
             set_pos(6000)
-            expect(page.locator('[data-testid="compact-lyric"] [data-testid="letter-line"]')).to_have_text("bravo line")
+            expect(page.locator('[data-testid="compact-lyric"] [data-testid="sung-line"]')).to_have_text("bravo line")
         check("the user's own .lrc takes priority over the online result", local_file_wins)
 
         isl.hover(); page.wait_for_timeout(800)

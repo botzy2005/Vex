@@ -20,6 +20,7 @@ import type {
   ConversationSummary,
   LyricsFetchResult,
   LyricsQuery,
+  TimingStatus,
   MediaSession,
   MediaState,
   NotificationAccess,
@@ -103,6 +104,8 @@ export interface Harness {
   readonly settingsOpened: number;
   /** How many times Quit was chosen (the real backend exits the app). */
   readonly quitCalls: number;
+  /** Rows the simulated timing log received (shared between the test pages). */
+  readonly timingEvents: Array<{ kind: string; note: string; atMs: number }>;
   /** Simulate Windows delivering a notification (kept only when the module is on and the app is not blocked). */
   notify(n: { appId: string; appName?: string; title?: string; body?: string; icon?: string | null; tsMs?: number }): void;
   /** Force what the simulated Windows says about permission (null = allowed while the module is on). */
@@ -335,6 +338,29 @@ export function createTestBackend(): Backend {
   // localStorage and captures are announced over a channel (the real app has one history in Rust).
   const SHOTS_KEY = 'vex-test-shots';
   type SimShot = { view: ShotView; data: string };
+  // Developer timing log: one state and one event list shared by the island and settings pages.
+  let timing: TimingStatus = { enabled: false, path: null, rows: null };
+  const timingEvents: Array<{ kind: string; note: string; atMs: number }> = [];
+  const timingSubs = new Set<(s: TimingStatus) => void>();
+  const timingChannel = new BroadcastChannel('vex-test-timing');
+  timingChannel.onmessage = (e) => {
+    const m = e.data as { status?: TimingStatus; event?: { kind: string; note: string; atMs: number } };
+    if (m.status) {
+      timing = m.status;
+      timingSubs.forEach((cb) => cb(timing));
+    }
+    if (m.event) timingEvents.push(m.event);
+  };
+  const setTiming = (enabled: boolean): TimingStatus => {
+    if (enabled !== timing.enabled) {
+      timing = enabled
+        ? { enabled: true, path: `C:\\Users\\test\\AppData\\Local\\VEX\\logs\\timing\\media-timing-${Date.now()}.csv`, rows: null }
+        : { ...timing, enabled: false, rows: timingEvents.length };
+      timingChannel.postMessage({ status: timing });
+      timingSubs.forEach((cb) => cb(timing));
+    }
+    return timing;
+  };
   const shotChannel = new BroadcastChannel('vex-test-shots');
   const shotCapturedSubs = new Set<(s: ShotView) => void>();
   const shotErrorSubs = new Set<(m: string) => void>();
@@ -504,6 +530,9 @@ export function createTestBackend(): Backend {
     get quitCalls() {
       return quits;
     },
+    get timingEvents() {
+      return timingEvents;
+    },
     notify(n) {
       const cfg = settings.notifications;
       if (!cfg.enabled || cfg.blockedApps.includes(n.appId)) return;
@@ -656,6 +685,18 @@ export function createTestBackend(): Backend {
     quit: async () => void quits++,
     onIslandToggle: (cb) => sub(toggleSubs, cb),
 
+    mediaTimingSet: async (enabled) => setTiming(enabled),
+    mediaTimingStatus: async () => timing,
+    async mediaTimingEvent(kind, note) {
+      if (!timing.enabled) return;
+      const ev = { kind, note, atMs: Date.now() };
+      timingEvents.push(ev);
+      timingChannel.postMessage({ event: ev });
+    },
+    mediaTimingReveal: async () => {
+      if (!timing.path) throw new Error('No timing log has been written yet.');
+    },
+    onMediaTiming: (cb) => sub(timingSubs, cb),
     getMedia: async () => ({ session }),
     onMedia: (cb) => sub(mediaSubs, cb),
     async mediaTransport(cmd) {

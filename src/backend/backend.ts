@@ -10,6 +10,7 @@ import type {
   SendResult,
   LyricsFetchResult,
   LyricsQuery,
+  TimingStatus,
   MediaState,
   MonitorInfo,
   NotificationsView,
@@ -79,6 +80,14 @@ export interface Backend {
   onMedia(cb: (s: MediaState) => void): Promise<Unsub>;
   /** Rejects when the command is unsupported or no backend exists. */
   mediaTransport(cmd: TransportCommand): Promise<void>;
+  /** Developer playback-timing log: start or stop it (a new CSV file each time it starts). */
+  mediaTimingSet(enabled: boolean): Promise<TimingStatus>;
+  mediaTimingStatus(): Promise<TimingStatus>;
+  /** Add a row: "line" when the island shows a new lyric line, "heard" when the listener hears one start. */
+  mediaTimingEvent(kind: 'line' | 'heard', note: string): Promise<void>;
+  /** Show the log file in Explorer. */
+  mediaTimingReveal(): Promise<void>;
+  onMediaTiming(cb: (s: TimingStatus) => void): Promise<Unsub>;
 
   /** One System Monitor reading. Nothing runs natively between calls; the widget polls only while visible. */
   sysmonSample(): Promise<SysSnapshot>;

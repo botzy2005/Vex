@@ -372,6 +372,36 @@ async fn media_transport(
     media.send(command)
 }
 
+/// Developer timing log (redesign stage 3): start or stop it. Every window hears the new state.
+#[tauri::command]
+fn media_timing_set(app: AppHandle, media: State<media::MediaHandle>, enabled: bool) -> Result<media::TimingStatus, String> {
+    let status = media.set_timing(&app, enabled)?;
+    let _ = app.emit("media-timing", &status);
+    Ok(status)
+}
+
+#[tauri::command]
+fn media_timing_status(media: State<media::MediaHandle>) -> media::TimingStatus {
+    media.timing_status()
+}
+
+/// A timing-log event from the UI: "line" (the island showed a new lyric line) or "heard" (the listener heard a line start).
+#[tauri::command]
+fn media_timing_event(media: State<media::MediaHandle>, kind: String, note: String) -> Result<(), String> {
+    if kind != "line" && kind != "heard" {
+        return Err("Unknown timing event.".into());
+    }
+    media.timing_event(&kind, &note.chars().take(200).collect::<String>());
+    Ok(())
+}
+
+/// Show the current (or last) timing log in Explorer.
+#[tauri::command]
+fn media_timing_reveal(media: State<media::MediaHandle>) -> Result<(), String> {
+    let path = media.timing_status().path.ok_or("No timing log has been written yet.")?;
+    screenshot::screenshot_reveal(path)
+}
+
 // Volume (desktop controls, stage 3) -------------------------------------------
 
 // `async` so a slow audio driver never blocks the UI thread.
@@ -697,6 +727,10 @@ pub fn run() {
             volume_step,
             volume_toggle_mute,
             media_transport,
+            media_timing_set,
+            media_timing_status,
+            media_timing_event,
+            media_timing_reveal,
             lyrics_fetch,
             notifications_get,
             notification_dismiss,

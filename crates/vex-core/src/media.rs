@@ -213,6 +213,23 @@ pub fn artwork_data_url(bytes: &[u8]) -> Option<String> {
     Some(format!("data:{mime};base64,{}", STANDARD.encode(bytes)))
 }
 
+// ------------------------------------------------------------------ raw readings (timing log)
+
+/// One reading of the OS media session exactly as the player reported it (for the developer timing log).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RawTimeline {
+    pub app_id: String,
+    pub title: String,
+    /// The player's own status, including transitional ones the UI folds into "paused" (Changing, Opened).
+    pub status: String,
+    pub rate: f64,
+    pub start_ms: i64,
+    pub end_ms: i64,
+    pub position_ms: i64,
+    /// When the player says `position_ms` was valid (epoch ms), if it says.
+    pub last_updated_ms: Option<u64>,
+}
+
 // ------------------------------------------------------------------ engine
 
 /// What the engine needs from the operating system. Implemented for Windows in `src-tauri`
@@ -223,6 +240,10 @@ pub trait MediaSource {
     /// Thumbnail bytes of the session last returned by `snapshot`.
     fn artwork(&mut self) -> Result<Option<Vec<u8>>, String>;
     fn command(&mut self, cmd: &TransportCommand) -> Result<(), String>;
+    /// The raw reading behind the last `snapshot`, for the developer timing log. Sources that cannot tell return None.
+    fn last_raw(&self) -> Option<RawTimeline> {
+        None
+    }
 }
 
 /// A source for platforms/situations where media sessions cannot be read.
@@ -254,6 +275,7 @@ pub struct MediaEngine<S> {
     last: MediaState,
     art: ArtCache,
     errors_in_a_row: u32,
+    log: Option<crate::media_timing::TimingLog>,
 }
 
 impl<S: MediaSource> MediaEngine<S> {
@@ -263,6 +285,41 @@ impl<S: MediaSource> MediaEngine<S> {
             last: MediaState::default(),
             art: ArtCache::default(),
             errors_in_a_row: 0,
+            log: None,
+        }
+    }
+
+    /// Start (Some) or stop (None) the developer timing log.
+    pub fn set_log(&mut self, log: Option<crate::media_timing::TimingLog>, now_ms: u64) {
+        if let Some(old) = self.log.as_mut() {
+            let _ = old.event(now_ms, "stop", "", self.last.session.as_ref());
+        }
+        self.log = log;
+        if let Some(new) = self.log.as_mut() {
+            let _ = new.event(now_ms, "start", "", self.last.session.as_ref());
+        }
+    }
+
+    pub fn logging(&self) -> bool {
+        self.log.is_some()
+    }
+
+    /// Rows written to the current log (0 when off).
+    pub fn log_rows(&self) -> u64 {
+        self.log.as_ref().map_or(0, |l| l.rows())
+    }
+
+    /// Add an event row (lyric line shown, "line started" heard, ...). Ignored when the log is off.
+    pub fn log_event(&mut self, now_ms: u64, kind: &str, note: &str) {
+        let ui = self.last.session.clone();
+        self.write_log(|l| l.event(now_ms, kind, note, ui.as_ref()));
+    }
+
+    /// Run a log write; a failing or full log closes itself instead of affecting playback.
+    fn write_log(&mut self, f: impl FnOnce(&mut crate::media_timing::TimingLog) -> std::io::Result<()>) {
+        let Some(log) = self.log.as_mut() else { return };
+        if f(log).is_err() || log.full() {
+            self.log = None;
         }
     }
 
@@ -323,16 +380,26 @@ impl<S: MediaSource> MediaEngine<S> {
         }
 
         let next = MediaState { session };
-        if needs_emit(&self.last, &next) {
+        let emitted = needs_emit(&self.last, &next);
+        if emitted {
             self.last = next.clone();
-            Some(next)
-        } else {
-            None
         }
+        if self.log.is_some() {
+            let raw = self.source.last_raw();
+            let ui = self.last.session.clone();
+            self.write_log(|l| l.sample(now_ms, raw.as_ref(), ui.as_ref(), emitted));
+        }
+        emitted.then_some(next)
     }
 
     pub fn command(&mut self, cmd: &TransportCommand) -> Result<(), String> {
-        self.source.command(cmd)
+        let result = self.source.command(cmd);
+        if self.log.is_some() {
+            let note = format!("{cmd:?} -> {}", if result.is_ok() { "ok" } else { "failed" });
+            let ui = self.last.session.clone();
+            self.write_log(|l| l.event(crate::media_timing::now_epoch_ms(), "command", &note, ui.as_ref()));
+        }
+        result
     }
 }
 
@@ -340,6 +407,10 @@ impl<S: MediaSource> MediaEngine<S> {
 
 pub enum Msg {
     Command(TransportCommand, Sender<Result<(), String>>),
+    /// Start (Some) or stop (None) the developer timing log; replies with the rows written so far.
+    SetLog(Option<crate::media_timing::TimingLog>, Sender<u64>),
+    /// Add an event row to the timing log (kind, note).
+    LogEvent(String, String),
 }
 
 pub const POLL_ACTIVE_MS: u64 = 500;
@@ -360,7 +431,9 @@ pub fn run_loop<S: MediaSource>(
         on_state(&s);
     }
     loop {
-        let interval = if fast_polls > 0 {
+        let interval = if engine.logging() {
+            crate::media_timing::SAMPLE_INTERVAL_MS
+        } else if fast_polls > 0 {
             POLL_AFTER_COMMAND_MS
         } else if engine.has_session() {
             POLL_ACTIVE_MS
@@ -374,6 +447,16 @@ pub fn run_loop<S: MediaSource>(
                     fast_polls = 5;
                 }
                 let _ = reply.send(result);
+            }
+            Ok(Msg::SetLog(log, reply)) => {
+                let rows = engine.log_rows();
+                engine.set_log(log, now_ms());
+                let _ = reply.send(rows);
+                continue; // a log change is not a reason to poll early
+            }
+            Ok(Msg::LogEvent(kind, note)) => {
+                engine.log_event(now_ms(), &kind, &note);
+                continue;
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
@@ -603,6 +686,43 @@ mod tests {
             self.commands.push(c.clone());
             Ok(())
         }
+    }
+
+    #[derive(Clone, Default)]
+    struct LogBuf(Arc<Mutex<Vec<u8>>>);
+    impl std::io::Write for LogBuf {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(b);
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn timing_log_records_every_reading_events_and_commands_without_changing_what_is_emitted() {
+        let buf = LogBuf::default();
+        let mut e = MediaEngine::new(Fake {
+            session: Some(sess("T", Playing, 0, 1_000)),
+            ..Default::default()
+        });
+        assert!(!e.logging());
+        e.set_log(Some(crate::media_timing::TimingLog::new(Box::new(buf.clone())).unwrap()), 900);
+        assert!(e.logging());
+        assert!(e.tick(1_000).is_some(), "logging must not change what reaches the UI");
+        e.source_mut().session = Some(sess("T", Playing, 500, 1_500));
+        assert!(e.tick(1_500).is_none());
+        e.log_event(1_600, "heard", "");
+        e.command(&TransportCommand::Pause).unwrap();
+        e.set_log(None, 1_700);
+        assert!(!e.logging());
+        e.tick(2_000);
+        let text = String::from_utf8(buf.0.lock().unwrap().clone()).unwrap();
+        let kinds: Vec<&str> = text.lines().skip(1).map(|l| l.split(',').nth(1).unwrap()).collect();
+        assert_eq!(kinds, ["start", "sample", "sample", "heard", "command", "stop"]);
+        let samples: Vec<&str> = text.lines().filter(|l| l.contains(",sample,")).collect();
+        assert!(samples[0].contains(",1,"), "first sample was emitted: {}", samples[0]);
     }
 
     #[test]

@@ -31,7 +31,9 @@ export function wordFractions(line: LyricLine, endMs: number, posMs: number): nu
   const words = line.words ?? [];
   return words.map((w, i) => {
     const start = w.timeMs;
-    const stop = i + 1 < words.length ? words[i + 1].timeMs : Math.max(endMs, start + 1);
+    // The last word ends where the source says (closing tag), otherwise when the next line starts.
+    const lastEnd = line.wordsEndMs !== undefined && line.wordsEndMs > start ? Math.min(line.wordsEndMs, endMs) : endMs;
+    const stop = i + 1 < words.length ? words[i + 1].timeMs : Math.max(lastEnd, start + 1);
     if (posMs <= start) return 0;
     if (posMs >= stop) return 1;
     return (posMs - start) / (stop - start);
@@ -49,54 +51,101 @@ export function currentPositionMs(
   return Math.max(0, pos);
 }
 
-// ---- per-letter sweep ---------------------------------------------------------
+// ---- sung position ---------------------------------------------------------------
+//
+// Plain (line-level) LRC only says when a line starts. VEX therefore never invents how fast a line is sung: a line
+// without trustworthy word timing lights up as a whole at its timestamp. Only enhanced LRC with consistent per-word
+// timestamps drives a left-to-right sweep, and the sweep follows those timestamps exactly.
 
-/** Width, in letters, of the soft edge of the sweep. */
-export const LETTER_EDGE = 2.5;
-
-/**
- * How long we assume a line takes to sing when the source has no word timing:
- * about 70 ms per letter plus a short lead, never longer than the line's slot.
- * This is an ESTIMATE; plain LRC only says when a line starts.
- */
-export function estimatedSingMs(chars: number, slotMs: number): number {
-  return Math.max(400, Math.min(slotMs, chars * 70 + 500));
+/** User-perceived characters (grapheme clusters), so emoji and combining marks are never split. */
+export function graphemes(text: string): string[] {
+  const Seg = (Intl as unknown as { Segmenter?: new (l?: string, o?: { granularity: string }) => { segment(t: string): Iterable<{ segment: string }> } }).Segmenter;
+  if (Seg) return Array.from(new Seg(undefined, { granularity: 'grapheme' }).segment(text), (s) => s.segment);
+  return Array.from(text);
 }
 
+/** Small allowance for word stamps that sit a hair before their line's stamp or after the next line starts. */
+const WORD_SLACK_MS = 500;
+
 /**
- * Where the "singing head" is, in letters (0..chars). With enhanced-LRC word
- * timing the head follows the real words; otherwise it moves linearly over an
- * estimated singing time.
+ * Whether a line's word timing can be trusted for highlighting: the words spell the line, their stamps never go
+ * backwards, and they fall inside the line's slot. Anything else is treated as line-level timing.
  */
-export function headPosition(text: string, line: LyricLine, endMs: number, posMs: number): number {
-  const chars = Array.from(text);
-  const n = chars.length;
-  if (n === 0) return 0;
+export function hasReliableWords(line: LyricLine, endMs: number): boolean {
   const words = line.words;
-  if (words && words.length > 0) {
-    const joined = words.map((w) => w.text).join('');
-    const lead = joined.length - joined.trimStart().length;
-    if (joined.trim() === text) {
-      const f = wordFractions(line, endMs, posMs);
-      let head = 0;
-      let cursor = -lead;
-      words.forEach((w, i) => {
-        const len = w.text.trimEnd().length - (i === 0 ? lead : 0);
-        const start = Math.max(0, cursor);
-        if (f[i] > 0) head = start + f[i] * Math.max(0, len);
-        cursor += w.text.length;
-      });
-      return Math.min(n, head);
-    }
+  if (!words || words.length === 0) return false;
+  if (words.map((w) => w.text).join('').trim() !== line.text.trim()) return false;
+  let last = -Infinity;
+  for (const w of words) {
+    if (!Number.isFinite(w.timeMs) || w.timeMs < last) return false;
+    last = w.timeMs;
   }
-  const span = estimatedSingMs(n, Math.max(1, endMs - line.timeMs));
-  const p = Math.min(1, Math.max(0, (posMs - line.timeMs) / span));
-  return p * n;
+  return words[0].timeMs >= line.timeMs - WORD_SLACK_MS && last <= Math.max(endMs, line.timeMs) + WORD_SLACK_MS;
 }
 
-/** Lit amount (0..1) of each letter given the head position; the edge is soft so letters glow in. */
-export function letterLevels(count: number, head: number, edge = LETTER_EDGE): number[] {
-  if (count === 0) return [];
-  const scaled = (head / count) * (count + edge);
-  return Array.from({ length: count }, (_, k) => Math.min(1, Math.max(0, (scaled - k) / edge)));
+/**
+ * How many graphemes of `line.text` have been sung at `posMs` (fractional inside the current word), from real word
+ * timing. Returns null when the line has no reliable word timing: callers then show the whole line, not a guess.
+ */
+export function sungGraphemes(line: LyricLine, endMs: number, posMs: number): number | null {
+  if (!hasReliableWords(line, endMs)) return null;
+  const words = line.words!;
+  const f = wordFractions(line, endMs, posMs);
+  const joined = words.map((w) => w.text).join('');
+  const lead = graphemes(joined).length - graphemes(joined.trimStart()).length;
+  const total = graphemes(line.text.trim()).length;
+  let start = 0; // grapheme offset of the word inside `joined`
+  let head = 0;
+  words.forEach((w, i) => {
+    const sungLen = graphemes(w.text.trimEnd()).length; // a word's trailing space is not "sung"
+    if (f[i] > 0) head = start + f[i] * sungLen;
+    start += graphemes(w.text).length;
+  });
+  head -= lead;
+  return Math.min(total, Math.max(0, head));
+}
+
+/**
+ * Horizontal scroll (px) that keeps the sung part of a single-line lyric visible in a viewport narrower than the
+ * text. The sung point sits at `anchor` (fraction of the viewport) once it gets there; the text never scrolls past
+ * its start or end.
+ */
+export function followScroll(textPx: number, viewportPx: number, headPx: number, anchor = 0.62): number {
+  const overflow = textPx - viewportPx;
+  if (overflow <= 0) return 0;
+  return Math.min(overflow, Math.max(0, headPx - viewportPx * anchor));
+}
+
+/** Hold at the start and finish before the next line when revealing a long line that has no word timing. */
+export const REVEAL_HOLD_MS = 1200;
+export const REVEAL_TAIL_MS = 800;
+
+/**
+ * Scroll (px) for a long line WITHOUT word timing in the single-line collapsed island. This is presentation, not
+ * synchronisation: the line is already fully lit at its timestamp; the scroll only reveals the rest of it across the
+ * line's slot (hold at the start, finish shortly before the next line).
+ */
+export function revealScroll(textPx: number, viewportPx: number, startMs: number, endMs: number, posMs: number): number {
+  const overflow = textPx - viewportPx;
+  if (overflow <= 0) return 0;
+  const slot = Math.max(1, endMs - startMs);
+  const hold = Math.min(REVEAL_HOLD_MS, slot * 0.25);
+  const tail = Math.min(REVEAL_TAIL_MS, slot * 0.15);
+  const span = Math.max(1, slot - hold - tail);
+  const p = Math.min(1, Math.max(0, (posMs - startMs - hold) / span));
+  return overflow * p;
+}
+
+/** True when the line's first strong character is right-to-left (Arabic, Hebrew, ...). */
+export function isRtl(text: string): boolean {
+  const m = /[\p{L}]/u.exec(text);
+  return !!m && /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/.test(m[0]);
+}
+
+/**
+ * Whether the user allows a word-by-word sweep: the "Sweep" style, or "Line" style with word-by-word highlighting on.
+ * Either way a sweep also needs reliable word timing in the lyrics themselves.
+ */
+export function lyricsSweep(music: { lyricsStyle: string; karaoke: boolean }): boolean {
+  return music.lyricsStyle === 'letters' || music.karaoke;
 }

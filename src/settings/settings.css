@@ -172,3 +172,9 @@ h3.sub { margin: 18px 0 6px; font-size: var(--fs-md); font-weight: 600; color: v
 .lx-folders li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 10px; border-radius: var(--r-md); background: var(--chip); box-shadow: inset 0 0 0 1px var(--line); font-size: var(--fs-md); }
 .lx-folders code { font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inline-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: flex-end; }
+
+/* Developer: playback timing log */
+.timing-live { display: flex; align-items: center; gap: var(--sp-3); margin: var(--sp-2) 0; }
+.timing-heard { padding: 10px 20px; font-size: var(--fs-lg); }
+.timing-file { display: flex; align-items: center; gap: var(--sp-3); margin: var(--sp-1) 0 var(--sp-3); }
+.timing-file code { font-family: var(--font-mono); font-size: var(--fs-sm); overflow-wrap: anywhere; }

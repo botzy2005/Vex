@@ -6,7 +6,7 @@
 
 use vex_core::media::{
     compute_timeline, pick_session, windows_ticks_to_epoch_ms, Candidate, Capabilities,
-    MediaSession, MediaSource, PlaybackStatus, TransportCommand,
+    MediaSession, MediaSource, PlaybackStatus, RawTimeline, TransportCommand,
 };
 use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSession as Session,
@@ -35,6 +35,8 @@ pub struct WindowsSource {
     manager: Manager,
     /// The session returned by the last `snapshot`, used for artwork and commands.
     current: Option<Session>,
+    /// What the player reported in the last `snapshot` (developer timing log).
+    last_raw: Option<RawTimeline>,
 }
 
 impl WindowsSource {
@@ -43,8 +45,24 @@ impl WindowsSource {
         Ok(Self {
             manager,
             current: None,
+            last_raw: None,
         })
     }
+}
+
+/// The player's own status name, including the transitional ones (for the timing log).
+fn raw_status_name(s: &Session) -> String {
+    match s.GetPlaybackInfo().and_then(|i| i.PlaybackStatus()) {
+        Ok(r) if r == RawStatus::Playing => "Playing",
+        Ok(r) if r == RawStatus::Paused => "Paused",
+        Ok(r) if r == RawStatus::Stopped => "Stopped",
+        Ok(r) if r == RawStatus::Changing => "Changing",
+        Ok(r) if r == RawStatus::Opened => "Opened",
+        Ok(r) if r == RawStatus::Closed => "Closed",
+        Ok(_) => "Other",
+        Err(_) => "Unknown",
+    }
+    .to_string()
 }
 
 fn status_of(s: &Session) -> Option<PlaybackStatus> {
@@ -121,6 +139,7 @@ impl MediaSource for WindowsSource {
 
         let Some(idx) = pick_session(&candidates) else {
             self.current = None;
+            self.last_raw = None;
             return Ok(None);
         };
         let d = all.swap_remove(idx);
@@ -148,18 +167,33 @@ impl MediaSource for WindowsSource {
             .and_then(|r| r.Value().ok())
             .unwrap_or(1.0);
 
+        let mut raw = RawTimeline {
+            app_id: d.app_id.clone(),
+            title: d.title.clone(),
+            status: raw_status_name(&d.session),
+            rate,
+            start_ms: 0,
+            end_ms: 0,
+            position_ms: 0,
+            last_updated_ms: None,
+        };
         let (duration_ms, position_ms) = match d.session.GetTimelineProperties() {
             Ok(t) => {
                 let ms = |r: windows::core::Result<windows::Foundation::TimeSpan>| {
                     r.map(|v| v.Duration / TICKS_PER_MS).unwrap_or(0)
                 };
+                raw.start_ms = ms(t.StartTime());
+                raw.end_ms = ms(t.EndTime());
+                raw.position_ms = ms(t.Position());
+                raw.last_updated_ms = t
+                    .LastUpdatedTime()
+                    .ok()
+                    .and_then(|u| windows_ticks_to_epoch_ms(u.UniversalTime));
                 compute_timeline(
-                    ms(t.StartTime()),
-                    ms(t.EndTime()),
-                    ms(t.Position()),
-                    t.LastUpdatedTime()
-                        .ok()
-                        .and_then(|u| windows_ticks_to_epoch_ms(u.UniversalTime)),
+                    raw.start_ms,
+                    raw.end_ms,
+                    raw.position_ms,
+                    raw.last_updated_ms,
                     now_ms,
                     rate,
                     d.status == PlaybackStatus::Playing,
@@ -167,6 +201,7 @@ impl MediaSource for WindowsSource {
             }
             Err(_) => (None, 0),
         };
+        self.last_raw = Some(raw);
 
         self.current = Some(d.session);
         Ok(Some(MediaSession {
@@ -202,6 +237,10 @@ impl MediaSource for WindowsSource {
         let mut buf = vec![0u8; size as usize];
         err(reader.ReadBytes(&mut buf))?;
         Ok(Some(buf))
+    }
+
+    fn last_raw(&self) -> Option<RawTimeline> {
+        self.last_raw.clone()
     }
 
     fn command(&mut self, cmd: &TransportCommand) -> Result<(), String> {
