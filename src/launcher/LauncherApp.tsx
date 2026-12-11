@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { useBackend, useResolvedTheme, useSettings } from '../backend/hooks';
-import { DEFAULT_ACCENT, onAccent } from '../island/accent';
+import { DEFAULT_ACCENT, onAccent, readableAccent } from '../island/accent';
 import type { AiEvent, LauncherAiInfo, LauncherAction, LauncherRow, LauncherSearchResult } from '../shared/types';
 import { kindLabel, RowGlyph, SearchIcon, Spinner, StarIcon } from './icons';
 
@@ -106,7 +106,7 @@ export function LauncherApp() {
   phaseRef.current = phase;
 
   const a = settings?.appearance;
-  const accent = a?.accentSource === 'custom' && a.customAccent ? a.customAccent : DEFAULT_ACCENT;
+  const accent = readableAccent(a?.accentSource === 'custom' && a.customAccent ? a.customAccent : DEFAULT_ACCENT, theme);
   const reduced = a?.motion === 'off';
 
   useEffect(() => {

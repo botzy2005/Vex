@@ -90,9 +90,15 @@ with sync_playwright() as p:
     check("studio: fine-tuning a control leaves the preset and the preview radius updates", tweak_clears_active_preset)
 
     def custom_accent_reaches_preview():
-        sp.locator('[data-testid="accent-source-custom"]').click(); sp.locator('[data-testid="accent-color"]').fill("#ff8800"); sp.wait_for_timeout(300)
-        acc = sp.evaluate("getComputedStyle(document.querySelector('[data-testid=island-preview]')).getPropertyValue('--accent').trim()")
-        assert acc.lower() == "#ff8800", acc
+        # The preview is in Daylight here. A colour that already reads on light surfaces is shown exactly as chosen...
+        sp.locator('[data-testid="accent-source-custom"]').click(); sp.locator('[data-testid="accent-color"]').fill("#b35400"); sp.wait_for_timeout(300)
+        get = "getComputedStyle(document.querySelector('[data-testid=island-preview]')).getPropertyValue('--accent').trim()"
+        acc = sp.evaluate(get)
+        assert acc.lower() == "#b35400", acc
+        # ...and a pale one (2.4:1 on white) is darkened just enough to reach 3:1, like on the real island (stage 1).
+        sp.locator('[data-testid="accent-color"]').fill("#ff8800"); sp.wait_for_timeout(300)
+        acc = sp.evaluate(get)
+        assert acc.lower() == "#bf6600", acc
     check("studio: the chosen accent colour shows in the preview", custom_accent_reaches_preview)
     b.close()
 print(f"{sum(results)}/{len(results)} redesign checks passed"); sys.exit(0 if all(results) else 1)

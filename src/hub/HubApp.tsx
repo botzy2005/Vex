@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { useBackend, useResolvedTheme, useSettings, useSubscription } from '../backend/hooks';
-import { DEFAULT_ACCENT, onAccent } from '../island/accent';
+import { DEFAULT_ACCENT, onAccent, readableAccent } from '../island/accent';
 import type { HubLayout, HubPlaced, WidgetDef } from '../shared/types';
 import { ChevronLeftIcon, ChevronRightIcon, CheckIcon, CloseIcon, GridIcon, GripIcon, PinFilledIcon, PinOutlineIcon, PlusIcon, ResetIcon, SlidersIcon } from './icons';
 import { addWidget, dropIndex, has, initialLayout, MAX_PINNED, moveWidget, pinnedCount, removeWidget, resizeWidget, setPinned, SIZE_LABEL, SPAN } from './layout';
@@ -40,7 +40,7 @@ export function HubApp() {
   const noticeTimer = useRef<number | undefined>(undefined);
 
   const a = settings?.appearance;
-  const accent = a?.accentSource === 'custom' && a.customAccent ? a.customAccent : DEFAULT_ACCENT;
+  const accent = readableAccent(a?.accentSource === 'custom' && a.customAccent ? a.customAccent : DEFAULT_ACCENT, theme);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;

@@ -1,5 +1,5 @@
-:root { color-scheme: dark; --bg: var(--vex-bg); --panel: var(--vex-surface); --chip: var(--vex-elevated); --chip-hi: #323644; --fg: var(--vex-text); --dim: var(--vex-text-dim); --line: var(--vex-line); --accent: var(--vex-accent); --on-accent: var(--vex-on-accent); --bad: var(--vex-danger); }
-:root[data-theme='light'] { color-scheme: light; --chip-hi: #dfe2ea; }
+:root { color-scheme: dark; --bg: var(--vex-bg); --panel: var(--vex-surface); --chip: var(--vex-elevated); --chip-hi: var(--vex-elevated-2); --fg: var(--vex-text); --dim: var(--vex-text-dim); --line: var(--vex-line); --accent: var(--vex-accent); --on-accent: var(--vex-on-accent); --bad: var(--vex-danger); }
+:root[data-theme='light'] { color-scheme: light; }
 html, body, #root { margin: 0; height: 100%; }
 body { background: var(--bg); color: var(--fg); font: var(--fs-md) var(--font); }
 .grow { flex: 1; }
@@ -8,7 +8,7 @@ body { background: var(--bg); color: var(--fg); font: var(--fs-md) var(--font); 
 .ed-opts { padding: 6px 12px; }
 .ed-panel { background: var(--chip); }
 .ed-group { display: flex; gap: 4px; }
-.ed-btn { border: 0; background: var(--chip); color: var(--fg); padding: 6px 11px; border-radius: 8px; font: inherit; cursor: pointer; }
+.ed-btn { border: 0; background: var(--chip); color: var(--fg); padding: 6px 11px; border-radius: var(--r-sm); font: inherit; cursor: pointer; }
 .ed-btn:hover:not(:disabled) { background: var(--chip-hi); }
 .ed-btn:disabled { opacity: 0.4; cursor: default; }
 .ed-btn[data-active='true'] { background: var(--accent); color: var(--on-accent); }
@@ -19,7 +19,7 @@ body { background: var(--bg); color: var(--fg); font: var(--fs-md) var(--font); 
 .ed-swatch[data-active='true'] { border-color: var(--accent); }
 .ed-swatches input[type='color'] { width: 26px; height: 22px; border: 0; padding: 0; background: none; cursor: pointer; }
 .ed-field { display: inline-flex; align-items: center; gap: 6px; color: var(--dim); }
-.ed-field select, .ed-field input[type='number'] { background: var(--chip); color: var(--fg); border: 1px solid var(--line); border-radius: 7px; padding: 4px 8px; font: inherit; }
+.ed-field select, .ed-field input[type='number'] { background: var(--chip); color: var(--fg); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 4px 8px; font: inherit; }
 .ed-field input[type='number'] { width: 84px; }
 .ed-check { display: inline-flex; align-items: center; gap: 6px; }
 .ed-hint, .ed-dims, .ed-dim { color: var(--dim); }
@@ -27,10 +27,10 @@ body { background: var(--bg); color: var(--fg); font: var(--fs-md) var(--font); 
 .ed-bad { color: var(--bad); }
 .ed-stage { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; padding: 14px; overflow: hidden;
   background: repeating-conic-gradient(var(--chip) 0% 25%, var(--bg) 0% 50%) 50% / 16px 16px; }
-.ed-canvas { max-width: 100%; max-height: 100%; box-shadow: 0 6px 30px rgba(0, 0, 0, 0.45); touch-action: none; background: #fff; }
+.ed-canvas { max-width: 100%; max-height: 100%; box-shadow: var(--shadow-canvas); touch-action: none; background: var(--vex-paper); }
 .ed-canvas[data-tool='text'] { cursor: text; }
 .ed-canvas:not([data-tool='text']) { cursor: crosshair; }
-.ed-text { position: fixed; z-index: 5; min-width: 120px; background: rgba(255, 255, 255, 0.08); border: 1px dashed var(--accent); outline: none; font-weight: 600; font-family: 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif; padding: 0 2px; line-height: 1.25; }
+.ed-text { position: fixed; z-index: 5; min-width: 120px; background: var(--vex-fill); border: 1px dashed var(--accent); outline: none; font-weight: 600; font-family: 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif; padding: 0 2px; line-height: 1.25; }
 .ed-status { display: flex; gap: 12px; align-items: center; padding: 6px 12px; background: var(--panel); border-top: 1px solid var(--line); min-height: 20px; user-select: text; }
 .ed-status[data-kind='error'] { color: var(--bad); }
 .ed-link { all: unset; color: var(--accent); cursor: pointer; text-decoration: underline; }
@@ -39,7 +39,7 @@ body { background: var(--bg); color: var(--fg); font: var(--fs-md) var(--font); 
 
 /* Panels float over the canvas so opening one never moves the picture under the pointer. */
 .ed { position: relative; }
-.ed-panel { position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 4; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35); }
+.ed-panel { position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 4; border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--shadow-3); }
 
 /* ---------- VEX 2.0 ---------- */
 .ed-bar { box-shadow: var(--shadow-1); position: relative; z-index: 2; }
@@ -49,7 +49,7 @@ body { background: var(--bg); color: var(--fg); font: var(--fs-md) var(--font); 
 .ed-btn:focus-visible, .ed-swatch:focus-visible, .ed-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .ed-btn[data-active='true'], .ed-btn.primary { box-shadow: none; }
 .ed-group { background: var(--bg); padding: 3px; border-radius: var(--r-md); }
-.ed-canvas { border-radius: 2px; box-shadow: var(--shadow-3); }
+.ed-canvas { border-radius: var(--r-2xs); box-shadow: var(--shadow-3); }
 .ed-panel { animation: ed-pop var(--d-content) var(--ease-out) both; }
 @keyframes ed-pop { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 .ed-status { transition: color var(--d-content) var(--ease-std); }

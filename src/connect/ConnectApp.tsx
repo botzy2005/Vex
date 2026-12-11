@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useBackend, useSettings, useSubscription } from '../backend/hooks';
+import { useBackend, useResolvedTheme, useSettings, useSubscription } from '../backend/hooks';
 import type { ConnectDevice, ConnectPairing, ConnectStatus } from '../shared/types';
 import { SaveFolder, TransfersPanel } from './Transfers';
 
@@ -126,6 +126,12 @@ export function ConnectApp() {
   const { settings, update } = useSettings();
   const [status, setStatus] = useState<ConnectStatus | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const theme = useResolvedTheme(settings?.appearance.theme);
+
+  // Follow the appearance scheme like every other VEX window (it used to stay dark under Daylight).
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
 
   const refresh = useCallback(() => {
     backend.connectStatus().then(setStatus).catch((e) => setErr(String(e instanceof Error ? e.message : e)));

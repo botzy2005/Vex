@@ -34,7 +34,7 @@
   100% { d: path('M38 47 Q50 45 62 47 Q50 62 38 47 Z'); }
 }
 
-.face[data-state='error'] .face-eye { fill: #ff6b61; transform: scaleY(0.6) translateY(5px); }
+.face[data-state='error'] .face-eye { fill: var(--vex-danger); transform: scaleY(0.6) translateY(5px); }
 .face[data-state='error'] .face-eye-l { transform: scaleY(0.6) translateY(5px) rotate(-14deg); }
 .face[data-state='error'] .face-eye-r { transform: scaleY(0.6) translateY(5px) rotate(14deg); }
-.face[data-state='error'] .face-mouth { fill: #ff6b61; d: path('M38 55 Q50 45 62 55 Q50 51 38 55 Z'); }
+.face[data-state='error'] .face-mouth { fill: var(--vex-danger); d: path('M38 55 Q50 45 62 55 Q50 51 38 55 Z'); }

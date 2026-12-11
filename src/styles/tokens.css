@@ -1,71 +1,227 @@
-/* VEX design tokens: one source for the island, the settings window and the screenshot editor. */
-:root {
-  /* palette (dark is the primary look) */
-  --vex-bg: #101114;
-  --vex-surface: #1b1d23;
-  --vex-elevated: #252832;
-  --vex-text: #e7e9f0;
-  --vex-text-dim: #969ba8;
-  --vex-text-faint: #666b78;
-  --vex-line: rgba(255, 255, 255, 0.08);
-  --vex-accent: #a5b4fc;
-  --vex-on-accent: #101114;
-  --vex-danger: #ff7b72;
-  --vex-ok: #4cc38a;
-  --vex-warn: #e5a94b;
+/* VEX design tokens: the single source of colour, type, radius, spacing, motion and depth for every VEX window.
+ *
+ * Three layers:
+ *   1. Palette   raw values (the only place in the app where literal colours live; tests/tokens.test.ts enforces it)
+ *   2. Roles     what a colour is for (--vex-*), defined once for dark and once for light (Daylight)
+ *   3. Surfaces  component-level tokens built from roles (the island surface below; per-window aliases in each stylesheet)
+ *
+ * Roles are scoped by data-theme, so any element can switch scheme for its subtree: the island sets data-theme on .stage,
+ * the settings preview on .vex-preview, every other window on <html>. */
 
-  /* spacing */
-  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px; --sp-6: 32px;
-  /* radii */
-  --r-xs: 6px; --r-sm: 8px; --r-md: 12px; --r-lg: 16px; --r-pill: 999px;
-  /* type */
+:root {
+  /* ---------- 1. Palette ---------- */
+  /* Ink: the dark neutrals. Slightly cool, never pure black except for the hardware-like island edge. */
+  --ink-1000: #000000;
+  --ink-950: #0c0d10;
+  --ink-900: #101114;
+  --ink-875: #16171c;
+  --ink-850: #1b1d23;
+  --ink-800: #252832;
+  --ink-750: #323644;
+  --ink-500: #666b78;
+  --ink-400: #969ba8;
+  --ink-100: #e7e9f0;
+  /* Paper: the light neutrals used by Daylight. Built as their own scale, not an inversion of Ink. */
+  --paper-0: #ffffff;
+  --paper-25: #fcfcfe;
+  --paper-50: #f3f4f7;
+  --paper-100: #eceef3;
+  --paper-150: #e8e8ee;
+  --paper-200: #dfe2ea;
+  --paper-500: #767b8a;
+  --paper-600: #565b6b;
+  --paper-900: #17181d;
+  /* Hues */
+  --indigo-300: #a5b4fc;
+  --indigo-600: #5b6cd6;
+  --red-300: #ff7b72;
+  --red-500: #e5534b;
+  --red-600: #d6453d;
+  --red-700: #c4352c;
+  --green-400: #4cc38a;
+  --green-700: #1a7f53;
+  --green-950: #0d1f16;
+  --amber-400: #e5a94b;
+  --amber-700: #9a6210;
+  --sky-400: #5aa9e6;
+  --sky-700: #2b6fae;
+  /* Channel triples for rgba(var(--x), alpha) */
+  --rgb-white: 255, 255, 255;
+  --rgb-black: 0, 0, 0;
+  --rgb-ink-950: 12, 13, 16;
+  --rgb-ink-900: 16, 17, 20;
+  --rgb-ink-875: 22, 23, 28;
+  --rgb-ink-860: 14, 15, 18;
+  --rgb-paper-25: 252, 252, 254;
+  --rgb-paper-150: 232, 232, 238;
+  --rgb-paper-40: 250, 250, 252;
+  --rgb-red-500: 229, 83, 75;
+  --rgb-amber-500: 255, 170, 60;
+  --rgb-indigo-300: 165, 180, 252;
+  --rgb-indigo-600: 91, 108, 214;
+
+  /* ---------- type ---------- */
   --font: 'Segoe UI Variable Text', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
-  --font-mono: 'Cascadia Mono', Consolas, monospace;
-  --fs-xs: 11px; --fs-sm: 12px; --fs-md: 13px; --fs-lg: 15px; --fs-xl: 17px; --fs-2xl: 20px;
-  --fw-regular: 400; --fw-medium: 500; --fw-semi: 600; --fw-bold: 700;
-  /* sizes */
+  --font-display: 'Segoe UI Variable Display', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'Cascadia Mono', Consolas, ui-monospace, monospace;
+  /* One scale for the whole app. 2xs is reserved for badges; 3xl and hero for large numerals only. */
+  --fs-2xs: 10px;
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-md: 13px;
+  --fs-lg: 15px;
+  --fs-xl: 19px;
+  --fs-2xl: 24px;
+  --fs-3xl: 28px;
+  --fs-hero: 40px;
+  --lh-tight: 1.2;
+  --lh-snug: 1.3;
+  --lh-body: 1.45;
+  --fw-regular: 400; --fw-medium: 500; --fw-semi: 600; --fw-strong: 650; --fw-bold: 700;
+  --num: tabular-nums;
+
+  /* ---------- space (4 pt grid) ---------- */
+  --sp-0: 2px; --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px; --sp-6: 32px;
+
+  /* ---------- radii (nest them: inner = outer - padding) ---------- */
+  --r-2xs: 4px; --r-xs: 6px; --r-sm: 8px; --r-md: 12px; --r-lg: 16px; --r-xl: 20px; --r-pill: 999px;
+
+  /* ---------- sizes ---------- */
   --icon-sm: 14px; --icon-md: 16px; --icon-lg: 20px;
   --ctl-sm: 26px; --ctl-md: 32px; --ctl-lg: 40px;
-  /* motion: micro 100-180, content 160-250, island and panels 250-450 */
+
+  /* ---------- motion: micro 100-180, content 160-250, island and panels 250-450 ---------- */
   --d-micro: 140ms; --d-content: 220ms; --d-panel: 340ms;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-std: cubic-bezier(0.4, 0, 0.2, 1);
   --ease-soft-spring: cubic-bezier(0.34, 1.32, 0.64, 1);
-  /* depth */
-  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.32);
-  --shadow-2: 0 6px 14px rgba(0, 0, 0, 0.36);
-  --shadow-3: 0 12px 28px rgba(0, 0, 0, 0.42);
-}
-:root[data-theme='light'] {
-  --vex-bg: #f3f4f7;
-  --vex-surface: #ffffff;
-  --vex-elevated: #eceef3;
-  --vex-text: #17181d;
-  --vex-text-dim: #5b6070;
-  --vex-text-faint: #8a8f9d;
-  --vex-line: rgba(0, 0, 0, 0.1);
-  --vex-accent: #5b6cd6;
-  --vex-on-accent: #ffffff;
-  --vex-danger: #c9362d;
-  --vex-ok: #1f8a5b;
-  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.12);
-  --shadow-2: 0 6px 14px rgba(0, 0, 0, 0.14);
-  --shadow-3: 0 12px 28px rgba(0, 0, 0, 0.18);
+
+  /* ---------- scheme-independent values ---------- */
+  --mask: var(--ink-1000);              /* opaque stop in mask-image gradients */
+  --hit-layer: rgba(var(--rgb-black), 0.01); /* near-invisible layer that still receives the pointer */
+  --vex-white: var(--paper-0);
+  --vex-knob: var(--paper-0);           /* toggle knobs and slider thumbs */
+  --vex-paper: var(--paper-0);          /* things that must stay white: QR codes, the editor canvas */
+  --vex-media-bg: var(--ink-1000);      /* behind images and screenshots */
+  --vex-on-tile: var(--paper-0);        /* letters on generated app tiles */
+  /* Screen-capture overlay: drawn over the whole desktop, so it is the same in both schemes. */
+  --ov-dim: rgba(var(--rgb-black), 0.3);
+  --ov-dim-out: rgba(var(--rgb-black), 0.35);
+  --ov-outline: rgba(var(--rgb-black), 0.5);
+  --ov-sel-fill: rgba(var(--rgb-white), 0.02);
+  --ov-chip: rgba(20, 20, 24, 0.85);
+  --ov-chip-strong: rgba(20, 20, 24, 0.9);
+  --ov-text: var(--paper-0);
+  /* Settings preview desk: a neutral stand-in for a wallpaper. */
+  --preview-desk: linear-gradient(135deg, #3c4a63, #6b4f7a 60%, #b3735f);
+  --preview-desk-line: rgba(var(--rgb-white), 0.28);
+  --preview-swatch-bg: linear-gradient(135deg, #3c4a63, #6b4f7a);
+  --preview-art-mix: #d86aa5;
+  /* Browser test harness backdrop (the real island window is transparent). */
+  --harness-backdrop: #3b4252;
+  --harness-note: rgba(var(--rgb-white), 0.55);
+  /* Widget-specific hues */
+  --vex-sun: var(--amber-400);
 }
 
-/* Island surface variables: shared by the real island (.stage) and the live preview in Settings (.vex-preview). */
-.stage, .vex-preview {
-  --fg: var(--vex-text); --fg-dim: rgba(231, 233, 240, 0.66); --fg-faint: rgba(231, 233, 240, 0.36);
-  --surface-top: 22, 23, 28; --surface-bottom: 12, 13, 16;
-  --edge: rgba(255, 255, 255, 0.075); --hl: rgba(255, 255, 255, 0.09);
-  --chip: rgba(255, 255, 255, 0.07); --chip-strong: rgba(255, 255, 255, 0.14);
-  --btn-bg: var(--vex-text); --btn-fg: var(--vex-bg); --face: var(--vex-text);
-  --accent: var(--vex-accent); --on-accent: var(--vex-on-accent); --glass: 0.94;
+/* ---------- 2. Roles: dark (the primary look) ---------- */
+:root, [data-theme='dark'] {
+  --vex-bg: var(--ink-900);
+  --vex-surface: var(--ink-850);
+  --vex-elevated: var(--ink-800);
+  --vex-elevated-2: var(--ink-750);
+  --vex-text: var(--ink-100);
+  --vex-text-dim: var(--ink-400);
+  --vex-text-faint: var(--ink-500);
+  --vex-line: rgba(var(--rgb-white), 0.08);
+  --vex-line-strong: rgba(var(--rgb-white), 0.18);
+  --vex-fill: rgba(var(--rgb-white), 0.07);
+  --vex-fill-strong: rgba(var(--rgb-white), 0.14);
+  --vex-hover: rgba(var(--rgb-white), 0.03);
+  --vex-highlight: rgba(var(--rgb-white), 0.09);
+  --vex-accent: var(--indigo-300);
+  --vex-on-accent: var(--ink-900);
+  --vex-on-strong: var(--ink-900);    /* content on a --vex-text filled button */
+  --vex-select: rgba(var(--rgb-indigo-300), 0.16);
+  --vex-danger: var(--red-300);
+  --vex-danger-strong: var(--red-700);
+  --vex-danger-fill: rgba(var(--rgb-red-500), 0.14);
+  --vex-danger-line: rgba(var(--rgb-red-500), 0.45);
+  --vex-on-danger: var(--paper-0);
+  --vex-ok: var(--green-400);
+  --vex-on-ok: var(--green-950);
+  --vex-warn: var(--amber-400);
+  --vex-warn-line: rgba(var(--rgb-amber-500), 0.5);
+  --vex-info: var(--sky-400);
+  --vex-record: var(--red-500);
+  --shadow-1: 0 1px 2px rgba(var(--rgb-black), 0.32);
+  --shadow-2: 0 6px 14px rgba(var(--rgb-black), 0.36);
+  --shadow-3: 0 12px 28px rgba(var(--rgb-black), 0.42);
+  --shadow-edge: 0 0 0 0.5px rgba(var(--rgb-black), 0.5);
+  --shadow-canvas: 0 6px 30px rgba(var(--rgb-black), 0.45);
+  --media-scrim: linear-gradient(180deg, rgba(var(--rgb-ink-860), 0.68), rgba(var(--rgb-ink-860), 0.88) 70%, rgba(var(--rgb-ink-860), 0.94));
+  /* Island glass, as channel triples so the glass setting can set the alpha. */
+  --island-top: var(--rgb-ink-875);
+  --island-bottom: var(--rgb-ink-950);
 }
-.stage[data-theme='light'], .vex-preview[data-theme='light'] {
-  --fg: #16161a; --fg-dim: rgba(20, 20, 26, 0.64); --fg-faint: rgba(20, 20, 26, 0.36);
-  --surface-top: 252, 252, 254; --surface-bottom: 232, 232, 238;
-  --edge: rgba(0, 0, 0, 0.1); --hl: rgba(255, 255, 255, 0.95);
-  --chip: rgba(0, 0, 0, 0.06); --chip-strong: rgba(0, 0, 0, 0.12);
-  --btn-bg: #16161a; --btn-fg: #fff; --face: #16161a; --on-accent: #fff;
+
+/* ---------- 2. Roles: light (Daylight) ----------
+ * Its own system: white surfaces on a cool paper background, near-black text, darker status hues tuned for contrast on
+ * white, and shadows instead of glow. Text-dim and text-faint keep at least 4.5:1 and 3:1 on every light surface. */
+[data-theme='light'] {
+  --vex-bg: var(--paper-50);
+  --vex-surface: var(--paper-0);
+  --vex-elevated: var(--paper-100);
+  --vex-elevated-2: var(--paper-200);
+  --vex-text: var(--paper-900);
+  --vex-text-dim: var(--paper-600);
+  --vex-text-faint: var(--paper-500);
+  --vex-line: rgba(var(--rgb-black), 0.1);
+  --vex-line-strong: rgba(var(--rgb-black), 0.2);
+  --vex-fill: rgba(var(--rgb-black), 0.06);
+  --vex-fill-strong: rgba(var(--rgb-black), 0.12);
+  --vex-hover: rgba(var(--rgb-black), 0.03);
+  --vex-highlight: rgba(var(--rgb-white), 0.95);
+  --vex-accent: var(--indigo-600);
+  --vex-on-accent: var(--paper-0);
+  --vex-on-strong: var(--paper-0);
+  --vex-select: rgba(var(--rgb-indigo-600), 0.14);
+  --vex-danger: var(--red-700);
+  --vex-danger-strong: var(--red-700);
+  --vex-danger-fill: rgba(var(--rgb-red-500), 0.1);
+  --vex-danger-line: rgba(var(--rgb-red-500), 0.4);
+  --vex-on-danger: var(--paper-0);
+  --vex-ok: var(--green-700);
+  --vex-on-ok: var(--paper-0);
+  --vex-warn: var(--amber-700);
+  --vex-warn-line: rgba(var(--rgb-amber-500), 0.6);
+  --vex-info: var(--sky-700);
+  --vex-record: var(--red-600);
+  --vex-sun: var(--amber-700);
+  --shadow-1: 0 1px 2px rgba(var(--rgb-black), 0.12);
+  --shadow-2: 0 6px 14px rgba(var(--rgb-black), 0.14);
+  --shadow-3: 0 12px 28px rgba(var(--rgb-black), 0.18);
+  --shadow-edge: 0 0 0 0.5px rgba(var(--rgb-black), 0.12);
+  --shadow-canvas: 0 6px 30px rgba(var(--rgb-black), 0.18);
+  --media-scrim: linear-gradient(180deg, rgba(var(--rgb-paper-40), 0.7), rgba(var(--rgb-paper-40), 0.86) 70%, rgba(var(--rgb-paper-40), 0.92));
+  --island-top: var(--rgb-paper-25);
+  --island-bottom: var(--rgb-paper-150);
+}
+
+/* color-scheme is deliberately not set here: on the transparent windows (island, launcher, overlay) it would give the
+ * page a dark default backdrop. Opaque windows set it in their own stylesheet. */
+
+/* Any window that does not pick its own accent gets the scheme's accent. */
+:root { --accent: var(--vex-accent); --on-accent: var(--vex-on-accent); }
+
+/* ---------- 3. Island surface: shared by the real island (.stage) and the live preview in Settings (.vex-preview) ---------- */
+.stage, .vex-preview {
+  --fg: var(--vex-text);
+  --fg-dim: color-mix(in srgb, var(--vex-text) 66%, transparent);
+  --fg-faint: color-mix(in srgb, var(--vex-text) 40%, transparent);
+  --surface-top: var(--island-top); --surface-bottom: var(--island-bottom);
+  --edge: var(--vex-line); --hl: var(--vex-highlight);
+  --chip: var(--vex-fill); --chip-strong: var(--vex-fill-strong);
+  --btn-bg: var(--vex-text); --btn-fg: var(--vex-on-strong); --face: var(--vex-text);
+  --accent: var(--vex-accent); --on-accent: var(--vex-on-accent); --glass: 0.94;
 }

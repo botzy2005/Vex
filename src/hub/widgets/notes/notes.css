@@ -7,7 +7,7 @@
 .notes-row:hover { border-color: var(--vex-line); }
 .notes-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .nr-title { grid-area: title; font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nr-pin { color: var(--accent); margin-right: 6px; font-size: 9px; vertical-align: middle; }
+.nr-pin { color: var(--accent); margin-right: 6px; font-size: var(--fs-2xs); vertical-align: middle; }
 .nr-prev { grid-area: prev; color: var(--vex-text-dim); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nr-prev:empty { display: none; }
 .nr-when { grid-area: when; color: var(--vex-text-faint); font-size: var(--fs-xs); align-self: center; }

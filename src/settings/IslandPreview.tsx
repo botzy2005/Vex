@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import { onAccent } from '../island/accent';
+import { onAccent, readableAccent } from '../island/accent';
 import type { Settings } from '../shared/types';
 
 /** Mirrors the surface rule of the real island: never less than ~90% opaque. */
@@ -9,7 +9,8 @@ export const effectiveGlass = (glass: number) => 0.82 + 0.18 * glass;
  * A small, static picture of the island that follows the appearance settings as you change them.
  * It is illustrative (fixed sample track), and does not play or read anything.
  */
-export function IslandPreview({ a, theme, accent }: { a: Settings['appearance']; theme: 'dark' | 'light'; accent: string }) {
+export function IslandPreview({ a, theme, accent: chosen }: { a: Settings['appearance']; theme: 'dark' | 'light'; accent: string }) {
+  const accent = readableAccent(chosen, theme);
   const r = a.cornerRadius;
   const radius = a.shape === 'notch' ? `0 0 ${r}px ${r}px` : `${r}px`;
   const style = {

@@ -1,0 +1,12 @@
+/* Layout of the dev-only design-system gallery. */
+html, body { margin: 0; background: var(--harness-backdrop); }
+.ds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-4); padding: var(--sp-4); }
+.ds-panel { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-4); border-radius: var(--r-lg); background: var(--vex-bg); box-shadow: var(--shadow-2); }
+.ds-head { display: flex; align-items: baseline; justify-content: space-between; }
+.ds-head h2 { margin: 0; font: var(--fw-semi) var(--fs-xl) var(--font-display); }
+.ds-meta { font-size: var(--fs-xs); color: var(--vex-text-faint); }
+.ds-swatches { display: flex; gap: var(--sp-1); }
+.ds-swatch { width: 20px; height: 20px; border-radius: var(--r-xs); box-shadow: inset 0 0 0 1px var(--vex-line); }
+.ds-type { display: flex; flex-direction: column; gap: var(--sp-0); line-height: var(--lh-snug); }
+.ds-type em { font-style: normal; color: var(--vex-text-dim); }
+.ds-row { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }

@@ -15,6 +15,6 @@
 .cd-name { display: grid; min-width: 0; flex: 1; }
 .cd-name b { font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cd-name small { color: var(--vex-text-dim); font-size: var(--fs-xs); }
-.cd-time { font-variant-numeric: tabular-nums; font-weight: var(--fw-semi); font-size: 18px; white-space: nowrap; }
+.cd-time { font-variant-numeric: tabular-nums; font-weight: var(--fw-semi); font-size: var(--fs-xl); white-space: nowrap; }
 .cd-actions { display: inline-flex; gap: 4px; }
 .cd-sound { display: flex; gap: 8px; align-items: center; font-size: var(--fs-sm); color: var(--vex-text-dim); flex: none; }

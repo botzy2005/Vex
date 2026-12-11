@@ -602,9 +602,14 @@ def main():
 
         def accent_custom():
             sp.locator('[data-testid="accent-source-custom"]').click()
+            sp.evaluate("""() => { const el=document.querySelector('[data-testid="accent-color"]'); const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set; set.call(el,'#d70015'); el.dispatchEvent(new Event('input',{bubbles:true})); }""")
+            page.wait_for_timeout(500)
+            # The island is light here: a red that reads on it is drawn exactly as chosen (redesign stage 1 accent rule)...
+            assert page.locator(".stage").evaluate("e => e.style.getPropertyValue('--accent')") == "#d70015"
+            # ...and one that is 2.9:1 on the light glass is nudged just enough to reach 3:1.
             sp.evaluate("""() => { const el=document.querySelector('[data-testid="accent-color"]'); const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set; set.call(el,'#ff3b30'); el.dispatchEvent(new Event('input',{bubbles:true})); }""")
             page.wait_for_timeout(500)
-            assert page.locator(".stage").evaluate("e => e.style.getPropertyValue('--accent')") == "#ff3b30"
+            assert page.locator(".stage").evaluate("e => e.style.getPropertyValue('--accent')") == "#f2382e"
         check("settings: custom accent colour applies", accent_custom)
 
         def monitors_listed():

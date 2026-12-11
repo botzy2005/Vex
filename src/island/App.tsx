@@ -19,7 +19,7 @@ import { WidgetsPanel } from '../hub/WidgetsPanel';
 import { ScreenshotErrorToast, ScreenshotPanel, ScreenshotToast } from '../screenshot/ScreenshotPanel';
 import { useScreenshotToast } from '../screenshot/useScreenshots';
 import { BellIcon, CameraIcon, ClipboardIcon, GearIcon, LyricsIcon, MusicIcon, PinIcon, PowerIcon, SparkIcon, TransferIcon, VolumeIcon } from './icons';
-import { onAccent } from './accent';
+import { onAccent, readableAccent } from './accent';
 import { useIslandDrag } from './useIslandDrag';
 import { playChime } from '../shared/chime';
 import { normalizeSettings } from '../hub/widgets/pomodoro/logic';
@@ -142,8 +142,8 @@ export function IslandApp() {
   const lyricsOffset = music?.lyricsOffsetMs ?? 0;
   const activeIndex = useActiveLine(music?.lyricsEnabled ? lyrics.doc : null, getPos, lyricsOffset, session);
   const activeText = lyrics.doc && activeIndex >= 0 ? lyrics.doc.lines[activeIndex].text : '';
-  const accent = useAccent(settings, session?.artworkUrl);
   const theme = useResolvedTheme(settings?.appearance.theme);
+  const accent = readableAccent(useAccent(settings, session?.artworkUrl), theme);
 
   useSubscription<null>((cb) => backend.onIslandToggle(() => cb(null)), () => exp.toggleFromHotkey());
 

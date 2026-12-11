@@ -11,7 +11,7 @@ export function AppIcon({ icon, name, size = 22 }: { icon: string | null; name: 
   }
   // Missing or unreadable icon: a letter tile, never a broken image.
   return (
-    <span className="n-icon n-letter" style={{ width: size, height: size, fontSize: size * 0.5 }} aria-hidden>
+    <span className="n-icon n-letter" style={{ width: size, height: size, fontSize: size >= 26 ? 'var(--fs-md)' : size >= 22 ? 'var(--fs-sm)' : 'var(--fs-2xs)' }} aria-hidden>
       {(name.trim()[0] ?? '?').toUpperCase()}
     </span>
   );

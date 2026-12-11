@@ -1,4 +1,5 @@
 /** Dominant, vivid colour of an image: used to tint the island from album artwork. */
+import { contrast, mix, parseColor, toHex, type Rgba } from '../shared/color';
 
 function rgbToHsv(r: number, g: number, b: number): [number, number, number] {
   const max = Math.max(r, g, b);
@@ -80,6 +81,31 @@ export async function extractAccent(url: string): Promise<string | null> {
 }
 
 export const DEFAULT_ACCENT = '#a5b4fc';
+
+/** The island and window surfaces an accent has to stand out on (darkest/lightest ends of each scheme). */
+const SURFACES = {
+  dark: [{ r: 22, g: 23, b: 28, a: 1 }, { r: 12, g: 13, b: 16, a: 1 }],
+  light: [{ r: 255, g: 255, b: 255, a: 1 }, { r: 232, g: 232, b: 238, a: 1 }],
+};
+const TOWARD = { dark: { r: 255, g: 255, b: 255, a: 1 }, light: { r: 0, g: 0, b: 0, a: 1 } };
+
+/**
+ * The accent as it is drawn in a scheme: unchanged when it already reaches 3:1 against that scheme's surfaces (the WCAG
+ * minimum for indicators, progress and focus rings), otherwise mixed toward white (dark) or black (Daylight) just
+ * enough to get there. So a pale artwork colour stays visible on Daylight and a very dark one on the dark themes, while
+ * the preset accents are drawn exactly as chosen.
+ */
+export function readableAccent(hex: string, scheme: 'dark' | 'light'): string {
+  const base = parseColor(hex);
+  if (!base) return hex;
+  const ok = (c: Rgba) => SURFACES[scheme].every((s) => contrast(c, s) >= 3);
+  if (ok(base)) return hex.toLowerCase();
+  for (let t = 0.05; t <= 1; t += 0.05) {
+    const c = mix(base, TOWARD[scheme], t);
+    if (ok(c)) return toHex(c);
+  }
+  return toHex(TOWARD[scheme]);
+}
 
 /** Text colour that stays readable on an accent-coloured button (dark on light accents, white on dark ones). */
 export function onAccent(hex: string): string {
