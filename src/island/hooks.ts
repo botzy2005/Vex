@@ -7,19 +7,52 @@ import { DEFAULT_ACCENT, extractAccent } from './accent';
 import type { Layout } from './layout';
 import { MOTION_PRESETS, Spring } from './spring';
 
-/** requestAnimationFrame loop that only runs while `active`. */
+/*
+ * One shared animation-frame ticker for everything that follows playback (active lyric line, karaoke sweep, progress
+ * bar). A single requestAnimationFrame per frame instead of one per component, no frames at all when nothing is
+ * subscribed, and none while the island is hidden (Auto-Hide): the window is still on screen then, so the browser would
+ * otherwise keep painting at full rate for something nobody can see.
+ */
+const frameSubs = new Set<{ current: (nowMs: number) => void }>();
+let frameId = 0;
+let framesPaused = false;
+
+function runFrame(t: number) {
+  frameId = 0;
+  for (const sub of [...frameSubs]) sub.current(t);
+  scheduleFrame();
+}
+
+function scheduleFrame() {
+  if (!frameId && !framesPaused && frameSubs.size > 0) frameId = requestAnimationFrame(runFrame);
+}
+
+/** Stop (true) or resume (false) every frame loop. Subscribers keep their place and run again on resume. */
+export function setFramesPaused(paused: boolean) {
+  framesPaused = paused;
+  if (paused && frameId) {
+    cancelAnimationFrame(frameId);
+    frameId = 0;
+  }
+  scheduleFrame();
+}
+
+/** Run `cb` every frame while `active`, on the shared ticker. */
 export function useFrameLoop(active: boolean, cb: (nowMs: number) => void) {
   const ref = useRef(cb);
   ref.current = cb;
   useEffect(() => {
     if (!active) return;
-    let id = 0;
-    const tick = (t: number) => {
-      ref.current(t);
-      id = requestAnimationFrame(tick);
+    const sub = { current: (t: number) => ref.current(t) };
+    frameSubs.add(sub);
+    scheduleFrame();
+    return () => {
+      frameSubs.delete(sub);
+      if (frameSubs.size === 0 && frameId) {
+        cancelAnimationFrame(frameId);
+        frameId = 0;
+      }
     };
-    id = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(id);
   }, [active]);
 }
 

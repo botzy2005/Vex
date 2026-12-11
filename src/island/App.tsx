@@ -18,7 +18,8 @@ import { GridIcon } from '../hub/icons';
 import { WidgetsPanel } from '../hub/WidgetsPanel';
 import { ScreenshotErrorToast, ScreenshotPanel, ScreenshotToast } from '../screenshot/ScreenshotPanel';
 import { useScreenshotToast } from '../screenshot/useScreenshots';
-import { BellIcon, CameraIcon, ClipboardIcon, GearIcon, LyricsIcon, MusicIcon, PinIcon, PowerIcon, SparkIcon, TransferIcon, VolumeIcon } from './icons';
+import { BellIcon, CameraIcon, ClipboardIcon, GearIcon, LyricsIcon, MusicIcon, PinIcon, SparkIcon, TransferIcon, VolumeIcon } from './icons';
+import { OverflowMenu } from './OverflowMenu';
 import { onAccent, readableAccent } from './accent';
 import { useIslandDrag } from './useIslandDrag';
 import { playChime } from '../shared/chime';
@@ -28,7 +29,7 @@ import { useAutoHide } from './useAutoHide';
 import { useVolume } from './useVolume';
 import { VolumePopover } from './VolumePopover';
 import { volumeLevel } from './volume';
-import { useAccent, useActiveLine, useExpansion, useIslandSpring, usePlaybackPosition, useWindowSize } from './hooks';
+import { setFramesPaused, useAccent, useActiveLine, useExpansion, useIslandSpring, usePlaybackPosition, useWindowSize } from './hooks';
 import { useHubStatuses } from '../hub/useHub';
 import { pickStatus, statusText } from './status';
 import { computeLayout, resolveCompactView, type Tab } from './layout';
@@ -130,6 +131,10 @@ export function IslandApp() {
     if (exp.expanded && tab === 'transfers') tx.markSeen();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [exp.expanded, tab, tx.model.settled]);
+  // Nothing that follows playback needs a frame while the island is slid away.
+  const framesOff = hide.phase === 'hidden';
+  useEffect(() => setFramesPaused(framesOff), [framesOff]);
+  const visibleTabs = TABS.filter((t) => t.id !== 'transfers' || connectTab);
   const shotShowing = !!shot.toast;
   useEffect(() => {
     if (shotShowing) hide.reveal();
@@ -248,13 +253,16 @@ export function IslandApp() {
           {layout.view === 'status' && hubStatus && (
             <div className="v compact status-compact" key="status" data-testid="view-status">
               <span className="status-dot" aria-hidden="true" />
-              <div className="grow compact-title" data-testid="status-text">{statusText(hubStatus)}</div>
+              <div className="grow compact-title slot-split" data-testid="status-text" title={statusText(hubStatus)}>
+                <span className="slot-main">{hubStatus.label}</span>
+                {hubStatus.detail && <span className="slot-end">{hubStatus.detail}</span>}
+              </div>
             </div>
           )}
 
           {layout.view === 'media' && session && (
             <div className="v compact" key="media" data-testid="view-media">
-              {music.artwork && <Artwork session={session} className="mini" />}
+              {music.artwork && session.artworkUrl && <Artwork session={session} className="mini" />}
               <div className="grow compact-title">{session.title}</div>
               {hubStatus && <span className="status-dot" data-testid="status-dot" title={statusText(hubStatus)} />}
               {music.visualizer && <Visualizer playing={playing} />}
@@ -263,7 +271,7 @@ export function IslandApp() {
 
           {layout.view === 'lyrics' && session && (
             <div className="v compact" key="lyrics" data-testid="view-lyrics">
-              {music.artwork && <Artwork session={session} className="mini" />}
+              {music.artwork && session.artworkUrl && <Artwork session={session} className="mini" />}
               <div className="grow" style={{ fontFamily: music.lyricsFont }}>
                 {music.lyricsStyle === 'letters' && lyrics.doc && activeIndex >= 0 ? (
                   <div className="compact-letters" data-testid="compact-lyric">
@@ -287,7 +295,7 @@ export function IslandApp() {
 
           {layout.view === 'assistant' && (
             <div className="v compact assistant-compact" key="assistant" data-testid="view-assistant">
-              <AssistantFace state={assistant.state} size={40} />
+              <AssistantFace state={assistant.state} size={30} />
               <div className="grow compact-title">{ASSISTANT_LABEL[assistant.state]}</div>
             </div>
           )}
@@ -314,22 +322,23 @@ export function IslandApp() {
           {layout.view === 'expanded' && (
             <div className="v expanded" key="expanded" data-testid="view-expanded">
               <header className="bar-top">
-                <nav className="tabs" role="tablist">
-                  {TABS.filter((t) => t.id !== 'transfers' || connectTab).map(({ id, label, icon: Icon }) => (
+                <nav className="tabs" role="tablist" aria-label="Island sections">
+                  {visibleTabs.map(({ id, label, icon: Icon }, i) => (
                     <button
                       key={id}
                       role="tab"
                       aria-selected={tab === id}
                       aria-label={label}
-                      title={label}
+                      data-tip={label}
+                      data-tip-align={i === 0 ? 'start' : undefined}
                       className="tab"
                       data-active={tab === id}
                       data-testid={`tab-${id}`}
                       onClick={() => setTab(id)}
                     >
                       <Icon width={16} height={16} />
-                      {id === 'clipboard' && clip.status.recording && <span className="tab-rec" data-testid="clip-rec-dot" title="Clipboard history is recording" />}
-                      {id === 'transfers' && tx.model.offeredCount > 0 && <span className="tab-badge" data-testid="tx-badge" title="Waiting for your answer">{tx.model.offeredCount}</span>}
+                      {id === 'clipboard' && clip.status.recording && <span className="tab-rec" data-testid="clip-rec-dot" aria-label="Clipboard history is recording" />}
+                      {id === 'transfers' && tx.model.offeredCount > 0 && <span className="tab-badge" data-testid="tx-badge" aria-label="Waiting for your answer">{tx.model.offeredCount}</span>}
                       {id === 'notifications' && settings.notifications.enabled && notif.view.unread > 0 && (
                         <span className="tab-badge" data-testid="notif-badge">{notif.view.unread > 9 ? '9+' : notif.view.unread}</span>
                       )}
@@ -339,11 +348,12 @@ export function IslandApp() {
                 <div className="tools">
                   {volumeOn && (
                     <button
-                      className="icon-btn small"
+                      className="vx-icon-btn"
+                      data-size="sm"
                       aria-label="Volume"
                       aria-expanded={volumeOpen}
-                      title="Volume"
-                      data-active={volumeOpen}
+                      data-tip="Volume"
+                      data-active={volumeOpen || undefined}
                       data-testid="btn-volume"
                       onClick={() => setVolumeOpen((o) => !o)}
                     >
@@ -351,22 +361,21 @@ export function IslandApp() {
                     </button>
                   )}
                   <button
-                    className="icon-btn small"
+                    className="vx-icon-btn"
+                    data-size="sm"
                     aria-label={exp.pinned ? 'Unpin' : 'Pin open'}
                     aria-pressed={exp.pinned}
-                    title={exp.pinned ? 'Unpin' : 'Pin open'}
-                    data-active={exp.pinned}
+                    data-tip={exp.pinned ? 'Unpin' : 'Pin open'}
+                    data-active={exp.pinned || undefined}
                     data-testid="btn-pin"
                     onClick={exp.togglePinned}
                   >
                     <PinIcon width={15} height={15} />
                   </button>
-                  <button className="icon-btn small" aria-label="Settings" title="Settings" data-testid="btn-settings" onClick={() => void backend.openSettings()}>
+                  <button className="vx-icon-btn" data-size="sm" aria-label="Settings" data-tip="Settings" data-testid="btn-settings" onClick={() => void backend.openSettings()}>
                     <GearIcon width={15} height={15} />
                   </button>
-                  <button className="icon-btn small" aria-label="Quit VEX" title="Quit VEX" data-testid="btn-quit" onClick={() => void backend.quit()}>
-                    <PowerIcon width={15} height={15} />
-                  </button>
+                  <OverflowMenu onQuit={() => void backend.quit()} />
                 </div>
               </header>
               {volumeOpen && volumeOn && (

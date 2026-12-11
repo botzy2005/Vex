@@ -106,3 +106,6 @@ export const TransferIcon = (p: SVGProps<SVGSVGElement>) => (
 export const FolderIcon = (p: SVGProps<SVGSVGElement>) => (
   <svg {...stroke(p)}><path d="M3.5 7.5a2 2 0 0 1 2-2H9l2 2.2h7.5a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7.5Z" /></svg>
 );
+export const MoreIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}><circle cx="5.5" cy="12" r="1.7" /><circle cx="12" cy="12" r="1.7" /><circle cx="18.5" cy="12" r="1.7" /></svg>
+);

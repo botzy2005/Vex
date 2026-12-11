@@ -48,6 +48,9 @@
   opacity: 0; transform: translateY(-2px); transition: opacity var(--d-micro) var(--ease-std), transform var(--d-micro) var(--ease-out);
 }
 [data-tip][data-tip-side='top']::after { top: auto; bottom: calc(100% + var(--sp-1)); transform: translateY(2px); }
+/* Near an edge the tip aligns with its element instead of centring, so it never runs out of a rounded container. */
+[data-tip][data-tip-align='start']::after { left: 0; translate: 0 0; }
+[data-tip][data-tip-align='end']::after { left: auto; right: 0; translate: 0 0; }
 @media (hover: hover) {
   [data-tip]:hover::after { opacity: 1; transform: none; transition-delay: 450ms; }
 }

@@ -37,27 +37,26 @@ export function resolveCompactView(a: ActivityInput): CompactView {
   return 'idle';
 }
 
+/** Collapsed heights: idle is the quiet 34 px pill; anything with content is 38 px, whatever the content. */
+export const COMPACT_IDLE_HEIGHT = 34;
+export const COMPACT_HEIGHT = 38;
+
 const COMPACT_SIZE: Record<CompactView, { w: number; h: number }> = {
-  idle: { w: 176, h: 34 },
-  status: { w: 260, h: 38 },
-  media: { w: 248, h: 38 },
-  lyrics: { w: 400, h: 42 },
-  assistant: { w: 212, h: 42 },
-  notification: { w: 360, h: 50 },
-  screenshot: { w: 400, h: 52 },
-  transfer: { w: 360, h: 46 },
+  idle: { w: 176, h: COMPACT_IDLE_HEIGHT },
+  status: { w: 260, h: COMPACT_HEIGHT },
+  media: { w: 248, h: COMPACT_HEIGHT },
+  lyrics: { w: 400, h: COMPACT_HEIGHT },
+  assistant: { w: 212, h: COMPACT_HEIGHT },
+  notification: { w: 360, h: COMPACT_HEIGHT },
+  screenshot: { w: 400, h: COMPACT_HEIGHT },
+  transfer: { w: 360, h: COMPACT_HEIGHT },
 };
 
-const EXPANDED_SIZE: Record<Tab, { w: number; h: number }> = {
-  music: { w: 540, h: 246 },
-  lyrics: { w: 540, h: 274 },
-  assistant: { w: 540, h: 340 },
-  notifications: { w: 540, h: 320 },
-  clipboard: { w: 540, h: 320 },
-  screenshot: { w: 540, h: 320 },
-  widgets: { w: 540, h: 300 },
-  transfers: { w: 540, h: 310 },
-};
+/**
+ * One expanded size for every tab, so switching tabs never resizes the island (or its window). Panels fit their
+ * content to it (lists scroll, the lyric stage clamps); the appearance size setting scales it as a whole.
+ */
+export const EXPANDED_SIZE = { w: 540, h: 300 } as const;
 
 export interface LayoutInput {
   expanded: boolean;
@@ -85,7 +84,7 @@ export interface Layout {
 }
 
 export function computeLayout(i: LayoutInput): Layout {
-  const base = i.expanded ? EXPANDED_SIZE[i.tab] : COMPACT_SIZE[i.compact];
+  const base = i.expanded ? EXPANDED_SIZE : COMPACT_SIZE[i.compact];
   const width = Math.round(base.w * i.sizeScale);
   const height = Math.round(base.h * i.sizeScale);
   const maxRadius = height / 2;

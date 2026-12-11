@@ -101,6 +101,8 @@ export interface Harness {
   /** Forget everything in memory, as if the app restarted (history stays in storage). */
   restartAi(): void;
   readonly settingsOpened: number;
+  /** How many times Quit was chosen (the real backend exits the app). */
+  readonly quitCalls: number;
   /** Simulate Windows delivering a notification (kept only when the module is on and the app is not blocked). */
   notify(n: { appId: string; appName?: string; title?: string; body?: string; icon?: string | null; tsMs?: number }): void;
   /** Force what the simulated Windows says about permission (null = allowed while the module is on). */
@@ -212,6 +214,7 @@ export function createTestBackend(): Backend {
   };
   const emitAi = (e: AiEvent) => aiSubs.forEach((cb) => cb(e));
   let opened = 0;
+  let quits = 0;
   let lyricsReply: LyricsFetchResult | null | { error: string } = null;
   const lyricsCalls: LyricsQuery[] = [];
 
@@ -498,6 +501,9 @@ export function createTestBackend(): Backend {
     get settingsOpened() {
       return opened;
     },
+    get quitCalls() {
+      return quits;
+    },
     notify(n) {
       const cfg = settings.notifications;
       if (!cfg.enabled || cfg.blockedApps.includes(n.appId)) return;
@@ -647,7 +653,7 @@ export function createTestBackend(): Backend {
     },
     onIslandReveal: (cb) => sub(revealSubs, cb),
     openSettings: async () => void opened++,
-    quit: async () => {},
+    quit: async () => void quits++,
     onIslandToggle: (cb) => sub(toggleSubs, cb),
 
     getMedia: async () => ({ session }),

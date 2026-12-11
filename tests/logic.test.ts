@@ -580,8 +580,34 @@ describe('file transfers on the collapsed island', () => {
   });
   it('the pill and the Transfers tab have sizes that fit the screen', () => {
     const l = computeLayout({ expanded: false, tab: 'music', compact: 'transfer', sizeScale: 1, shape: 'pill', cornerRadius: 26 });
-    expect([l.view, l.width, l.height]).toEqual(['transfer', 360, 46]);
+    expect([l.view, l.width, l.height]).toEqual(['transfer', 360, 38]);
     const e = computeLayout({ expanded: true, tab: 'transfers', compact: 'idle', sizeScale: 1, shape: 'pill', cornerRadius: 26 });
     expect([e.view, e.width]).toEqual(['expanded', 540]);
+  });
+});
+
+describe('island shell sizes (redesign stage 2)', () => {
+  const TABS = ['music', 'lyrics', 'assistant', 'notifications', 'clipboard', 'screenshot', 'widgets', 'transfers'] as const;
+  const VIEWS = ['status', 'media', 'lyrics', 'assistant', 'notification', 'screenshot', 'transfer'] as const;
+  const base = { expanded: true, compact: 'idle' as const, sizeScale: 1, shape: 'pill' as const, cornerRadius: 26 };
+
+  it('uses one expanded size for every tab, so switching tabs never resizes the island', () => {
+    for (const tab of TABS) {
+      const l = computeLayout({ ...base, tab });
+      expect([l.width, l.height, l.baseWidth, l.baseHeight]).toEqual([540, 300, 540, 300]);
+    }
+  });
+
+  it('keeps the idle pill at 34 px and every collapsed view with content at 38 px', () => {
+    expect(computeLayout({ ...base, expanded: false, tab: 'music' }).height).toBe(34);
+    for (const compact of VIEWS) expect(computeLayout({ ...base, expanded: false, tab: 'music', compact }).height).toBe(38);
+  });
+
+  it('scales the fixed size with the size setting and keeps collapsed views fully rounded', () => {
+    const l = computeLayout({ ...base, tab: 'assistant', sizeScale: 1.25 });
+    expect([l.width, l.height, l.baseWidth, l.baseHeight]).toEqual([675, 375, 540, 300]);
+    const c = computeLayout({ ...base, expanded: false, tab: 'music', compact: 'media' });
+    expect(c.radius).toBe(19);
+    expect(computeLayout({ ...base, tab: 'music', cornerRadius: 400 }).radius).toBe(150);
   });
 });

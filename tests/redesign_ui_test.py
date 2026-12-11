@@ -23,7 +23,7 @@ with sync_playwright() as p:
     def backdrop_on_music():
         expect(isl).to_have_attribute("data-media", "true")
         expect(pg.locator('[data-testid="media-backdrop"]')).to_have_attribute("data-on", "true")
-        assert abs(isl.bounding_box()["height"] - 246) < 2
+        assert abs(isl.bounding_box()["height"] - 300) < 2  # one expanded size for every tab (redesign stage 2)
     check("music tab: the cover becomes the (scrimmed) surface", backdrop_on_music)
 
     def peek_has_three_lines():
@@ -35,7 +35,7 @@ with sync_playwright() as p:
         pg.locator('[data-testid="tab-lyrics"]').click(); pg.wait_for_timeout(700)
         expect(pg.locator('[data-testid="lyrics-tab"] .lyrics-head')).to_be_visible()
         expect(isl).to_have_attribute("data-media", "true")
-        assert abs(isl.bounding_box()["height"] - 274) < 2
+        assert abs(isl.bounding_box()["height"] - 300) < 2  # same size as the music tab: switching tabs does not resize
         assert pg.locator('[data-testid="lyrics-tab"] [data-testid="btn-toggle"]').count() == 1
         size = pg.evaluate("parseFloat(getComputedStyle(document.querySelector('.lyr-line')).fontSize)")
         assert size <= 14.5, size  # default lyric size is calmer than before (15px, scaled)

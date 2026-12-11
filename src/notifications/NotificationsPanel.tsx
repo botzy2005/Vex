@@ -112,7 +112,7 @@ export function NotificationsPanel({ view, settings, onOpenSettings }: { view: N
 export function NotificationPreview({ entry, icon, onDismiss }: { entry: NotificationEntry; icon: string | null; onDismiss(): void }) {
   return (
     <div className="v compact notif-compact" data-testid="view-notification">
-      <AppIcon icon={icon} name={entry.appName} size={26} />
+      <AppIcon icon={icon} name={entry.appName} size={24} />
       <div className="grow notif-text">
         <span className="notif-app-line">{entry.appName}</span>
         <span className="compact-title">{entry.title || entry.body || 'New notification'}</span>

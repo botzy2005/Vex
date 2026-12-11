@@ -15,31 +15,31 @@ html[data-backend='test'] body::after {
 
 .stage { position: relative; width: 100%; height: 100%; --speed: 1; }
 .stage[data-motion='off'] *, .stage[data-motion='off'] *::before { animation: none !important; transition: none !important; }
+/* Reduced motion: no movement. The island's size snaps (see useIslandSpring); content still fades, without sliding. */
 @media (prefers-reduced-motion: reduce) {
-  .stage *, .stage *::before { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
+  .stage *:not(.v):not(.body), .stage *::before, .stage *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
+  .stage .v, .stage .body { animation-name: island-fade-in !important; }
 }
 
 /* ---------- the island surface ---------- */
 .island {
   position: absolute; top: 0; left: 50%; transform: translateX(-50%);
-  overflow: hidden; color: var(--fg); cursor: default;
+  /* clip, not hidden: a hidden box can still be scrolled (focus moving to a button while the island resizes scrolled it
+     sideways and left every later view off-centre); a clipped box cannot. */
+  overflow: clip; color: var(--fg); cursor: default;
   background: linear-gradient(180deg, rgba(var(--surface-top), var(--glass)), rgba(var(--surface-bottom), var(--glass)));
   box-shadow: inset 0 1px 0 var(--hl), inset 0 0 0 1px var(--edge), var(--shadow-2);
   will-change: width, height;
 }
-/* Ambient glow: a static wash of the accent colour while expanded. It does not animate, so an idle island costs no frames. */
-.island::before {
-  content: ''; position: absolute; inset: -25%; pointer-events: none; opacity: 0; transition: opacity 0.7s ease;
-  background:
-    radial-gradient(42% 52% at 20% 70%, color-mix(in srgb, var(--accent) 30%, transparent), transparent 72%),
-    radial-gradient(38% 46% at 88% 12%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 72%);
-}
-.island[data-view='expanded']::before { opacity: 1; }
-.island[data-view='lyrics']::before { opacity: 0.35; }
+/* No ambient glow: the island is plain black glass; colour comes from content (artwork, accent indicators). */
 .island[data-shape='notch'] { box-shadow: inset 0 -1px 0 var(--hl), inset 0 0 0 1px var(--edge), var(--shadow-2); }
 
 .content { position: absolute; top: 0; left: 50%; transform-origin: 50% 0; }
-.v { position: absolute; inset: 0; animation: view-in var(--d-panel) var(--ease-out) both; }
+.v { position: absolute; inset: 0; animation: island-content-in 120ms var(--ease-out) both; }
+/* Content arrives in 120 ms with a 6 px settle while the shell springs to its new size; the shell's spring carries the
+   size change, so content never waits for it and an interrupted change simply retargets the spring. */
+@keyframes island-content-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@keyframes island-fade-in { from { opacity: 0; } to { opacity: 1; } }
 /* Opacity and transform only: both are composited on the GPU, so this stays smooth on integrated graphics. */
 @keyframes view-in {
   from { opacity: 0; transform: scale(0.97) translateY(2px); }
@@ -75,7 +75,7 @@ html[data-backend='test'] body::after {
   background: var(--chip-strong); color: var(--fg-dim);
 }
 .artwork img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.artwork.mini { width: 24px; height: 24px; border-radius: var(--r-sm); }
+.artwork.mini { width: 24px; height: 24px; border-radius: var(--r-xs); }
 
 /* Now-playing indicator (play/pause state only; not audio-reactive). */
 .viz { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; flex: none; }
@@ -87,7 +87,14 @@ html[data-backend='test'] body::after {
 @keyframes eq { from { transform: scaleY(0.22); } to { transform: scaleY(1); } }
 
 /* ---------- compact views ---------- */
-.compact { display: flex; align-items: center; gap: 9px; padding: 0 13px; }
+/* Collapsed: three slots (leading art or glyph, the text, a trailing meter, number or button). A leading or trailing
+   round element sits concentric with the pill's end: (38 - 24) / 2 = 7 px from the edge. */
+.compact { display: flex; align-items: center; gap: 10px; padding: 0 14px; }
+.compact:has(> .artwork:first-child, > .n-icon:first-child, > .tx-glyph:first-child, > .shot-toast-thumb:first-child) { padding-left: 7px; }
+.compact:has(> .icon-btn:last-child) { padding-right: 6px; }
+.slot-split { display: flex; align-items: baseline; gap: var(--sp-2); }
+.slot-main { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.slot-end { flex: none; color: var(--fg-dim); font-variant-numeric: tabular-nums; }
 .compact-title { font-size: var(--fs-md); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .assistant-compact { justify-content: center; gap: 8px; }
 .assistant-compact .grow { flex: none; }
@@ -101,14 +108,30 @@ html[data-backend='test'] body::after {
 
 /* ---------- expanded ---------- */
 .expanded { display: flex; flex-direction: column; padding: 8px 14px 12px; box-sizing: border-box; }
-.bar-top { display: flex; justify-content: space-between; align-items: center; height: 26px; flex: none; }
-.tabs { display: flex; gap: 2px; background: var(--chip); padding: 2px; border-radius: var(--r-pill); }
-.tab { border: 0; background: transparent; color: var(--fg-dim); width: 34px; height: 22px; border-radius: var(--r-pill); display: grid; place-items: center; cursor: pointer; padding: 0; transition: background var(--d-content) var(--ease-std), color var(--d-content) var(--ease-std), transform var(--d-micro) var(--ease-out); }
+/* Header: section icons on the left (labelled by tooltips), tools on the right, More last. No group backgrounds. */
+.bar-top { display: flex; justify-content: space-between; align-items: center; height: 28px; flex: none; }
+.tabs { display: flex; gap: 2px; }
+.tab { border: 0; background: transparent; color: var(--fg-dim); width: 30px; height: 26px; border-radius: var(--r-sm); display: grid; place-items: center; cursor: pointer; padding: 0; transition: background var(--d-micro) var(--ease-std), color var(--d-micro) var(--ease-std), transform var(--d-micro) var(--ease-out); }
 .tab:active { transform: scale(0.94); }
-.tab:hover { color: var(--fg); }
+.tab:hover { color: var(--fg); background: var(--chip); }
 .tab[data-active='true'] { background: var(--chip-strong); color: var(--fg); }
-.tools { display: flex; gap: 2px; }
-.body { flex: 1; min-height: 0; margin-top: var(--sp-2); animation: body-in var(--d-content) var(--ease-out) both; }
+.tools { display: flex; align-items: center; gap: 2px; }
+/* Tab switches cross-fade only: the island keeps its size, so nothing needs to move. */
+.body { flex: 1; min-height: 0; margin-top: var(--sp-2); animation: island-fade-in 120ms var(--ease-out) both; }
+
+/* More menu (holds Quit) */
+.overflow { position: relative; display: flex; }
+.overflow-menu {
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 8; min-width: 160px; padding: var(--sp-1); box-sizing: border-box;
+  border-radius: var(--r-md); background: rgb(var(--surface-top)); box-shadow: inset 0 0 0 1px var(--edge), var(--shadow-2);
+  animation: island-content-in 120ms var(--ease-out) both;
+}
+.overflow-item {
+  all: unset; box-sizing: border-box; display: flex; align-items: center; gap: var(--sp-2); width: 100%; height: 30px; padding: 0 10px;
+  border-radius: var(--r-sm); font-size: var(--fs-md); color: var(--fg); cursor: pointer;
+}
+.overflow-item:hover, .overflow-item:focus-visible { background: var(--chip); }
+.overflow-item svg { color: var(--fg-dim); }
 @keyframes body-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 
 .empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-align: center; color: var(--fg-dim); font-size: var(--fs-sm); padding: 0 28px; line-height: 1.4; user-select: text; }
@@ -334,9 +357,9 @@ html[data-backend='test'] body::after {
 .shot-time { color: var(--fg-dim); }
 .shot-link { border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; margin-left: 8px; text-decoration: underline; }
 .shot-toast { gap: 8px; }
-.shot-toast-thumb { width: 52px; height: 32px; border-radius: var(--r-xs); flex: none; object-fit: cover; animation: shot-in 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.2); }
-.shot-toast-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
-.shot-toast-title { font-size: var(--fs-md); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shot-toast-thumb { width: 42px; height: 26px; border-radius: var(--r-xs); flex: none; object-fit: cover; animation: shot-in 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.2); }
+.shot-toast-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.15; }
+.shot-toast-title { font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .shot-toast-sub { font-size: var(--fs-xs); color: var(--fg-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .shot-toast .pill-btn { margin-top: 0; }
 .shot-preview { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 6px; background: rgb(var(--surface-top)); border-radius: var(--r-md); z-index: 5; animation: shot-in 0.18s ease-out; }
@@ -524,7 +547,7 @@ html[data-backend='test'] body::after {
 .icon-btn[data-active='true'] { color: var(--accent); }
 
 /* A running timer / widget status on the collapsed island. */
-.status-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none; box-shadow: 0 0 6px var(--accent); }
+.status-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none; }
 .status-compact { gap: 8px; padding: 0 14px; }
 .status-compact .compact-title { text-align: left; font-variant-numeric: tabular-nums; }
 
@@ -540,7 +563,7 @@ html[data-backend='test'] body::after {
 .tx-glyph[data-kind='offer'], .tx-glyph[data-kind='waiting'] { color: var(--fg); }
 .tx-count { flex: none; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--r-sm); background: var(--accent); color: var(--on-accent); font-size: var(--fs-xs); font-weight: 700; line-height: 18px; text-align: center; }
 .tx-pct { flex: none; font-size: var(--fs-sm); font-weight: 650; font-variant-numeric: tabular-nums; color: var(--fg-dim); }
-.tx-line { position: absolute; left: 16px; right: 16px; bottom: 4px; height: 3px; border-radius: var(--r-2xs); background: var(--chip); overflow: hidden; }
+.tx-line { position: absolute; left: 18px; right: 18px; bottom: 5px; height: 3px; border-radius: var(--r-2xs); background: var(--chip); overflow: hidden; }
 .tx-line i { display: block; height: 100%; background: var(--accent); transform-origin: left center; transition: transform 250ms linear; will-change: transform; }
 @keyframes tx-pop { from { transform: scale(0.4); opacity: 0; } to { transform: none; opacity: 1; } }
 
