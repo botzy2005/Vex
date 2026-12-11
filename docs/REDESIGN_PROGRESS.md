@@ -33,7 +33,7 @@ Each stage: one commit, tests, Windows CI green, a short report with before/afte
 | 3a | Lyrics: timing log, line vs word highlighting, one text run, fit inside the island, duration-aware matching | Done (see git log), needs device test |
 | 3b | Lyrics: correction threshold and buffering detection from the user's timing logs | Waiting for logs from the user's laptop |
 | 4 | Expanded panels (media, notifications, clipboard, widgets, transfers, assistant header) | Done (see git log), needs device test |
-| 5 | Main app: window, sidebar, settings, Appearance Studio, Mica | Pending |
+| 5 | Main app: window, sidebar, settings, Appearance Studio, Mica | Done (see git log), needs device test (Mica on Windows 11) |
 | 6 | Widgets Hub | Pending |
 | 7 | AI Assistant | Pending |
 | 8 | VEX Connect (Windows window; Android styling) | Pending |

@@ -30,6 +30,7 @@ export function createTauriBackend(): Backend {
     onVolume: (cb) => sub('volume-state', cb),
     mediaTransport: (command) => invoke('media_transport', { command }),
     mediaTimingSet: (enabled) => invoke('media_timing_set', { enabled }),
+    windowMaterial: (mica, dark) => invoke('window_material', { mica, dark }),
     mediaTimingStatus: () => invoke('media_timing_status'),
     mediaTimingEvent: (kind, note) => invoke('media_timing_event', { kind, note }),
     mediaTimingReveal: () => invoke('media_timing_reveal'),

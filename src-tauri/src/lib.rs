@@ -21,6 +21,7 @@ mod screenshot_windows;
 #[cfg(windows)]
 mod clipboard_windows;
 mod lyrics;
+mod material;
 mod media;
 mod sysmon;
 #[cfg(windows)]
@@ -344,6 +345,8 @@ pub(crate) fn open_settings_window(app: &AppHandle) -> tauri::Result<()> {
     }
     WebviewWindowBuilder::new(app, SETTINGS, WebviewUrl::App("settings.html".into()))
         .title("VEX Settings")
+        // transparent so Mica can show through on Windows 11; the page paints an opaque background otherwise
+        .transparent(true)
         .inner_size(860.0, 620.0)
         .min_inner_size(680.0, 480.0)
         .center()
@@ -727,6 +730,7 @@ pub fn run() {
             volume_step,
             volume_toggle_mute,
             media_transport,
+            material::window_material,
             media_timing_set,
             media_timing_status,
             media_timing_event,

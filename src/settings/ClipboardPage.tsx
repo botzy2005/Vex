@@ -16,7 +16,6 @@ export function ClipboardPage({ s, update }: { s: Settings; update(p: SettingsPa
 
   return (
     <section>
-      <h2>Clipboard</h2>
       <p className="section-note" data-testid="clip-privacy">
         Clipboard history stays on this PC. It is never sent to an AI provider and the assistant cannot see it. Anything you copy while it is recording is kept here, so leave it off if you do not want that.
       </p>

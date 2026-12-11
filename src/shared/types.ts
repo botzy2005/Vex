@@ -22,6 +22,8 @@ export interface Settings {
     customAccent: string;
     motion: Motion;
     sizeScale: number;
+    /** Backdrop of the Settings, Hub and Connect windows: Mica on Windows 11, solid elsewhere. */
+    windowMaterial: 'mica' | 'solid';
   };
   island: {
     monitorIndex: number;

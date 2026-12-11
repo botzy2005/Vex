@@ -112,11 +112,6 @@
   --ov-chip: rgba(20, 20, 24, 0.85);
   --ov-chip-strong: rgba(20, 20, 24, 0.9);
   --ov-text: var(--paper-0);
-  /* Settings preview desk: a neutral stand-in for a wallpaper. */
-  --preview-desk: linear-gradient(135deg, #3c4a63, #6b4f7a 60%, #b3735f);
-  --preview-desk-line: rgba(var(--rgb-white), 0.28);
-  --preview-swatch-bg: linear-gradient(135deg, #3c4a63, #6b4f7a);
-  --preview-art-mix: #d86aa5;
   /* Browser test harness backdrop (the real island window is transparent). */
   --harness-backdrop: #3b4252;
   --harness-note: rgba(var(--rgb-white), 0.55);
@@ -163,6 +158,10 @@
   /* Island glass, as channel triples so the glass setting can set the alpha. */
   --island-top: var(--rgb-ink-875);
   --island-bottom: var(--rgb-ink-950);
+  /* Appearance Studio: a neutral desk behind the preview island (no decorative wallpaper). */
+  --preview-desk: linear-gradient(180deg, var(--ink-750), var(--ink-850));
+  --preview-desk-line: var(--vex-line-strong);
+  --preview-art-mix: var(--ink-1000);
 }
 
 /* ---------- 2. Roles: light (Daylight) ----------
@@ -206,6 +205,9 @@
   --media-scrim: linear-gradient(180deg, rgba(var(--rgb-paper-40), 0.7), rgba(var(--rgb-paper-40), 0.86) 70%, rgba(var(--rgb-paper-40), 0.92));
   --island-top: var(--rgb-paper-25);
   --island-bottom: var(--rgb-paper-150);
+  --preview-desk: linear-gradient(180deg, var(--paper-200), var(--paper-100));
+  --preview-desk-line: var(--vex-line-strong);
+  --preview-art-mix: var(--paper-900);
 }
 
 /* color-scheme is deliberately not set here: on the transparent windows (island, launcher, overlay) it would give the

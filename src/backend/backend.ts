@@ -82,6 +82,8 @@ export interface Backend {
   mediaTransport(cmd: TransportCommand): Promise<void>;
   /** Developer playback-timing log: start or stop it (a new CSV file each time it starts). */
   mediaTimingSet(enabled: boolean): Promise<TimingStatus>;
+  /** Mica behind this window (Settings, Hub, Connect on Windows 11); resolves to what is really in place. */
+  windowMaterial(mica: boolean, dark: boolean): Promise<'mica' | 'solid'>;
   mediaTimingStatus(): Promise<TimingStatus>;
   /** Add a row: "line" when the island shows a new lyric line, "heard" when the listener hears one start. */
   mediaTimingEvent(kind: 'line' | 'heard', note: string): Promise<void>;

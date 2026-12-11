@@ -69,7 +69,6 @@ export function LauncherPage({ s, update }: { s: Settings; update(p: SettingsPat
 
   return (
     <section>
-      <h2>Launcher</h2>
       <p className="section-note" data-testid="lx-privacy">
         The launcher searches this PC. Typed text only leaves it when you run a web search (it is sent to your search engine through your browser) or an AI command (it is sent to the AI provider you set up in Assistant). Nothing is read from your clipboard or screen, and recent launches and searches stay on this PC.
       </p>

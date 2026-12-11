@@ -41,6 +41,15 @@ pub enum AccentSource {
     Custom,
 }
 
+/// The backdrop of VEX's rectangular windows (Settings, Hub, Connect). Mica needs Windows 11; elsewhere the window
+/// is drawn with the solid theme colour whatever this says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WindowMaterial {
+    Mica,
+    Solid,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Motion {
@@ -102,6 +111,7 @@ pub struct Appearance {
     pub motion: Motion,
     /// 0.8..=1.4 — scales every island dimension.
     pub size_scale: f64,
+    pub window_material: WindowMaterial,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -471,6 +481,7 @@ impl Default for Appearance {
             custom_accent: DEFAULT_ACCENT.into(),
             motion: Motion::Normal,
             size_scale: 1.0,
+            window_material: WindowMaterial::Mica,
         }
     }
 }
@@ -715,6 +726,17 @@ mod tests {
             ts, rust,
             "src/shared/defaults.json drifted from Settings::default()"
         );
+    }
+
+    #[test]
+    fn window_material_defaults_to_mica_and_accepts_solid() {
+        // a settings file written before the option existed keeps everything else and gets Mica
+        let old: Settings = serde_json::from_value(json!({"version": 1, "appearance": {"theme": "light"}})).unwrap();
+        assert_eq!(old.appearance.window_material, WindowMaterial::Mica);
+        assert_eq!(old.appearance.theme, Theme::Light);
+        let s = Settings::default().with_patch(&json!({"appearance": {"windowMaterial": "solid"}})).unwrap();
+        assert_eq!(s.appearance.window_material, WindowMaterial::Solid);
+        assert!(Settings::default().with_patch(&json!({"appearance": {"windowMaterial": "acrylic"}})).is_err());
     }
 
     #[test]

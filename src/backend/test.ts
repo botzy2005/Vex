@@ -104,6 +104,10 @@ export interface Harness {
   readonly settingsOpened: number;
   /** How many times Quit was chosen (the real backend exits the app). */
   readonly quitCalls: number;
+  /** Pretend this PC supports Mica (Windows 11). Off by default, like Windows 10. */
+  setMicaSupported(on: boolean): void;
+  /** The last window-material request: what the page asked for. */
+  readonly materialRequests: Array<{ mica: boolean; dark: boolean }>;
   /** Rows the simulated timing log received (shared between the test pages). */
   readonly timingEvents: Array<{ kind: string; note: string; atMs: number }>;
   /** Simulate Windows delivering a notification (kept only when the module is on and the app is not blocked). */
@@ -339,6 +343,8 @@ export function createTestBackend(): Backend {
   // localStorage and captures are announced over a channel (the real app has one history in Rust).
   const SHOTS_KEY = 'vex-test-shots';
   type SimShot = { view: ShotView; data: string };
+  let micaSupported = false;
+  const materialRequests: Array<{ mica: boolean; dark: boolean }> = [];
   // Developer timing log: one state and one event list shared by the island and settings pages.
   let timing: TimingStatus = { enabled: false, path: null, rows: null };
   const timingEvents: Array<{ kind: string; note: string; atMs: number }> = [];
@@ -534,6 +540,12 @@ export function createTestBackend(): Backend {
     get timingEvents() {
       return timingEvents;
     },
+    setMicaSupported(on: boolean) {
+      micaSupported = on;
+    },
+    get materialRequests() {
+      return materialRequests;
+    },
     notify(n) {
       const cfg = settings.notifications;
       if (!cfg.enabled || cfg.blockedApps.includes(n.appId)) return;
@@ -687,6 +699,10 @@ export function createTestBackend(): Backend {
     onIslandToggle: (cb) => sub(toggleSubs, cb),
 
     mediaTimingSet: async (enabled) => setTiming(enabled),
+    async windowMaterial(mica, dark) {
+      materialRequests.push({ mica, dark });
+      return mica && micaSupported ? 'mica' : 'solid';
+    },
     mediaTimingStatus: async () => timing,
     async mediaTimingEvent(kind, note) {
       if (!timing.enabled) return;

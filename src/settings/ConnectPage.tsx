@@ -8,7 +8,6 @@ export function ConnectPage({ s, update }: { s: Settings; update(p: SettingsPatc
   const set = (p: Partial<Settings['connect']>) => update({ connect: p });
   return (
     <section>
-      <h2>Phone (VEX Connect)</h2>
       <p className="section-note" data-testid="cx-privacy">
         VEX Connect pairs your phone with this PC over your own Wi-Fi. While it is off, VEX does not listen on the network and does not announce itself. When it is on, only devices on your private network can reach it, and only phones you paired and confirmed on both screens can connect. Nothing is sent to the internet.
       </p>

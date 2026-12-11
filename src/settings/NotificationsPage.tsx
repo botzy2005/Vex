@@ -20,7 +20,6 @@ export function NotificationsPage({ s, update }: { s: Settings; update(p: Settin
 
   return (
     <section>
-      <h2>Notifications</h2>
       <p className="section-note" data-testid="notif-privacy">
         Notifications are read from Windows and stay on this PC, in memory only. They are never sent to an AI provider and are forgotten when VEX closes.
       </p>

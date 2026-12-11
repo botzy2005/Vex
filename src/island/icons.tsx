@@ -109,3 +109,22 @@ export const FolderIcon = (p: SVGProps<SVGSVGElement>) => (
 export const MoreIcon = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base(p)}><circle cx="5.5" cy="12" r="1.7" /><circle cx="12" cy="12" r="1.7" /><circle cx="18.5" cy="12" r="1.7" /></svg>
 );
+const line = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
+export const PaletteIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)} {...line}><path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.8-.8 1.8-1.7 0-1.3-1.1-1.6-1.1-2.8 0-1 .8-1.7 1.9-1.7H17a4 4 0 0 0 4-4C21 6.5 17 3 12 3Z" /><circle cx="7.5" cy="11" r="1" /><circle cx="10" cy="7" r="1" /><circle cx="14.5" cy="7" r="1" /></svg>
+);
+export const IslandIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)} {...line}><rect x="3" y="4" width="18" height="16" rx="3" /><rect x="8" y="6.5" width="8" height="3" rx="1.5" /></svg>
+);
+export const SearchIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)} {...line}><circle cx="11" cy="11" r="6.5" /><path d="m20 20-4.2-4.2" /></svg>
+);
+export const PhoneIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)} {...line}><rect x="6.5" y="2.5" width="11" height="19" rx="2.5" /><path d="M10.5 18.5h3" /></svg>
+);
+export const CodeIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)} {...line}><path d="m8.5 7-5 5 5 5M15.5 7l5 5-5 5" /></svg>
+);
+export const InfoIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)} {...line}><circle cx="12" cy="12" r="9" /><path d="M12 11v5.5M12 7.6v.1" /></svg>
+);

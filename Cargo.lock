@@ -4999,6 +4999,7 @@ dependencies = [
  "ureq",
  "vex-core",
  "vex-link",
+ "window-vibrancy",
  "windows",
  "windows-core",
 ]

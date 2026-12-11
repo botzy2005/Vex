@@ -8,6 +8,7 @@
     "accentSource": "artwork",
     "customAccent": "#a5b4fc",
     "motion": "normal",
+    "windowMaterial": "mica",
     "sizeScale": 1.0
   },
   "island": {

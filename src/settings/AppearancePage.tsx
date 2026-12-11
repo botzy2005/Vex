@@ -17,7 +17,6 @@ export function AppearancePage({ s, update }: { s: Settings; update(p: SettingsP
 
   return (
     <section className="studio" data-testid="appearance-studio">
-      <h2>Appearance</h2>
       <div className="studio-preview">
         <IslandPreview a={a} theme={theme} accent={accent} />
         <p className="preview-note">Live preview. {a.accentSource === 'artwork' ? 'While music plays, the accent follows the album cover.' : 'The accent stays as chosen.'}</p>
@@ -40,6 +39,9 @@ export function AppearancePage({ s, update }: { s: Settings; update(p: SettingsP
         <Row label="Glass opacity" hint="Lower is lighter, but the island never goes below about 90% opaque so text stays readable."><Slider label="Glass opacity" testId="glass" min={0.4} max={1} step={0.01} value={a.glassOpacity} format={pct} onChange={(v) => set({ glassOpacity: v })} /></Row>
         <Row label="Corner radius" hint="Applies to the expanded island."><Slider label="Corner radius" testId="radius" min={8} max={40} step={1} value={a.cornerRadius} format={(v) => `${v}px`} onChange={(v) => set({ cornerRadius: v })} /></Row>
         <Row label="Size" hint="Scales every part of the island."><Slider label="Size" testId="scale" min={0.8} max={1.4} step={0.05} value={a.sizeScale} format={pct} onChange={(v) => set({ sizeScale: v })} /></Row>
+        <Row label="Window background" hint="Mica lets the desktop colour show softly through Settings, the Hub and VEX Connect. It needs Windows 11; elsewhere these windows stay solid.">
+          <Segmented label="Window background" testId="window-material" value={a.windowMaterial} onChange={(v) => set({ windowMaterial: v })} options={[{ value: 'mica', label: 'Mica' }, { value: 'solid', label: 'Solid' }]} />
+        </Row>
       </div>
 
       <h3>Colour</h3>

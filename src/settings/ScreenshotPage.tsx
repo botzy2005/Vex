@@ -34,7 +34,6 @@ export function ScreenshotPage({ s, update }: { s: Settings; update(p: SettingsP
 
   return (
     <section>
-      <h2>Screenshot</h2>
       <p className="section-note" data-testid="shot-privacy">
         Screenshots stay on this PC. Nothing is captured in the background, only when you ask, and nothing is uploaded or shared unless you do that yourself. The VEX island is left out of the picture.
       </p>

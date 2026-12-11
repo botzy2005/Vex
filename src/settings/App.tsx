@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type JSX, type SVGProps } from 'react';
+import { BellIcon, CameraIcon, ClipboardIcon, CodeIcon, InfoIcon, IslandIcon, MusicIcon, PaletteIcon, PhoneIcon, SearchIcon, SparkIcon } from '../island/icons';
 import { AssistantFace } from '../assistant/AssistantFace';
-import { useBackend, useResolvedTheme, useSettings } from '../backend/hooks';
+import { useBackend, useResolvedTheme, useSettings, useWindowMaterial } from '../backend/hooks';
 import type { AiTestResult, AssistantState, MonitorInfo, Settings, SettingsPatch } from '../shared/types';
 import { DeveloperPage } from './DeveloperPage';
 import { ClipboardPage } from './ClipboardPage';
@@ -12,19 +13,37 @@ import { NotificationsPage } from './NotificationsPage';
 import { CommitText, HotkeyInput, Row, Segmented, Select, Slider, Toggle } from './controls';
 
 type Page = 'appearance' | 'island' | 'music' | 'assistant' | 'notifications' | 'clipboard' | 'screenshot' | 'launcher' | 'connect' | 'developer' | 'about';
-const PAGES: Array<{ id: Page; label: string }> = [
-  { id: 'appearance', label: 'Appearance' },
-  { id: 'island', label: 'Island' },
-  { id: 'music', label: 'Music & lyrics' },
-  { id: 'assistant', label: 'Assistant' },
-  { id: 'notifications', label: 'Notifications' },
-  { id: 'clipboard', label: 'Clipboard' },
-  { id: 'screenshot', label: 'Screenshot' },
-  { id: 'launcher', label: 'Launcher' },
-  { id: 'connect', label: 'Phone' },
-  { id: 'developer', label: 'Developer' },
-  { id: 'about', label: 'About' },
+type PageMeta = { id: Page; label: string; title: string; desc: string; icon: (p: SVGProps<SVGSVGElement>) => JSX.Element };
+/** The sidebar, in three groups. Each page gets one title and a one-line description in its header. */
+const GROUPS: Array<{ label: string; pages: PageMeta[] }> = [
+  {
+    label: 'Island',
+    pages: [
+      { id: 'appearance', label: 'Appearance', title: 'Appearance', desc: 'Theme, accent colour, shape and motion of the island and VEX windows.', icon: PaletteIcon },
+      { id: 'island', label: 'Island', title: 'Island', desc: 'Where the island sits, when it hides, and how it opens.', icon: IslandIcon },
+      { id: 'music', label: 'Music & lyrics', title: 'Music & lyrics', desc: 'What the island shows while something plays, and how lyrics are found and highlighted.', icon: MusicIcon },
+    ],
+  },
+  {
+    label: 'Features',
+    pages: [
+      { id: 'assistant', label: 'Assistant', title: 'Assistant', desc: 'The AI provider and model the assistant uses, and what it may see.', icon: SparkIcon },
+      { id: 'notifications', label: 'Notifications', title: 'Notifications', desc: 'Windows notifications on the island.', icon: BellIcon },
+      { id: 'clipboard', label: 'Clipboard', title: 'Clipboard', desc: 'History of what you copy, kept only on this PC.', icon: ClipboardIcon },
+      { id: 'screenshot', label: 'Screenshot', title: 'Screenshot', desc: 'Capture shortcut, where captures are saved, and what happens after.', icon: CameraIcon },
+      { id: 'launcher', label: 'Launcher', title: 'Launcher', desc: 'The quick launcher: its shortcut and what it searches.', icon: SearchIcon },
+      { id: 'connect', label: 'Phone', title: 'Phone (VEX Connect)', desc: 'Send files between this PC and your phone over your local network.', icon: PhoneIcon },
+    ],
+  },
+  {
+    label: 'System',
+    pages: [
+      { id: 'developer', label: 'Developer', title: 'Developer', desc: 'Measurements and logs for checking how VEX performs on this PC.', icon: CodeIcon },
+      { id: 'about', label: 'About', title: 'About VEX', desc: 'Version and project information.', icon: InfoIcon },
+    ],
+  },
 ];
+const PAGES = GROUPS.flatMap((g) => g.pages);
 
 const KEEP_ALIVE_OPTIONS = [
   { value: '5m', label: '5 minutes' },
@@ -49,20 +68,34 @@ export function SettingsApp() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
+  useWindowMaterial(settings?.appearance.windowMaterial, theme);
+  const meta = PAGES.find((p) => p.id === page) ?? PAGES[0];
 
   if (!settings) return null;
 
   return (
     <div className="settings" data-testid="settings">
       <aside>
-        <h1>VEX</h1>
-        <nav>
-          {PAGES.map((p) => (
-            <button key={p.id} data-active={page === p.id} data-testid={`page-${p.id}`} onClick={() => setPage(p.id)}>{p.label}</button>
+        <h1 className="brand"><span className="brand-mark" aria-hidden /> VEX</h1>
+        <nav aria-label="Settings sections">
+          {GROUPS.map((g) => (
+            <div className="nav-group" key={g.label} role="group" aria-label={g.label}>
+              <div className="nav-label">{g.label}</div>
+              {g.pages.map((p) => (
+                <button key={p.id} data-active={page === p.id} aria-current={page === p.id ? 'page' : undefined} data-testid={`page-${p.id}`} onClick={() => setPage(p.id)}>
+                  <p.icon width={16} height={16} />
+                  <span>{p.label}</span>
+                </button>
+              ))}
+            </div>
           ))}
         </nav>
       </aside>
       <main>
+        <header className="page-head" data-testid="page-head">
+          <h2>{meta.title}</h2>
+          <p className="page-desc">{meta.desc}</p>
+        </header>
         {warnings.map((w) => <div key={w} className="warning" role="alert" data-testid="warning">{w}</div>)}
         {page === 'appearance' && <AppearancePage s={settings} update={update} />}
         {page === 'island' && <IslandPage s={settings} update={update} />}
@@ -92,7 +125,6 @@ function IslandPage({ s, update }: { s: Settings; update: Update }) {
   const set = (p: Partial<Settings['island']>) => update({ island: p });
   return (
     <section>
-      <h2>Island</h2>
       <h3 className="sub" data-testid="group-position">Position</h3>
       <Row label="Display" hint="Which monitor the island appears on.">
         <Select<number> label="Display" testId="monitor" value={i.monitorIndex} onChange={(v) => set({ monitorIndex: v })}
@@ -139,7 +171,6 @@ function MusicPage({ s, update }: { s: Settings; update: Update }) {
   const set = (p: Partial<Settings['music']>) => update({ music: p });
   return (
     <section>
-      <h2>Music &amp; lyrics</h2>
       <Row label="Show album artwork"><Toggle label="Show album artwork" testId="artwork" checked={m.artwork} onChange={(v) => set({ artwork: v })} /></Row>
       <Row label="Show equalizer" hint="Animates while a track is playing. It reflects play state, not the audio signal."><Toggle label="Show equalizer" testId="visualizer" checked={m.visualizer} onChange={(v) => set({ visualizer: v })} /></Row>
       <Row label="Show lyrics"><Toggle label="Show lyrics" testId="lyrics-enabled" checked={m.lyricsEnabled} onChange={(v) => set({ lyricsEnabled: v })} /></Row>
@@ -260,7 +291,6 @@ function AssistantPage({ s, update }: { s: Settings; update: Update }) {
 
   return (
     <section>
-      <h2>Assistant</h2>
       <Row label="Preview the assistant face" hint="Plays the chosen state on the real island.">
         <div className="face-preview">
           <AssistantFace state={shown} size={96} />
@@ -360,13 +390,19 @@ function AssistantPage({ s, update }: { s: Settings; update: Update }) {
 function AboutPage() {
   return (
     <section>
-      <h2>About VEX</h2>
-      <p>VEX is a free Dynamic Island for Windows. Island shell, live Windows media controls, automatic synced lyrics, and an AI assistant (Ollama, OpenAI, Gemini, OpenRouter, Claude).</p>
-      <p className="dim">VEX is an independent project. It is not affiliated with Notchify, Fenn or any other app, and uses none of their code, names or artwork. Settings are stored locally in your user profile. VEX only uses the network for two optional things: the lyrics lookup on LRCLIB (song title, artist, album and length; off in Music & lyrics) and the chat messages you send to the AI provider you choose. A local Ollama keeps chats on this PC. API keys are kept in Windows Credential Manager.</p>
-      <h3>Roadmap</h3>
-      <ul>
-                <li>Milestone 5–7 — AI providers, voice, system actions</li>
-      </ul>
+      <div className="callout">
+        VEX is a free Dynamic Island for Windows: media controls with synced lyrics, Windows notifications, clipboard history, screenshots, widgets, a quick
+        launcher, an AI assistant (Ollama, OpenAI, Gemini, OpenRouter or Claude) and VEX Connect for sending files between this PC and your phone.
+      </div>
+      <h3>Privacy</h3>
+      <p className="dim">
+        Settings are stored locally in your user profile and API keys in Windows Credential Manager. VEX uses the network only for optional things you turn on
+        or start yourself: the lyrics lookup on LRCLIB (song title, artist, album and length), the messages you send to the AI provider you choose (a local
+        Ollama keeps them on this PC), and VEX Connect on your own local network with phones you have paired. Web searches from the launcher open in your
+        browser.
+      </p>
+      <h3>Independent</h3>
+      <p className="dim">VEX is an independent project. It is not affiliated with Notchify, Fenn or any other app, and uses none of their code, names or artwork.</p>
     </section>
   );
 }

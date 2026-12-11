@@ -109,3 +109,27 @@ export function useResolvedTheme(theme: Settings['appearance']['theme'] | undefi
   if (theme === 'dark' || theme === undefined) return 'dark';
   return prefersDark ? 'dark' : 'light';
 }
+
+/**
+ * Mica for a rectangular window (Settings, Hub, Connect). The page stays opaque (`data-material="solid"`) until the
+ * native side confirms Mica is in place, so Windows 10, a failed request or the Solid setting never show through.
+ */
+export function useWindowMaterial(material: Settings['appearance']['windowMaterial'] | undefined, theme: 'dark' | 'light') {
+  const backend = useBackend();
+  useEffect(() => {
+    const root = document.documentElement;
+    if (!material) return;
+    let live = true;
+    backend
+      .windowMaterial(material === 'mica', theme === 'dark')
+      .then((m) => {
+        if (live) root.dataset.material = m;
+      })
+      .catch(() => {
+        if (live) root.dataset.material = 'solid';
+      });
+    return () => {
+      live = false;
+    };
+  }, [backend, material, theme]);
+}

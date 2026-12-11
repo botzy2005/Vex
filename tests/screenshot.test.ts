@@ -121,7 +121,7 @@ describe('island screenshot view', () => {
 import { activePreset, PRESETS } from '../src/settings/presets';
 import { effectiveGlass } from '../src/settings/IslandPreview';
 describe('appearance presets', () => {
-  const base = { theme: 'dark', shape: 'pill', glassOpacity: 0.92, cornerRadius: 26, accentSource: 'artwork', customAccent: '#A5B4FC', motion: 'normal', sizeScale: 1 } as const;
+  const base = { theme: 'dark', shape: 'pill', glassOpacity: 0.92, cornerRadius: 26, accentSource: 'artwork', customAccent: '#A5B4FC', motion: 'normal', sizeScale: 1, windowMaterial: 'mica' } as const;
   it('every preset stays inside the settings ranges and has a valid colour', () => {
     expect(new Set(PRESETS.map((p) => p.id)).size).toBe(PRESETS.length);
     for (const p of PRESETS) {

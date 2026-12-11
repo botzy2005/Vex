@@ -26,7 +26,6 @@ export function DeveloperPage({ s }: { s: Settings }) {
 
   return (
     <section data-testid="dev-page">
-      <h2>Developer</h2>
       <p className="dim">
         Timing for each AI request. Only numbers and the model name are recorded, never your messages, music context or keys, and nothing is saved to disk: it resets when VEX restarts.
       </p>
