@@ -31,6 +31,8 @@ with sync_playwright() as p:
 
     def fresh(data=None, size="l", page=None):
         q = page or pg
+        # let the previous step's debounced save (400 ms) land first, or it can overwrite the data written below
+        q.wait_for_timeout(500)
         q.evaluate("()=>window.__harness.hub.reset()")
         q.evaluate("l=>window.__harness.hub.setLayout(l)", {"version": 1, "widgets": [{"kind": "worldclock", "size": size, "pinned": False}]})
         if data is not None: q.evaluate("d=>localStorage.setItem('islet-test-hub-data:worldclock', JSON.stringify(d))", data)

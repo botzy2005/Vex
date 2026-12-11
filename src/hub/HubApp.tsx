@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { useBackend, useResolvedTheme, useSettings, useSubscription } from '../backend/hooks';
+import { useBackend, useResolvedTheme, useSettings, useSubscription, useWindowMaterial } from '../backend/hooks';
 import { DEFAULT_ACCENT, onAccent, readableAccent } from '../island/accent';
 import type { HubLayout, HubPlaced, WidgetDef } from '../shared/types';
 import { ChevronLeftIcon, ChevronRightIcon, CheckIcon, CloseIcon, GridIcon, GripIcon, PinFilledIcon, PinOutlineIcon, PlusIcon, ResetIcon, SlidersIcon } from './icons';
@@ -45,6 +45,7 @@ export function HubApp() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
+  useWindowMaterial(settings?.appearance.windowMaterial, theme);
 
   const defs = useMemo(() => new Map(catalog.map((d) => [d.id, d])), [catalog]);
 
@@ -166,6 +167,8 @@ export function HubApp() {
 
   const shown: HubLayout | null = useMemo(() => (layout && drag ? moveWidget(layout, drag.kind, drag.target) : layout), [layout, drag]);
   const available = catalog.filter((d) => !layout || !has(layout, d.id));
+  // A nearly empty board suggests widgets in place, so a new Hub is not one lonely card. Nothing is added by itself.
+  const suggestions = layout && layout.widgets.length > 0 && layout.widgets.length < 3 && !customise && !gallery ? available.filter((d) => d.id !== 'welcome').slice(0, 6) : [];
   const reduced = a?.motion === 'off';
 
   return (
@@ -198,10 +201,11 @@ export function HubApp() {
               </button>
             )
           )}
-          <button className="hub-btn" data-testid="hub-add" aria-expanded={gallery} onClick={() => setGallery((g) => !g)}>
+          {/* One accent button at a time: Add widget normally, Done while customising. */}
+          <button className={customise ? 'hub-btn' : 'hub-btn primary'} data-testid="hub-add" aria-expanded={gallery} onClick={() => setGallery((g) => !g)}>
             <PlusIcon /> Add widget
           </button>
-          <button className="hub-btn primary" data-testid="hub-customise" aria-pressed={customise} onClick={() => { setCustomise((c) => !c); setConfirmReset(false); }}>
+          <button className={customise ? 'hub-btn primary' : 'hub-btn'} data-testid="hub-customise" aria-pressed={customise} onClick={() => { setCustomise((c) => !c); setConfirmReset(false); }}>
             {customise ? <CheckIcon /> : <SlidersIcon />} {customise ? 'Done' : 'Customise'}
           </button>
         </div>
@@ -330,6 +334,26 @@ export function HubApp() {
               );
             })}
           </div>
+          {suggestions.length > 0 && (
+            <section className="hub-suggest" data-testid="hub-suggest" aria-label="Suggested widgets">
+              <h2 className="hub-suggest-title">Add to your dashboard</h2>
+              <div className="hub-suggest-grid">
+                {suggestions.map((d) => {
+                  const Icon = entryOf(d.id)?.icon ?? GridIcon;
+                  return (
+                    <button key={d.id} type="button" className="suggest" data-testid="suggest-item" data-kind={d.id} aria-label={`Add ${d.title}`} onClick={() => doAdd(d)}>
+                      <span className="gal-icon"><Icon width={18} height={18} /></span>
+                      <span className="gal-text">
+                        <span className="gal-title">{d.title}</span>
+                        <span className="gal-desc">{d.description}</span>
+                      </span>
+                      <PlusIcon />
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
         </main>
       </div>
 

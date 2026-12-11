@@ -192,6 +192,8 @@ pub fn open_window(app: &AppHandle, focus: Option<&str>) -> tauri::Result<()> {
     };
     WebviewWindowBuilder::new(app, HUB, WebviewUrl::App(url.into()))
         .title("VEX Widgets")
+        // transparent so Mica can show through on Windows 11; the page paints an opaque background otherwise
+        .transparent(true)
         .inner_size(980.0, 680.0)
         .min_inner_size(640.0, 480.0)
         .center()

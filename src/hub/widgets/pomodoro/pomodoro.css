@@ -1,4 +1,4 @@
-.pomo { position: relative; display: flex; flex-direction: column; gap: 8px; height: 100%; min-height: 0; --pomo: var(--accent); }
+.pomo { position: relative; display: flex; flex-direction: column; gap: 8px; height: 100%; min-height: 0; --pomo: var(--accent); container: pomo / size; }
 .pomo[data-phase='short'] { --pomo: var(--vex-ok); }
 .pomo[data-phase='long'] { --pomo: var(--vex-info); }
 .pomo-main { display: flex; align-items: center; gap: 14px; flex: 1; min-height: 0; }
@@ -16,7 +16,14 @@
 .pomo-dots i { width: 9px; height: 9px; border-radius: 50%; background: var(--vex-elevated); box-shadow: inset 0 0 0 1px var(--vex-line); }
 .pomo-dots i[data-on='true'] { background: var(--pomo); box-shadow: none; }
 .pomo-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.hub-btn.primary { background: var(--pomo); color: var(--on-accent); border-color: transparent; }
+.pomo .hub-btn.primary { background: var(--pomo); color: var(--on-accent); border-color: transparent; }
+/* Customise mode adds a size row and leaves the timer less height: drop the session dots and shrink the
+   numerals so nothing overlaps the ring or gets clipped. */
+@container pomo (max-height: 95px) {
+  .pomo-dots { display: none; }
+  .pomo-time { font-size: var(--fs-lg); }
+  .pomo-side { gap: 6px; }
+}
 .pomo-foot { display: flex; justify-content: space-between; gap: 8px; font-size: var(--fs-sm); color: var(--vex-text-dim); flex: none; }
 .pomo-notice { color: var(--pomo); }
 .pomo-error { font-size: var(--fs-sm); color: var(--vex-danger); }

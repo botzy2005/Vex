@@ -1,6 +1,10 @@
 /* VEX Widgets Hub. Shared design tokens; animates only opacity and transform; nothing animates while idle. */
 html, body, #root { margin: 0; height: 100%; }
 body { background: var(--vex-bg); color: var(--vex-text); font-family: var(--font); font-size: var(--fs-md); -webkit-font-smoothing: antialiased; }
+/* Mica (Windows 11, set only once confirmed): the backdrop shows through the header; the board keeps a light veil. */
+html[data-material='mica'] body { background: transparent; }
+html[data-material='mica'] .hub-main { background: color-mix(in srgb, var(--vex-bg) 62%, transparent); }
+html[data-material='mica'] .hub-gallery { background: color-mix(in srgb, var(--vex-bg) 80%, transparent); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 .hub { height: 100%; display: flex; flex-direction: column; min-width: 0; position: relative; }
@@ -13,14 +17,14 @@ body { background: var(--vex-bg); color: var(--vex-text); font-family: var(--fon
 
 .hub-btn {
   display: inline-flex; align-items: center; gap: 6px; height: var(--ctl-md); padding: 0 12px; border-radius: var(--r-sm); cursor: pointer;
-  border: 1px solid var(--vex-line); background: var(--vex-surface); color: var(--vex-text); font: inherit; font-size: var(--fs-md);
+  border: 0; background: var(--vex-fill); color: var(--vex-text); font: inherit; font-size: var(--fs-md); font-weight: var(--fw-medium);
   transition: background var(--d-micro) var(--ease-std), transform var(--d-micro) var(--ease-std);
 }
-.hub-btn:hover:not(:disabled) { background: var(--vex-elevated); }
+.hub-btn:hover:not(:disabled) { background: var(--vex-fill-strong); }
 .hub-btn:active:not(:disabled) { transform: scale(0.97); }
 .hub-btn:disabled { opacity: 0.5; cursor: default; }
 .hub-btn.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; font-weight: var(--fw-medium); }
-.hub-btn.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.07); }
+.hub-btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, var(--vex-text)); }
 .hub-btn.danger { color: var(--vex-danger); }
 .icon-btn { width: var(--ctl-sm); height: var(--ctl-sm); display: inline-grid; place-items: center; border: 0; border-radius: var(--r-xs); background: transparent; color: var(--vex-text-dim); cursor: pointer; transition: background var(--d-micro) var(--ease-std), color var(--d-micro) var(--ease-std); }
 .icon-btn:hover:not(:disabled) { background: var(--vex-elevated); color: var(--vex-text); }
@@ -42,17 +46,17 @@ body { background: var(--vex-bg); color: var(--vex-text); font-family: var(--fon
 
 .card {
   display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; background: var(--vex-surface);
-  border: 1px solid var(--vex-line); border-radius: var(--r-lg); box-shadow: var(--shadow-1); outline: none;
+  border: 1px solid var(--vex-line); border-radius: var(--r-lg); outline: none;
   transition: transform var(--d-content) var(--ease-out), opacity var(--d-micro) var(--ease-std);
 }
 .card[data-dragging='true'] { opacity: 0.35; }
 .card[data-flash='true'] { animation: card-flash 900ms var(--ease-out); }
 @keyframes card-flash { 0% { transform: scale(1); } 25% { transform: scale(1.025); } 100% { transform: scale(1); } }
-.hub[data-customise='true'] .card { border-style: dashed; border-color: color-mix(in srgb, var(--accent) 40%, var(--vex-line)); }
+.hub[data-customise='true'] .card { border-style: dashed; border-color: var(--vex-line-strong); }
 .hub[data-customise='true'] .card:focus-visible { border-style: solid; }
 .card-head { display: flex; align-items: center; gap: 6px; padding: 8px 8px 4px 14px; color: var(--vex-text-dim); flex: none; min-height: 34px; }
 .hub[data-customise='true'] .card-head { padding-left: 6px; }
-.card-title { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semi); letter-spacing: 0.04em; text-transform: uppercase; color: var(--vex-text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-title { margin: 0; font-size: var(--fs-md); font-weight: var(--fw-semi); color: var(--vex-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .spacer { flex: 1; }
 .grip { width: 22px; height: var(--ctl-sm); display: grid; place-items: center; border: 0; background: transparent; color: var(--vex-text-faint); cursor: grab; border-radius: var(--r-xs); touch-action: none; }
 .grip:hover { color: var(--vex-text); background: var(--vex-elevated); }
@@ -72,6 +76,22 @@ body { background: var(--vex-bg); color: var(--vex-text); font-family: var(--fon
 .welcome b { color: var(--vex-text); font-weight: var(--fw-medium); }
 
 .hub-empty { display: grid; justify-items: center; gap: 8px; padding: 70px 0; color: var(--vex-text-dim); text-align: center; }
+.hub-empty > svg { padding: 10px; border-radius: var(--r-md); background: var(--vex-fill); }
+
+/* Suggestions on a nearly empty board: one click adds a widget; nothing is added by itself. */
+.hub-suggest { margin-top: var(--sp-5); }
+.hub-suggest-title { margin: 0 0 var(--sp-2); font-size: var(--fs-lg); font-weight: var(--fw-semi); }
+.hub-suggest-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--sp-2); }
+.suggest {
+  all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--r-md); cursor: pointer;
+  background: var(--vex-surface); box-shadow: inset 0 0 0 1px var(--vex-line); color: var(--vex-text);
+  transition: background var(--d-micro) var(--ease-std), transform var(--d-micro) var(--ease-out);
+}
+.suggest:hover { background: var(--vex-elevated); }
+.suggest:active { transform: scale(0.99); }
+.suggest:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.suggest > svg { flex: none; color: var(--vex-text-dim); }
+.suggest .gal-title, .suggest .gal-desc { display: block; }
 .he-title { font-size: var(--fs-lg); font-weight: var(--fw-semi); color: var(--vex-text); }
 
 /* gallery drawer */
@@ -79,7 +99,7 @@ body { background: var(--vex-bg); color: var(--vex-text); font-family: var(--fon
 @keyframes gal-in { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: none; } }
 .gal-head { display: flex; align-items: center; justify-content: space-between; font-weight: var(--fw-semi); }
 .gal-item { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: var(--r-md); background: var(--vex-surface); border: 1px solid var(--vex-line); }
-.gal-icon { width: 34px; height: 34px; display: grid; place-items: center; border-radius: var(--r-sm); background: var(--vex-elevated); color: var(--accent); flex: none; }
+.gal-icon { width: 34px; height: 34px; display: grid; place-items: center; border-radius: var(--r-sm); background: var(--vex-fill); color: var(--vex-text-dim); flex: none; }
 .gal-text { flex: 1; min-width: 0; }
 .gal-title { font-weight: var(--fw-medium); }
 .gal-desc { font-size: var(--fs-sm); color: var(--vex-text-dim); margin-top: 2px; line-height: 1.35; }
