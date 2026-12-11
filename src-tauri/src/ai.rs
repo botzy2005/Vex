@@ -972,7 +972,10 @@ mod tests {
     #[test]
     fn stop_cancels_mid_stream_and_keeps_the_partial_reply() {
         let (port, _) = serve(Arc::new(|_| {
-            reply(200, &[(0, &ndjson("first ", false)), (400, &ndjson("second ", false)), (400, &ndjson("third", false)), (0, &ndjson("", true))])
+            // the gap before "second" must sit well inside STOP_GRACE (400 ms): this test is about a stop the worker
+            // notices on the next chunk; a stop while the stream is silent for longer is the test further down. With
+            // the gap equal to the grace, a slow CI machine sometimes took the "gave up waiting" path instead.
+            reply(200, &[(0, &ndjson("first ", false)), (100, &ndjson("second ", false)), (400, &ndjson("third", false)), (0, &ndjson("", true))])
         }));
         let h = harness();
         let cfg = cfg(AiProvider::Ollama, port, "m");
