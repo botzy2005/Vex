@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useBackend, useResolvedTheme, useSettings, useSubscription } from '../backend/hooks';
+import { useBackend, useResolvedTheme, useSettings, useSubscription, useWindowMaterial } from '../backend/hooks';
 import type { ConnectDevice, ConnectPairing, ConnectStatus } from '../shared/types';
 import { SaveFolder, TransfersPanel } from './Transfers';
 
@@ -110,10 +110,10 @@ function DeviceRow({ d, run }: { d: ConnectDevice; run: (f: () => Promise<void>)
           </>
         ) : (
           <>
-            <button className="cx-btn" data-testid="cx-rename" onClick={() => setEditing(true)}>Rename</button>
+            <button className="cx-btn quiet" data-testid="cx-rename" onClick={() => setEditing(true)}>Rename</button>
             <button className="cx-btn primary" data-testid="cx-send" disabled={!d.connected} title={d.connected ? 'Choose files to send to this phone' : 'Connect the phone first: open VEX Connect on it'} onClick={() => run(() => backend.connectPickAndSend(d.id))}>Send files…</button>
-            {d.connected && <button className="cx-btn" data-testid="cx-disconnect" onClick={() => run(() => backend.connectDisconnectDevice(d.id))}>Disconnect</button>}
-            <button className="cx-btn danger" data-testid="cx-remove" onClick={() => setConfirmRemove(true)}>Remove</button>
+            {d.connected && <button className="cx-btn quiet" data-testid="cx-disconnect" onClick={() => run(() => backend.connectDisconnectDevice(d.id))}>Disconnect</button>}
+            <button className="cx-btn quiet danger" data-testid="cx-remove" onClick={() => setConfirmRemove(true)}>Remove</button>
           </>
         )}
       </div>
@@ -127,6 +127,7 @@ export function ConnectApp() {
   const [status, setStatus] = useState<ConnectStatus | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const theme = useResolvedTheme(settings?.appearance.theme);
+  useWindowMaterial(settings?.appearance.windowMaterial, theme);
 
   // Follow the appearance scheme like every other VEX window (it used to stay dark under Daylight).
   useEffect(() => {
@@ -156,9 +157,12 @@ export function ConnectApp() {
           <h1>VEX Connect</h1>
           <div className="cx-dim cx-small" data-testid="cx-name">This PC appears as “{status.name}”</div>
         </div>
-        <button role="switch" aria-checked={on} aria-label="Turn on VEX Connect" className="cx-toggle" data-on={on} data-testid="cx-enabled" onClick={() => void update({ connect: { enabled: !on } })}>
-          <span />
-        </button>
+        <label className="cx-switch">
+          <span className="cx-switch-label" data-testid="cx-enabled-label">{on ? 'On' : 'Off'}</span>
+          <button role="switch" aria-checked={on} aria-label="Turn on VEX Connect" className="cx-toggle" data-on={on} data-testid="cx-enabled" onClick={() => void update({ connect: { enabled: !on } })}>
+            <span />
+          </button>
+        </label>
       </header>
 
       {err && <div className="cx-notice" role="alert" data-testid="cx-error">{err}</div>}
@@ -171,8 +175,9 @@ export function ConnectApp() {
       ) : (
         <>
           {status.error && <div className="cx-notice" role="alert" data-testid="cx-status-error">{status.error}</div>}
-          <p className="cx-dim cx-small" data-testid="cx-listening">
-            {status.listening ? `Listening on your network (port ${status.port})${status.addresses.length ? ` · ${status.addresses.join(', ')}` : ''}` : 'Not listening'}
+          <p className="cx-status cx-small" data-testid="cx-listening" data-on={status.listening}>
+            <span className="cx-dot" data-on={status.listening} aria-hidden="true" />
+            <span>{status.listening ? `Listening on your network (port ${status.port})${status.addresses.length ? ` · ${status.addresses.join(', ')}` : ''}` : 'Not listening'}</span>
           </p>
           {status.pairing ? (
             <PairingCard p={status.pairing} run={run} />

@@ -216,6 +216,8 @@ pub fn open_window(app: &AppHandle) -> tauri::Result<()> {
         .title("VEX Connect")
         .inner_size(560.0, 720.0)
         .min_inner_size(440.0, 520.0)
+        // transparent so Windows 11 Mica can show through (the page stays opaque until Mica is confirmed)
+        .transparent(true)
         .center()
         .build()?;
     Ok(())

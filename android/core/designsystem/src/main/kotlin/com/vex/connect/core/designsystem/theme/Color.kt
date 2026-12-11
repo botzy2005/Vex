@@ -7,7 +7,10 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
-/** Colours that Material 3's scheme has no slot for. Values mirror the VEX Desktop tokens (src/styles/tokens.css). */
+/**
+ * Colours that Material 3's scheme has no slot for. Values mirror the VEX Desktop tokens (src/styles/tokens.css); the
+ * Daylight greys and status colours were darkened there for contrast and follow here (see ContrastTest).
+ */
 @Immutable
 data class VexExtras(
     val elevated: Color,
@@ -36,10 +39,10 @@ internal val DarkExtras = VexExtras(
 internal val LightExtras = VexExtras(
     elevated = Color(0xFFECEEF3),
     line = Color(0x1A000000),
-    textDim = Color(0xFF5B6070),
-    textFaint = Color(0xFF8A8F9D),
-    ok = Color(0xFF1F8A5B),
-    warn = Color(0xFFB7791F),
+    textDim = Color(0xFF565B6B),
+    textFaint = Color(0xFF767B8A),
+    ok = Color(0xFF1A7F53),
+    warn = Color(0xFF9A6210),
     brandStart = Color(0xFF4F86E8),
     brandEnd = Color(0xFF8B5CF0),
 )
@@ -73,21 +76,21 @@ internal val LightScheme: ColorScheme = lightColorScheme(
     onPrimary = Color(0xFFFFFFFF),
     primaryContainer = Color(0xFFE0E4FF),
     onPrimaryContainer = Color(0xFF1B2160),
-    secondary = Color(0xFF5B6070),
+    secondary = Color(0xFF565B6B),
     onSecondary = Color(0xFFFFFFFF),
     background = Color(0xFFF3F4F7),
     onBackground = Color(0xFF17181D),
     surface = Color(0xFFFFFFFF),
     onSurface = Color(0xFF17181D),
     surfaceVariant = Color(0xFFECEEF3),
-    onSurfaceVariant = Color(0xFF5B6070),
+    onSurfaceVariant = Color(0xFF565B6B),
     surfaceContainerLowest = Color(0xFFFFFFFF),
     surfaceContainerLow = Color(0xFFF8F9FB),
     surfaceContainer = Color(0xFFFFFFFF),
     surfaceContainerHigh = Color(0xFFF1F2F6),
     surfaceContainerHighest = Color(0xFFECEEF3),
-    outline = Color(0xFF8A8F9D),
+    outline = Color(0xFF767B8A),
     outlineVariant = Color(0x1A000000),
-    error = Color(0xFFC9362D),
+    error = Color(0xFFC4352C),
     onError = Color(0xFFFFFFFF),
 )
