@@ -91,6 +91,19 @@ Mutation checks: two checks were confirmed to fail when the old behaviour was pu
   started.
 * Restoring even-per-letter timing fails the halfway check ("WWiii": 27.9 px against 18.2 px).
 
+## Verification (automated only)
+
+* Local, on commit `9681572`:
+  * Playwright: 32 of 32 suites, 823 of 823 checks.
+  * vitest: 393 passed.
+  * `tsc`: clean.
+  * Rust: `cargo test --workspace` 542 passed, including `vex-core` 353 and both Stage 3b regression tests.
+* Windows CI 48882634933 succeeded. It ran typecheck, vitest, the Rust workspace and the media smoke test, and built
+  the installer (artifact `vex-windows-installer`).
+* Android CI 48882635039 succeeded: unit tests and APK, run because `Cargo.lock` changed.
+* Stage 3b code is unchanged: `media.rs`, `media_timing.rs`, `hooks.ts`, `useLyrics.ts` and `lrc.ts` have no diff
+  since `c4643d6`, and `SEEK_TOLERANCE_MS` is still 250.
+
 ## Known limitations
 
 * **Coverage:** word timing exists only where LRCLIB has a word-synced upload of the same recording, matched by
