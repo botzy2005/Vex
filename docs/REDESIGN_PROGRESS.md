@@ -37,7 +37,7 @@ Each stage: one commit, tests, Windows CI green, a short report with before/afte
 | 6 | Widgets Hub: Mica, one accent, suggestions, card titles, Pomodoro CSS leak fix | Done (see git log), needs device test (Mica on Windows 11) |
 | 7 | AI Assistant: provider picker, growing composer, copy, one error at a time, no voice button | Done (see git log), needs device test |
 | 8 | VEX Connect: Windows window (Mica, switch, one accent per phone); Android Daylight colours + contrast test | Done (see git log), needs device tests (Mica; phone) |
-| 9 | Utilities: screenshot editor, clipboard, Quick Launcher full redesign | Pending |
+| 9 | Utilities: Quick Launcher full redesign, screenshot editor (one accent, one stylesheet layer), clipboard rows | Done (see git log), needs device test |
 | 10 | Final QA and optimisation | Pending |
 
 ## Stage 3b inputs needed from the user
@@ -53,4 +53,5 @@ buffering moment if possible, turn off, and share the CSV files (Show file).
 * Stage 5: Settings window with Mica on Windows 11 (and the solid fallback).
 * Stage 6: Widgets Hub with Mica on Windows 11.
 * Stage 7: assistant chat on the laptop with a real provider (picker, composer, copy).
+* Stage 9: Quick Launcher, screenshot editor and clipboard on the laptop.
 * Stage 8: VEX Connect window with Mica on Windows 11, and the Android app's colours on the OnePlus Nord CE 3 Lite.

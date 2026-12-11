@@ -95,7 +95,7 @@ function ClipRow({ item, copied, onCopy, onPin, onDelete }: { item: ClipboardIte
     <div className="clip-item" data-testid="clip-item" data-kind={item.kind} data-pinned={item.pinned}>
       <button className="clip-main" onClick={onCopy} title="Copy back to the clipboard" data-testid="clip-copy">
         {item.kind === 'image' && item.thumb ? <img className="clip-thumb" src={item.thumb} alt="Copied image" /> : <span className="clip-preview">{item.preview || '(empty)'}</span>}
-        <span className="clip-meta">{copied ? 'Copied' : describeItem(item)}</span>
+        <span className="clip-meta">{copied ? 'Copied' : item.pinned ? `Pinned · ${describeItem(item)}` : describeItem(item)}</span>
       </button>
       <button className="icon-btn small" aria-label={item.pinned ? 'Unpin entry' : 'Pin entry'} aria-pressed={item.pinned} data-active={item.pinned} title={item.pinned ? 'Unpin' : 'Pin'} data-testid="clip-pin" onClick={onPin}>
         <PinIcon width={13} height={13} />

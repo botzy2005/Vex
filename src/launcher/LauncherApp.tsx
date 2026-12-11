@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { useBackend, useResolvedTheme, useSettings } from '../backend/hooks';
 import { DEFAULT_ACCENT, onAccent, readableAccent } from '../island/accent';
 import type { AiEvent, LauncherAiInfo, LauncherAction, LauncherRow, LauncherSearchResult } from '../shared/types';
-import { kindLabel, RowGlyph, SearchIcon, Spinner, StarIcon } from './icons';
+import { Markdown } from '../assistant/Markdown';
+import { kindLabel, RowGlyph, SearchIcon, SparkleGlyph, Spinner, StarIcon } from './icons';
 
 const EMPTY: LauncherSearchResult = { rows: [], appsLoading: false, filesLoading: false };
 const EXIT_MS = 120;
@@ -74,6 +75,18 @@ function present(row: LauncherRow, ai: LauncherAiInfo | null): LauncherRow {
   if (a?.type === 'ai' && ai && !ai.ready) return { ...row, available: false, reason: ai.problem ?? 'AI is not set up.' };
   return row;
 }
+
+/** What Enter does on a row, shown on the selected row and in the footer. */
+function enterLabel(row: LauncherRow): string {
+  if (row.category === 'app' || row.category === 'file' || row.category === 'folder') return 'Open';
+  if (row.category === 'ai') return 'Ask';
+  if (row.category === 'web') return 'Search';
+  const t = row.target.type === 'command' ? row.target.action.type : '';
+  return t === 'calc' || t === 'time' || t === 'date' ? 'Copy' : 'Run';
+}
+
+/** Examples on the empty launcher; choosing one types it into the search box. */
+const TRIES = ['calc 245 * 18', 'open downloads', 'search cybersecurity'];
 
 const AI_NAMES: Record<string, string> = { ask: 'Ask', explain: 'Explain', summarize: 'Summarise', rewrite: 'Rewrite', translate: 'Translate' };
 
@@ -385,8 +398,7 @@ export function LauncherApp() {
     const h: string[][] = [['↑↓', 'Move']];
     if (sel?.category === 'app') h.push(['↵', 'Open'], ['Ctrl P', sel.pinned ? 'Unpin' : 'Pin']);
     else if (sel?.category === 'file' || sel?.category === 'folder') h.push(['↵', 'Open'], ['⇧↵', 'Show in folder']);
-    else if (sel?.category === 'ai') h.push(['↵', 'Ask']);
-    else if (sel) h.push(['↵', 'Run']);
+    else if (sel) h.push(['↵', enterLabel(sel)]);
     h.push(['Esc', 'Close']);
     return h;
   })();
@@ -429,6 +441,7 @@ export function LauncherApp() {
           />
           {q !== '' && query !== resultQuery && <Spinner />}
         </div>
+        <div className="lx-rule" aria-hidden="true" />
 
         {ai ? (
           <AiPanel ai={ai} info={aiInfo} onBack={stopAi} onCopy={() => void copy(ai.answer, 'Answer')} />
@@ -494,6 +507,9 @@ export function LauncherApp() {
                       Show in folder
                     </button>
                   )}
+                  <span className="lx-enter" aria-hidden="true" data-testid={i === selected ? 'lx-enter' : undefined}>
+                    {enterLabel(row)} <kbd>↵</kbd>
+                  </span>
                 </div>
               </div>
             ))}
@@ -502,9 +518,23 @@ export function LauncherApp() {
               <div className="lx-empty" data-testid="lx-empty">
                 <strong>Search your PC</strong>
                 <span>Start typing to find apps and files, or try a command:</span>
-                <code>calc 245 * 18</code>
-                <code>open downloads</code>
-                <code>search cybersecurity</code>
+                <span className="lx-tries">
+                  {TRIES.map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      className="lx-try"
+                      data-testid="lx-try"
+                      onClick={() => {
+                        setQuery(t);
+                        setSelected(0);
+                        inputRef.current?.focus();
+                      }}
+                    >
+                      {t}
+                    </button>
+                  ))}
+                </span>
                 <span className="lx-dim">Pin apps with Ctrl+P and they will appear here.</span>
               </div>
             )}
@@ -521,11 +551,6 @@ export function LauncherApp() {
         )}
 
         <div className="lx-foot">
-          <div className="lx-keys" data-testid="lx-keys">
-            {hint.map(([k, t]) => (
-              <span key={t}><kbd>{k}</kbd> {t}</span>
-            ))}
-          </div>
           <div className="lx-state">
             {status && (
               <span className="lx-status" data-kind={status.kind} role={status.kind === 'error' ? 'alert' : 'status'} data-testid="lx-status">
@@ -535,6 +560,11 @@ export function LauncherApp() {
             {!status && (result.appsLoading || result.filesLoading) && (
               <span className="lx-dim" data-testid="lx-indexing"><Spinner /> {result.appsLoading ? 'Finding apps…' : 'Indexing files…'}</span>
             )}
+          </div>
+          <div className="lx-keys" data-testid="lx-keys">
+            {hint.map(([k, t]) => (
+              <span key={t}>{t} <kbd>{k}</kbd></span>
+            ))}
           </div>
         </div>
       </div>
@@ -547,13 +577,13 @@ function AiPanel({ ai, info, onBack, onCopy }: { ai: AiState; info: LauncherAiIn
   return (
     <div className="lx-ai" data-testid="lx-ai" data-state={ai.state}>
       <div className="lx-ai-head">
-        <span className="lx-ai-kind">{AI_NAMES[ai.kind] ?? 'Ask'}</span>
+        <span className="lx-ai-kind"><SparkleGlyph />{AI_NAMES[ai.kind] ?? 'Ask'}</span>
         {info && <span className="lx-chip" data-testid="lx-ai-provider">{info.provider} · {info.model || 'no model'}</span>}
         {busy && <Spinner />}
       </div>
       <div className="lx-ai-prompt" title={ai.text}>{ai.text}</div>
       <div className="lx-ai-body" aria-live="polite" data-testid="lx-ai-answer">
-        {ai.answer || (busy ? <span className="lx-dim">Waiting for the model…</span> : null)}
+        {ai.answer ? <Markdown text={ai.answer} /> : busy ? <span className="lx-dim">Waiting for the model…</span> : null}
       </div>
       {ai.state === 'error' && (
         <div className="lx-ai-error" role="alert" data-testid="lx-ai-error">{ai.error}</div>

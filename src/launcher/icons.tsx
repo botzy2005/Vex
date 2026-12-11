@@ -39,6 +39,9 @@ const sparkle = svg(<path d="M12 3.5 13.8 9l5.7 1.8-5.7 1.8L12 18.500l-1.800-5.9
 const note = svg(<><path d="M6 4.500h12v15H6z" /><path d="M9 9h6M9 12.500h6M9 16h3.500" /></>);
 const timer = svg(<><circle cx="12" cy="13" r="7" /><path d="M12 9.500V13l2.200 1.500M9.500 3.500h5" /></>);
 
+/** The AI mark, for the answer view's heading. */
+export const SparkleGlyph = () => sparkle;
+
 const FILE_GLYPH: Record<string, ReactNode> = { folder, document: doc, image, video, audio, archive, code, other };
 
 export function RowGlyph({ row }: { row: LauncherRow }) {

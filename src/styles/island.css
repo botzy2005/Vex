@@ -616,3 +616,14 @@ html[data-backend='test'] body::after {
 .stage .vx-btn[data-variant='quiet'] { background: transparent; color: var(--fg-dim); }
 .stage .vx-btn[data-variant='quiet']:hover:not(:disabled) { background: var(--chip); color: var(--fg); }
 .stage .vx-btn[data-variant='primary'] { background: var(--accent); color: var(--on-accent); }
+
+/* ---------- Clipboard (redesign stage 9): rows instead of boxed cards; actions appear on hover or keyboard focus ---------- */
+.clip-list { gap: 2px; }
+.clip-item { box-shadow: none; background: transparent; padding: 4px 4px 4px 10px; }
+.clip-item:hover, .clip-item:focus-within { background: var(--chip); }
+.clip-item[data-pinned='true'] { box-shadow: none; background: var(--chip); }
+.clip-item[data-pinned='true']:hover, .clip-item[data-pinned='true']:focus-within { background: var(--chip-strong); }
+.clip-item .icon-btn { opacity: 0; transition: opacity var(--d-micro) var(--ease-std), background var(--d-micro) var(--ease-std); }
+.clip-item:hover .icon-btn, .clip-item:focus-within .icon-btn, .clip-item .icon-btn[data-active='true'] { opacity: 1; }
+.clip-item .icon-btn[data-active='true'] { color: var(--fg); }
+.clip-item[data-pinned='true'] .clip-meta { color: var(--fg-dim); }
