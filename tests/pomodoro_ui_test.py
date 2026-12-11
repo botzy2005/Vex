@@ -119,12 +119,18 @@ with sync_playwright() as p:
         # the Hub window closes, the native timer keeps running and ends
         pg.goto(BASE + "/index.html"); pg.wait_for_selector('[data-testid="island"]'); pg.wait_for_timeout(300)
         H("expire(undefined, 600000)"); pg.wait_for_timeout(300)
+        # the session is counted on the local day it ended (10 minutes ago), which is yesterday just after midnight
+        same_day = pg.evaluate("()=>new Date().toDateString()===new Date(Date.now()-600000).toDateString()")
+        today = "Today: 1 focus session" if same_day else "Today: 0 focus sessions"
         assert [t["state"] for t in mine()] == ["finished"]
         pg.goto(BASE + "/hub.html"); pg.wait_for_selector('[data-testid="widget-pomodoro"]'); pg.wait_for_timeout(900)
-        expect(T("pomo-phase")).to_have_text("Short break"); expect(T("pomo-today")).to_have_text("Today: 1 focus session")
+        expect(T("pomo-phase")).to_have_text("Short break"); expect(T("pomo-today")).to_have_text(today)
         assert state() == "idle" and len(mine()) == 1, (state(), mine())
+        if not same_day:
+            day = pg.evaluate("()=>{const d=new Date(Date.now()-600000);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}")
+            assert stored().get("history", {}).get(day) == 1, ("counted once, on the day it ended", stored().get("history"))
         pg.reload(); pg.wait_for_selector('[data-testid="widget-pomodoro"]'); pg.wait_for_timeout(700)
-        expect(T("pomo-today")).to_have_text("Today: 1 focus session")
+        expect(T("pomo-today")).to_have_text(today)
     check("a phase that ended while the Hub was closed is counted once when it opens", ended_while_hub_closed)
 
     def survives_reload_running():
