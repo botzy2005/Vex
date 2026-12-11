@@ -334,6 +334,10 @@ def main():
             expect(page.locator('[data-testid="chat-error"]')).to_contain_text("Choose a model")
             assert page.locator('[data-testid="msg-user"]').count() == 0, "a refused message must not be stored"
             assert page.locator('[data-testid="assistant-input"]').input_value() == "hello", "the text must be kept"
+            # one message at a time (stage 7): the error carries the way to Settings, so the setup hint waits until it is dismissed
+            expect(page.locator('[data-testid="chat-error"]')).to_contain_text("Open Settings")
+            expect(page.locator('[data-testid="setup-hint"]')).to_have_count(0)
+            page.locator('[data-testid="chat-error"] >> text=Dismiss').click()
             expect(page.locator('[data-testid="setup-hint"]')).to_be_visible()
         check("unconfigured assistant refuses honestly, stores nothing and keeps your text", not_configured)
 

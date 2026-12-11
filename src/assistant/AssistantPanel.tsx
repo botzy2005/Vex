@@ -1,21 +1,18 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import type { AssistantHook } from '../backend/hooks';
 import type { AiProvider, ChatMessage, ContextPayload, Settings } from '../shared/types';
-import { ClockIcon, MicIcon, PlusIcon, SendIcon, StopIcon, TrashIcon } from '../island/icons';
+import { CheckIcon, ClipboardIcon, ClockIcon, PlusIcon, SendIcon, StopIcon, TrashIcon } from '../island/icons';
 import { PanelHeader } from '../island/PanelHeader';
 import { AssistantFace } from './AssistantFace';
 import { detectContextRequest, type ContextWants } from './context';
 import { Markdown } from './Markdown';
+import { PROVIDER_NAMES, ProviderMenu } from './ProviderMenu';
 import type { ChatHook } from './useChat';
 
-export const PROVIDER_NAMES: Record<AiProvider, string> = {
-  ollama: 'Ollama',
-  openai: 'OpenAI',
-  gemini: 'Gemini',
-  claude: 'Claude',
-  openrouter: 'OpenRouter',
-  'openai-compatible': 'Custom server',
-};
+export { PROVIDER_NAMES };
+
+/** The composer grows with its text up to this many lines, then scrolls. */
+const COMPOSER_MAX_LINES = 4;
 
 const timeLabel = (ms: number) => {
   const d = new Date(ms);
@@ -23,6 +20,24 @@ const timeLabel = (ms: number) => {
   const hm = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   return d.toDateString() === today.toDateString() ? hm : `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${hm}`;
 };
+
+function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1400);
+    } catch {
+      /* clipboard may be unavailable; the text can still be selected */
+    }
+  };
+  return (
+    <button type="button" className="msg-copy" aria-label={copied ? 'Copied' : 'Copy answer'} title={copied ? 'Copied' : 'Copy answer'} data-testid="copy-msg" data-copied={copied || undefined} onClick={copy}>
+      {copied ? <CheckIcon width={12} height={12} /> : <ClipboardIcon width={12} height={12} />}
+    </button>
+  );
+}
 
 function Bubble({ m }: { m: ChatMessage }) {
   return (
@@ -32,6 +47,7 @@ function Bubble({ m }: { m: ChatMessage }) {
         {m.contextLabel && <span className="ctx-chip" title="This was sent to the model along with your message" data-testid="ctx-chip">Shared: {m.contextLabel}</span>}
         {m.partial && m.role === 'assistant' && <span data-testid="partial-note">stopped early</span>}
         <time title={new Date(m.tsMs).toLocaleString()}>{timeLabel(m.tsMs)}</time>
+        {m.role === 'assistant' && m.content && <CopyButton text={m.content} />}
       </div>
     </div>
   );
@@ -61,6 +77,7 @@ export function AssistantPanel({
   hasSession,
   buildContext,
   onOpenSettings,
+  onProviderChange,
   onFocusChange,
 }: {
   assistant: AssistantHook;
@@ -70,6 +87,8 @@ export function AssistantPanel({
   /** Builds the context for ONE message from what it asks for. Called only at send time. */
   buildContext(wants: ContextWants): ContextPayload | null;
   onOpenSettings(): void;
+  /** Switches the active provider (each keeps its own model). */
+  onProviderChange(p: AiProvider): void;
   onFocusChange(focused: boolean): void;
 }) {
   const [text, setText] = useState('');
@@ -77,6 +96,7 @@ export function AssistantPanel({
   const [confirmClear, setConfirmClear] = useState(false);
   const [attach, setAttach] = useState<ContextWants>({ song: false, lyrics: false });
   const scroller = useRef<HTMLDivElement>(null);
+  const composer = useRef<HTMLTextAreaElement>(null);
   const stick = useRef(true);
 
   const busy = chat.phase !== 'idle';
@@ -89,8 +109,22 @@ export function AssistantPanel({
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [chat.messages, chat.streaming, chat.phase, chat.error]);
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
+  // grow the composer with its text, up to COMPOSER_MAX_LINES
+  useLayoutEffect(() => {
+    const el = composer.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    const cs = getComputedStyle(el);
+    const line = parseFloat(cs.lineHeight) || 18;
+    const pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth);
+    const max = line * COMPOSER_MAX_LINES + pad;
+    const want = el.scrollHeight + parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth);
+    el.style.height = `${Math.min(want, max)}px`;
+    el.dataset.scrolls = String(want > max + 1);
+  }, [text]);
+
+  const submit = async (e?: FormEvent) => {
+    e?.preventDefault();
     const t = text.trim();
     if (!t || busy) return;
     // Context goes out only when the person asked about the music (their words, or a chip they pressed).
@@ -104,7 +138,16 @@ export function AssistantPanel({
     }
   };
 
-  const status = assistant.state === 'error' && assistant.message ? assistant.message : { idle: 'Ask me anything', listening: 'Listening…', thinking: 'Thinking…', speaking: 'Speaking…', error: 'Something went wrong' }[assistant.state];
+  // Enter sends, Shift+Enter starts a new line; never while an IME is composing
+  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      void submit();
+    }
+  };
+
+  // One error at a time: a chat error (with its own actions) replaces the face's error line and the setup hint.
+  const status = assistant.state === 'error' && assistant.message && !chat.error ? assistant.message : { idle: 'Ask me anything', listening: 'Listening…', thinking: 'Thinking…', speaking: 'Speaking…', error: chat.error ? 'Ask me anything' : 'Something went wrong' }[assistant.state];
   const needsSetup = chat.error?.kind === 'config' || chat.error?.kind === 'auth';
 
   return (
@@ -112,12 +155,7 @@ export function AssistantPanel({
       <PanelHeader
         title={chat.messages.length ? chat.title : 'Assistant'}
         titleTestId="chat-title"
-        meta={
-          <button type="button" className="chip-btn" onClick={onOpenSettings} title="Change provider or model in Settings" data-testid="model-chip">
-            <span className="dot" data-ready={!!model} />
-            {PROVIDER_NAMES[ai.provider]} · {model || 'choose a model'}
-          </button>
-        }
+        meta={<ProviderMenu ai={ai} busy={busy} onPick={onProviderChange} onOpenSettings={onOpenSettings} />}
         actions={
           <>
             <button type="button" className="vx-icon-btn" data-size="sm" aria-label="Chat history" data-tip="Chat history" data-tip-align="end" aria-pressed={showHistory} data-active={showHistory || undefined} data-testid="btn-history" onClick={() => { setShowHistory((v) => !v); setConfirmClear(false); }}>
@@ -173,8 +211,8 @@ export function AssistantPanel({
           {empty && (
             <div className="chat-empty">
               <AssistantFace state={assistant.state} size={72} />
-              <div className="assistant-status" data-testid="assistant-status" data-state={assistant.state}>{status}</div>
-              {!model && <div className="setup-hint" data-testid="setup-hint">Pick a provider and model in <button type="button" className="link-btn" onClick={onOpenSettings}>Settings</button> to start chatting.</div>}
+              <div className="assistant-status" data-testid="assistant-status" data-state={chat.error ? 'idle' : assistant.state}>{status}</div>
+              {!model && !needsSetup && <div className="setup-hint" data-testid="setup-hint">Pick a provider and model in <button type="button" className="link-btn" onClick={onOpenSettings}>Settings</button> to start chatting.</div>}
             </div>
           )}
           {chat.messages.map((m, i) => <Bubble key={`${m.tsMs}-${i}`} m={m} />)}
@@ -196,26 +234,24 @@ export function AssistantPanel({
         </div>
       )}
 
-      <div className="attach-row">
-        {hasSession && (
-          <>
-            <button type="button" className="chip-toggle" aria-pressed={attach.song} data-on={attach.song} data-testid="attach-song" onClick={() => setAttach((a) => ({ ...a, song: !a.song }))} title="Share the song that's playing with your next message">♪ Share song</button>
-            <button type="button" className="chip-toggle" aria-pressed={attach.lyrics} data-on={attach.lyrics} data-testid="attach-lyrics" onClick={() => setAttach((a) => ({ ...a, lyrics: !a.lyrics }))} title="Share the current lyrics with your next message">Share lyrics</button>
-          </>
-        )}
-        <span className="attach-note">{ai.contextOnRequest ? 'Music is shared only when you ask about it.' : 'Music is never shared unless you press a button.'}</span>
-      </div>
-      <form className="assistant-form" onSubmit={submit}>
-        <button type="button" className="icon-btn" disabled title="Voice input arrives in a later milestone" aria-label="Voice input (not available yet)">
-          <MicIcon />
-        </button>
-        <input
+      {hasSession && (
+        <div className="attach-row">
+          <button type="button" className="chip-toggle" aria-pressed={attach.song} data-on={attach.song} data-testid="attach-song" onClick={() => setAttach((a) => ({ ...a, song: !a.song }))} title="Share the song that's playing with your next message">♪ Share song</button>
+          <button type="button" className="chip-toggle" aria-pressed={attach.lyrics} data-on={attach.lyrics} data-testid="attach-lyrics" onClick={() => setAttach((a) => ({ ...a, lyrics: !a.lyrics }))} title="Share the current lyrics with your next message">Share lyrics</button>
+          <span className="attach-note">{ai.contextOnRequest ? 'Music is shared only when you ask about it.' : 'Music is never shared unless you press a button.'}</span>
+        </div>
+      )}
+      <form className="assistant-form composer" onSubmit={submit}>
+        <textarea
+          ref={composer}
+          rows={1}
           data-testid="assistant-input"
           value={text}
           onChange={(e) => setText(e.target.value)}
+          onKeyDown={onKeyDown}
           onFocus={() => onFocusChange(true)}
           onBlur={() => onFocusChange(false)}
-          placeholder={busy ? 'VEX is answering…' : 'Type a message…'}
+          placeholder={busy ? 'VEX is answering…' : 'Message VEX (Shift+Enter for a new line)'}
           aria-label="Message to the assistant"
           maxLength={2000}
         />

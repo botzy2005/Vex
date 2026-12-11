@@ -55,7 +55,7 @@ const ASSISTANT_LABEL = { idle: '', listening: 'Listening', thinking: 'Thinking'
 
 export function IslandApp() {
   const backend = useBackend();
-  const { settings } = useSettings();
+  const { settings, update: updateSettings } = useSettings();
   const media = useMedia();
   const assistant = useAssistant();
   const chat = useChat(backend, assistant);
@@ -431,6 +431,7 @@ export function IslandApp() {
                     ai={settings.ai}
                     hasSession={!!session}
                     onOpenSettings={() => void backend.openSettings()}
+                    onProviderChange={(provider) => void updateSettings({ ai: { provider } })}
                     onFocusChange={setInputFocused}
                     buildContext={(wants) => buildContext(wants, { session, lyrics: lyrics.doc, plainLyrics: lyrics.plain, activeIndex, positionMs: getPos() })}
                   />

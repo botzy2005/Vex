@@ -31,11 +31,11 @@ Each stage: one commit, tests, Windows CI green, a short report with before/afte
 | 1 | Design foundations (tokens, type scale, primitives) | Done, `d4d8b29`, device-tested and approved |
 | 2 | Dynamic Island shell | Done, `af32af9`, device-tested and approved |
 | 3a | Lyrics: timing log, line vs word highlighting, one text run, fit inside the island, duration-aware matching | Done (see git log), needs device test |
-| 3b | Lyrics: correction threshold and buffering detection from the user's timing logs | Waiting for logs from the user's laptop |
+| 3b | Lyrics: correction threshold and buffering detection from the user's timing logs | **Pending**: waiting for timing CSV logs from the user's Windows laptop; nothing is decided or tuned until they arrive |
 | 4 | Expanded panels (media, notifications, clipboard, widgets, transfers, assistant header) | Done (see git log), needs device test |
 | 5 | Main app: window, sidebar, settings, Appearance Studio, Mica | Done (see git log), needs device test (Mica on Windows 11) |
 | 6 | Widgets Hub: Mica, one accent, suggestions, card titles, Pomodoro CSS leak fix | Done (see git log), needs device test (Mica on Windows 11) |
-| 7 | AI Assistant | Pending |
+| 7 | AI Assistant: provider picker, growing composer, copy, one error at a time, no voice button | Done (see git log), needs device test |
 | 8 | VEX Connect (Windows window; Android styling) | Pending |
 | 9 | Utilities: screenshot editor, clipboard, Quick Launcher full redesign | Pending |
 | 10 | Final QA and optimisation | Pending |
@@ -45,3 +45,12 @@ Each stage: one commit, tests, Windows CI green, a short report with before/afte
 Settings > Developer > Playback timing log: turn on, play songs with synced lyrics in each player you use (Spotify,
 a browser, Windows Media Player, ...), press **Line started** when a line is heard, include a pause, a seek and a
 buffering moment if possible, turn off, and share the CSV files (Show file).
+
+## Hardware checks still pending (none has been performed; CI does not count)
+
+* Stage 3a/3b: lyric timing on real players (needs the CSV logs above).
+* Stage 4: expanded panels on the laptop.
+* Stage 5: Settings window with Mica on Windows 11 (and the solid fallback).
+* Stage 6: Widgets Hub with Mica on Windows 11.
+* Stage 7: assistant chat on the laptop with a real provider (picker, composer, copy).
+* Stage 8 onwards: VEX Connect on Windows and on the OnePlus Nord CE 3 Lite.
