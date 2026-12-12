@@ -282,14 +282,18 @@ fn parse_stamp(tag: &str) -> Option<u64> {
 /// Choose the best record with synced lyrics for the playing track, or None.
 /// Records whose duration disagrees by more than the tolerance are rejected
 /// (they are almost always a different recording with different timing).
-/// Word timing only breaks ties: among equally good matches a word-synced record wins, but a worse match (other
-/// duration, title or artist) is never chosen for having word timing.
+/// Word timing breaks ties: among equally good matches a word-synced record wins. When the best match has no word
+/// timing, a word-synced record with the same title and artist match is taken instead only if its line stamps show it
+/// is the same recording ([`same_recording`]): uploads of one recording often store lengths a few seconds apart
+/// (Spotify reports 205 s for a song most uploads list as 208 s), which must not cost real word timing. A different
+/// recording is never chosen for having word timing.
 pub fn pick_best<'a>(cands: &'a [Candidate], title: &str, artist: &str, duration_ms: Option<u64>) -> Option<&'a Candidate> {
     let want_title = normalize(&clean_title(title));
     let want_artist = normalize(&primary_artist(artist));
     let want_secs = duration_ms.map(|d| d as f64 / 1000.0);
 
     let mut best: Option<(&Candidate, f64)> = None;
+    let mut word_synced: Vec<(&Candidate, f64, f64)> = Vec::new(); // (record, score, title + artist score)
     for c in cands {
         let has_synced = c.synced_lyrics.as_deref().is_some_and(|s| !s.trim().is_empty());
         if !has_synced {
@@ -312,6 +316,7 @@ pub fn pick_best<'a>(cands: &'a [Candidate], title: &str, artist: &str, duration
         } else if !want_artist.is_empty() {
             continue; // different artist
         }
+        let names = score;
         if let (Some(w), Some(d)) = (want_secs, c.duration) {
             let diff = (w - d).abs();
             if diff > DURATION_TOLERANCE_SECS {
@@ -324,6 +329,9 @@ pub fn pick_best<'a>(cands: &'a [Candidate], title: &str, artist: &str, duration
                 continue; // lyrics run past the end of this recording
             }
         }
+        if c.word_synced() {
+            word_synced.push((c, score, names));
+        }
         let better = match best {
             None => true,
             Some((b, s)) => score > s || (score == s && c.word_synced() && !b.word_synced()),
@@ -332,8 +340,53 @@ pub fn pick_best<'a>(cands: &'a [Candidate], title: &str, artist: &str, duration
             best = Some((c, score));
         }
     }
-    best.map(|(c, _)| c)
+    let (b, _) = best?;
+    if b.word_synced() {
+        return Some(b);
+    }
+    let b_names = {
+        let t = normalize(&clean_title(&b.track_name));
+        let a = normalize(&primary_artist(&b.artist_name));
+        (if t == want_title { 10.0 } else { 4.0 }) + (if a == want_artist { 6.0 } else if want_artist.is_empty() { 0.0 } else { 2.0 })
+    };
+    word_synced.sort_by(|x, y| y.1.total_cmp(&x.1));
+    let same = word_synced.into_iter().find(|(c, _, names)| *names >= b_names && same_recording(b, c));
+    Some(same.map_or(b, |(c, _, _)| c))
 }
+
+/// Two uploads time the same recording: at least 80% of the sung lines of `a` have a line in `b` within
+/// [`SAME_RECORDING_LINE_MS`], and `b` has about as many sung lines (a different edit or version moves or drops lines).
+pub fn same_recording(a: &Candidate, b: &Candidate) -> bool {
+    let stamps = |c: &Candidate| -> Vec<u64> {
+        c.synced_lyrics
+            .as_deref()
+            .unwrap_or("")
+            .lines()
+            .filter_map(|l| {
+                let rest = l.trim_start().strip_prefix('[')?;
+                let close = rest.find(']')?;
+                let body = rest[close + 1..].trim();
+                if body.is_empty() || body.chars().all(|ch| matches!(ch, '♪' | '♫' | '♬' | '♩' | ' ')) {
+                    return None;
+                }
+                parse_stamp(&rest[..close])
+            })
+            .collect()
+    };
+    let (sa, sb) = (stamps(a), stamps(b));
+    if sa.len() < 4 || sb.len() < 4 {
+        return false;
+    }
+    let (lo, hi) = (sa.len().min(sb.len()), sa.len().max(sb.len()));
+    if (hi - lo) * 5 > hi {
+        return false; // more than 20% of lines differ in number
+    }
+    let near = sa.iter().filter(|&&t| sb.iter().any(|&u| u.abs_diff(t) <= SAME_RECORDING_LINE_MS)).count();
+    near * 5 >= sa.len() * 4
+}
+
+/// Line stamps of two uploads of one recording agree within this (uploaders time lines by hand).
+pub const SAME_RECORDING_LINE_MS: u64 = 600;
 
 /// `long` starts with `short` followed by a word boundary ("song extended" vs "song").
 fn word_prefix(long: &str, short: &str) -> bool {
@@ -716,6 +769,63 @@ mod tests {
         assert_eq!(json["recordId"], 7);
         let json = serde_json::to_value(LyricsResult { synced: None, plain: None, instrumental: false, source: "LRCLIB".into(), record_id: None }).unwrap();
         assert!(json.get("recordId").is_none());
+    }
+
+    // ---- same recording, different stored length (The Night We Met: Spotify 205 s, most uploads 208 s)
+
+    fn timed(lrc: String, dur: f64, word: bool, id: i64) -> Candidate {
+        let mut c = cand("Night", "Band", Some(dur), Some(&lrc));
+        c.id = Some(id);
+        if word {
+            c.has_word_sync = true;
+            c.lyricsfile = Some(LF.into());
+        }
+        c
+    }
+
+    fn lines_at(stamps: &[u64]) -> String {
+        stamps.iter().map(|ms| format!("[{:02}:{:02}.{:02}]sung line\n", ms / 60000, (ms / 1000) % 60, (ms % 1000) / 10)).collect()
+    }
+
+    const NIGHT: [u64; 8] = [30_720, 37_990, 44_210, 51_440, 58_690, 65_950, 73_180, 80_400];
+
+    #[test]
+    fn same_recording_is_judged_by_line_stamps() {
+        let a = timed(lines_at(&NIGHT), 205.0, false, 1);
+        let near: Vec<u64> = NIGHT.iter().map(|t| t + 310).collect();
+        assert!(same_recording(&a, &timed(lines_at(&near), 208.0, true, 2)), "300 ms apart: same recording");
+        let shifted: Vec<u64> = NIGHT.iter().map(|t| t + 3000).collect();
+        assert!(!same_recording(&a, &timed(lines_at(&shifted), 208.0, true, 2)), "3 s later throughout: another edit");
+        assert!(!same_recording(&a, &timed(lines_at(&NIGHT[..5]), 208.0, true, 2)), "lines missing: another version");
+        assert!(!same_recording(&timed(lines_at(&NIGHT[..3]), 205.0, false, 1), &timed(lines_at(&NIGHT[..3]), 208.0, true, 2)), "too few lines to tell");
+    }
+
+    #[test]
+    fn a_word_synced_upload_of_the_same_recording_beats_a_closer_length() {
+        let line_only = timed(lines_at(&NIGHT), 205.0, false, 39523120);
+        let near: Vec<u64> = NIGHT.iter().map(|t| t + 310).collect();
+        let words = timed(lines_at(&near), 208.0, true, 1001685);
+        let cands = vec![line_only.clone(), words];
+        assert_eq!(pick_best(&cands, "Night", "Band", Some(205_227)).unwrap().id, Some(1001685));
+        // a word-synced upload whose lines are elsewhere is a different recording: the closer match stays
+        let shifted: Vec<u64> = NIGHT.iter().map(|t| t + 3000).collect();
+        let cands = vec![line_only, timed(lines_at(&shifted), 208.0, true, 7)];
+        assert_eq!(pick_best(&cands, "Night", "Band", Some(205_227)).unwrap().id, Some(39523120));
+    }
+
+    #[test]
+    fn the_exact_match_search_finds_the_same_recording_with_word_timing() {
+        let near: Vec<u64> = NIGHT.iter().map(|t| t + 310).collect();
+        let rec = |id: i64, dur: u32, lrc: String, word: bool| {
+            let extra = if word { format!(r#","hasWordSync":true,"lyricsfile":{}"#, serde_json::to_string(LF).unwrap()) } else { String::new() };
+            format!(r#"{{"id":{id},"trackName":"Song","artistName":"Artist","duration":{dur},"syncedLyrics":{}{extra}}}"#, serde_json::to_string(&lrc).unwrap())
+        };
+        let mut f = Fake::new();
+        f.routes.insert(get_url("Song", "Artist", Some("Album"), Some(205)), Ok(Some(rec(39523120, 205, lines_at(&NIGHT), false))));
+        f.routes.insert(search_url("Song", "Artist"), Ok(Some(format!("[{}]", rec(1001685, 208, lines_at(&near), true)))));
+        let mut c = LyricsClient::new(&f);
+        let q = TrackQuery { title: "Song".into(), artist: "Artist".into(), album: Some("Album".into()), duration_ms: Some(205_227) };
+        assert_eq!(c.lookup(&q).unwrap().unwrap().record_id, Some(1001685));
     }
 
     #[test]

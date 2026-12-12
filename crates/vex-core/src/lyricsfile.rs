@@ -559,6 +559,17 @@ plain: x
     }
 
     #[test]
+    fn real_record_with_split_words_and_trailing_spaces() {
+        // LRCLIB 1001685 (first five word-timed lines): words carry their own end_ms, one word is split in two
+        // ("xxxxx" + "xxx "), and every line ends with a space. All five lines get their word timing.
+        let (synced, file) = real(include_str!("../../../tests/fixtures/lrclib-1001685-masked.json"));
+        let m = merge_word_timing(&synced, &file).unwrap();
+        let tagged: Vec<u64> = m.lines().filter(|l| l.contains('<')).filter_map(single_stamp).map(|(t, _)| t).collect();
+        assert_eq!(tagged, vec![30_720, 37_990, 44_210, 51_440, 58_690]);
+        assert!(m.starts_with("[00:30.720]<00:30.728>X <00:30.995>xx <00:31.355>xxx <00:32.237>xxx <00:32.571>xxxx <00:33.522>xxxxx<00:34.158>xxx <00:35.115>\n"));
+    }
+
+    #[test]
     fn a_lyricsfile_line_is_used_only_where_unmatched_synced_lines_cover_it() {
         let f = |extra: &str| format!("lines:\n  - {{text: A b c, start_ms: 10000, end_ms: 14000, words: [{{text: 'A ', start_ms: 10000}}, {{text: 'b ', start_ms: 11000}}, {{text: c, start_ms: 12000}}]}}\n{extra}");
         // two synced lines covering the same stretch, worded differently: replaced by the one word-timed line
