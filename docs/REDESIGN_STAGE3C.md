@@ -118,12 +118,26 @@ You reported that the sweep was not visible in the installed app. I checked it o
   With the follow-up merge, every word-timed line reaches the UI. On record 24154067, 29 of 29 now get word timing,
   where 26 did before. On the first 20 s of 7841485, where no line matched exactly, all 9 synced lines are now covered
   by 5 word-timed lines. The last line of Loser has no word timing in the Lyricsfile, so it stays line-level.
+* **Root cause 3, a defect, now fixed (commit `1c95f4f`):** with the new build installed, The Night We Met (Lord
+  Huron) still showed "line timing". The timing log's new `lyrics` row showed why:
+  * Spotify reports the song as 205.2 s, and VEX loaded LRCLIB **39523120**, a line-only upload stored as 205 s.
+  * 19 word-synced uploads of the same recording (for example **1001685**, album Strange Trails) are stored as 208 s,
+    and duration scoring preferred the closer length.
+  * The two records' 20 line stamps all agree within 410 ms (median 310 ms).
+  * Fix: when the best match has no word timing, `pick_best` takes a word-synced record with an equal title and
+    artist match, but only if `same_recording()` holds: at least 80% of sung lines within 600 ms and line counts
+    within 20%. A record whose lines are elsewhere (another edit or version) is still never chosen.
+  * The real 1001685 excerpt (split words, word `end_ms`, trailing spaces) is a test fixture and merges on every line.
+* Captured on the laptop, previous build: **SLOW DANCING IN THE DARK** (Joji, footer "word timing"). The highlight
+  moved letter by letter, froze mid-word for about 3.5 s when paused with VEX's own button, and carried on after
+  resume.
+* Line-only songs seen on the laptop, all genuinely without word timing on LRCLIB: "hate that i made you love me"
+  (none of 20 uploads), "Vizhi Veekura", "Jhol", "Pal Pal".
 * Real LRCLIB structure is kept as test fixtures: `tests/fixtures/lrclib-24154067-masked.json` and
   `lrclib-7841485-excerpt-masked.json`. Every lyric letter is replaced with x; the structure and every timestamp are
   unchanged. The backend's output for them is committed as `.lrc` files. The Rust tests assert that the backend
   produces exactly those files, and vitest and Playwright parse the same files.
-* **Not captured:** pause and resume on the laptop. The computer stopped responding (it seems to have gone to sleep)
-  before that step. That still needs your check.
+* Pause and resume were captured later on the laptop (see SLOW DANCING IN THE DARK above).
 
 ## Tests
 
