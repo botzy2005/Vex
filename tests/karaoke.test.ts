@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseLrc } from '../src/lyrics/lrc';
-import { hasReliableWords, lineEndMs, sungShare } from '../src/lyrics/sync';
+import { hasReliableWords, lineEndMs, sungShare, wordTimingSummary } from '../src/lyrics/sync';
 
 // Stage 3c: the character sweep. Text below is made-up placeholder text, not real song lyrics.
 
@@ -107,4 +108,54 @@ describe('LRCLIB word timing as produced by the backend (stage 3c)', () => {
     expect(sungShare(l, lineEndMs(doc.lines, 0), 14571, p)).toBe(1);
     expect(sungShare(l, lineEndMs(doc.lines, 0), 13179, p)).toBe(0);
   });
+});
+
+describe('word timing summary (diagnostics)', () => {
+  it('counts sung lines, word-timed lines and words', () => {
+    const doc = parseLrc('[00:01.000]<00:01.000>a <00:01.500>b<00:02.000>\n[00:03.00]\n[00:03.50] ♪\n[00:04.00]plain line\n', 'LRCLIB')!;
+    expect(wordTimingSummary(doc)).toEqual({ lines: 2, wordLines: 1, words: 2 });
+  });
+  it('the real record: 29 of 30 sung lines word-timed (♪ markers not counted), 185 words', () => {
+    const doc = parseLrc(readFileSync(new URL('./fixtures/lrclib-24154067-merged.lrc', import.meta.url), 'utf8'), 'LRCLIB')!;
+    expect(wordTimingSummary(doc)).toEqual({ lines: 30, wordLines: 29, words: 185 });
+  });
+});
+
+describe('real LRCLIB records through the real pipeline (stage 3c, lyric letters masked)', () => {
+  // Produced by crates/vex-core (merge_word_timing) from real LRCLIB records; the Rust tests assert these files are
+  // exactly what the backend emits, so the two halves cannot drift apart.
+  const read = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
+  const prefixFor = (text: string) => {
+    const acc = [0];
+    for (const ch of Array.from(text)) acc.push(acc[acc.length - 1] + (ch === ' ' ? 0.5 : 1));
+    return acc;
+  };
+
+  for (const [name, wordLines] of [['lrclib-24154067-merged.lrc', 29], ['lrclib-7841485-excerpt-merged.lrc', 5]] as const) {
+    it(`${name}: every word-tagged line reaches the UI with reliable word timing`, () => {
+      const raw = read(name);
+      const doc = parseLrc(raw, 'LRCLIB')!;
+      const reliable = doc.lines.filter((l, i) => hasReliableWords(l, lineEndMs(doc.lines, i)));
+      expect(reliable.length).toBe(wordLines);
+      expect(wordTimingSummary(doc).wordLines).toBe(wordLines);
+      expect(raw.split('\n').filter((l) => l.includes('<')).length).toBe(wordLines);
+    });
+
+    it(`${name}: the sweep only ever moves forward through each line, from unlit to fully lit`, () => {
+      const doc = parseLrc(read(name), 'LRCLIB')!;
+      doc.lines.forEach((l, i) => {
+        const end = lineEndMs(doc.lines, i);
+        if (!hasReliableWords(l, end)) return;
+        const prefix = prefixFor(l.text.trim());
+        let prev = -1;
+        for (let t = l.timeMs - 200; t <= Math.min(end, l.timeMs + 20_000); t += 25) {
+          const s = sungShare(l, end, t, prefix)!;
+          expect(s).toBeGreaterThanOrEqual(prev);
+          prev = s;
+        }
+        expect(sungShare(l, end, l.words![0].timeMs, prefix)).toBe(0);
+        expect(sungShare(l, end, end, prefix)).toBe(1);
+      });
+    });
+  }
 });

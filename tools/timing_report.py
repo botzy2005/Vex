@@ -114,6 +114,7 @@ class AppStats:
     titles: set = field(default_factory=set)
     word_lines: int = 0
     lines: int = 0
+    lyrics: list = field(default_factory=list)
 
 
 def read(path: Path) -> list[Row]:
@@ -212,6 +213,13 @@ def analyse(rows: list[Row]) -> dict:
     for key, seg in segment.items():
         fit_drift(st(key), seg)
 
+    # ---- which lyrics were loaded (source, LRCLIB record, word-timing coverage)
+    for r in (r for r in rows if r.kind == "lyrics"):
+        n = parse_note(r.note)
+        src = re.search(r"source=(\S+)", r.note)
+        st(r.app).lyrics.append({"title": r.title, "source": src.group(1) if src else None, "record": n.get("record"),
+                                 "lines": n.get("lines"), "word_lines": n.get("word_lines"), "words": n.get("words")})
+
     # ---- lyric lines and heard marks
     for r, n in lines:
         s = st(r.app)
@@ -249,6 +257,7 @@ def analyse(rows: list[Row]) -> dict:
             "drift_ppm": summary(s.drift_ppm),
             "lines_shown": s.lines,
             "lines_with_word_timing": s.word_lines,
+            "lyrics": s.lyrics,
             "events": s.events,
         }
     return out
@@ -310,6 +319,9 @@ def markdown(name: str, res: dict) -> str:
                 f"* heard minus line start, UI clock (ms): {fmt(a['heard_vs_line_ui_ms'])}; unmatched marks: {a['heard_unmatched']}",
                 f"* drift (ppm, per minute-plus stretch): {fmt(a['drift_ppm'])}",
                 f"* lines shown: {a['lines_shown']} ({a['lines_with_word_timing']} with word timing)"]
+        for ly in a.get("lyrics", []):
+            rec = f"record {ly['record']}" if ly["record"] is not None else "no record id"
+            out.append(f"* lyrics loaded for {ly['title'] or 'n/a'}: {ly['source']} {rec}, {ly['word_lines']} of {ly['lines']} lines word-timed ({ly['words']} words)")
         if a["events"]:
             out += ["", "| event | title | UI followed after (ms) | UI error after (ms) |", "|---|---|---|---|"]
             for e in a["events"][:60]:

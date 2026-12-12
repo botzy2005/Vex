@@ -86,7 +86,7 @@ export interface Backend {
   windowMaterial(mica: boolean, dark: boolean): Promise<'mica' | 'solid'>;
   mediaTimingStatus(): Promise<TimingStatus>;
   /** Add a row: "line" when the island shows a new lyric line, "heard" when the listener hears one start. */
-  mediaTimingEvent(kind: 'line' | 'heard', note: string): Promise<void>;
+  mediaTimingEvent(kind: 'line' | 'heard' | 'lyrics', note: string): Promise<void>;
   /** Show the log file in Explorer. */
   mediaTimingReveal(): Promise<void>;
   onMediaTiming(cb: (s: TimingStatus) => void): Promise<Unsub>;

@@ -42,12 +42,18 @@ unproven accuracy over music. None of these is free, sanctioned and accurate, so
   * The stamps never go backwards.
   * They sit inside the line, allowing 500 ms either side.
   * The words spell the line exactly.
-* `merge_word_timing` keeps the record's own `syncedLyrics` untouched: every line stamp, empty break lines and
-  metadata. It only adds enhanced-LRC word tags (`<mm:ss.mmm>`) to lines whose text matches a Lyricsfile line in order
-  and within 1 s. The line's `end_ms` becomes the closing tag, so the last word finishes when singing finishes.
+* `merge_word_timing` starts from the record's own `syncedLyrics` and adds enhanced-LRC word tags (`<mm:ss.mmm>`).
+  The line's `end_ms` becomes the closing tag, so the last word finishes when singing finishes.
+  * Lines whose text matches a Lyricsfile line, in order and within 1 s, keep their stamp and gain word tags.
+  * **Stage 3c follow-up (12 Dec):** where LRCLIB's two lists are split or worded differently, the word-timed
+    Lyricsfile line is used instead of the synced lines it covers. This only happens where unmatched synced lines
+    cover at least half of its duration, and never where it would cut into a line that already has word timing.
+    Break lines deep inside it are dropped; break lines near its end, metadata, and lines without word timing stay as
+    they were. See "Runtime investigation" below.
   * Lyrics with an `[offset:]` tag stay line-level, because the two clocks could disagree.
   * Lines with several stamps stay line-level.
-  * So line timing, and with it every Stage 3b fix, is exactly what it was.
+  * Stage 3b position handling is untouched. Line stamps change only where the Lyricsfile replaces mismatched lines,
+    and then by less than 1 s (170 ms at most in the real record tested).
 * Record choice (`pick_best`): word timing only breaks ties. A record with a worse duration, title or artist is never
   chosen for having word timing. When the exact `get` match has no word timing, one extra search (free, cached for
   the session) looks for an equally good upload that has it. If that search fails, the exact match is kept.
@@ -66,6 +72,11 @@ unproven accuracy over music. None of these is free, sanctioned and accurate, so
 * **Lyrics footer:** says "word timing" or "line timing", so a line-only song explains why it does not sweep.
 * **Developer timing log:** word-timed line rows now also record `first_word_ms` and `words_end_ms`, which helps check
   word sync from laptop logs.
+* **Diagnostics (follow-up):** the backend passes on the LRCLIB record id.
+  * The footer's tooltip reads, for example, "LRCLIB record 24154067 · 29 of 30 lines word-timed".
+  * The timing log writes a `lyrics` row with source, record, sung lines, word-timed lines and words.
+  * `tools/timing_report.py` reports these rows.
+  * `cargo run -p vex-core --example merge_lrclib -- record.json` runs any saved LRCLIB record through the real merge.
 
 ### Unchanged on purpose
 * Stage 3b: `SEEK_TOLERANCE_MS` (250), change detection, extrapolation and the line-change logic. No file under
@@ -74,6 +85,45 @@ unproven accuracy over music. None of these is free, sanctioned and accurate, so
 * The animation-speed setting only changes the line's fade, never the sweep or line timing.
 * Pause, seek, track change and playback rate all follow the position, as before.
 * Long collapsed lines still scroll to keep the sung part in view, inside the fixed 400 x 38 pill.
+
+## Runtime investigation on the laptop (12 Dec)
+
+You reported that the sweep was not visible in the installed app. I checked it on the laptop through computer use
+(VEX window plus a read-only view of Brave; Spotify is blocked for computer use by policy) and the built-in browser
+(LRCLIB's public API).
+
+* **Loser by Tame Impala (Spotify): the sweep works.**
+  * The footer said "Lyrics from LRCLIB · word timing", so the frontend had the word timestamps.
+  * VEX's exact lookup (album Deadbeat, 223 s) returns LRCLIB record **24154067**. It has `hasWordSync: true` and a
+    Lyricsfile with 29 word-timed lines and 185 word stamps.
+  * Consecutive captures showed the highlight travelling letter by letter, in the expanded lyrics and in the collapsed
+    pill. Example words: "need → neede → needed", "m → me → mes → … → message", "b → be → … → believe → in". It never
+    moved backwards.
+* **Pal Pal (with Talwiinder) by Afusic: line timing, correctly.** The footer said "line timing". None of the 60
+  LRCLIB uploads for the song has word timing, so whole lines are the honest result.
+* **Root cause 1: coverage.** Songs without a word-synced LRCLIB upload show no sweep. That is by design, and the
+  footer now says so.
+* **Root cause 2, a defect, now fixed:** inside word-synced songs, many lines still lit up whole. LRCLIB's
+  `syncedLyrics` and its Lyricsfile are often split or worded differently, and exact text matching missed those
+  lines. Measured on LRCLIB records for songs in your logs:
+
+  | Song (record) | Sung lines | Exact text match | Same line, worded differently | No equivalent |
+  |---|---|---|---|---|
+  | We Don't Talk Anymore (7841485) | 78 | 30 | 29 | 19 |
+  | Loser (25254413) | 30 | 19 | 10 | 1 |
+  | Softcore (17635416) | 43 | 30 | 7 | 6 |
+  | No One Noticed (30702623) | 36 | 33 | 3 | 0 |
+  | Arz Kiya Hai (32619500) | 53 | 53 | 0 | 0 |
+
+  With the follow-up merge, every word-timed line reaches the UI. On record 24154067, 29 of 29 now get word timing,
+  where 26 did before. On the first 20 s of 7841485, where no line matched exactly, all 9 synced lines are now covered
+  by 5 word-timed lines. The last line of Loser has no word timing in the Lyricsfile, so it stays line-level.
+* Real LRCLIB structure is kept as test fixtures: `tests/fixtures/lrclib-24154067-masked.json` and
+  `lrclib-7841485-excerpt-masked.json`. Every lyric letter is replaced with x; the structure and every timestamp are
+  unchanged. The backend's output for them is committed as `.lrc` files. The Rust tests assert that the backend
+  produces exactly those files, and vitest and Playwright parse the same files.
+* **Not captured:** pause and resume on the laptop. The computer stopped responding (it seems to have gone to sleep)
+  before that step. That still needs your check.
 
 ## Tests
 
@@ -84,6 +134,7 @@ unproven accuracy over music. None of these is free, sanctioned and accurate, so
 | vitest (`tests/karaoke.test.ts`) | 11 tests. Covered: <br>• unlit before the first word and fully lit at the closing tag; <br>• even speed across a word's width; <br>• the space lights when the next word starts; <br>• the share is monotonic, bounded and deterministic; <br>• no closing tag; <br>• line-level gets no sweep; <br>• leading spaces; <br>• the backend's merged format parses with unchanged line stamps. |
 | Playwright (`tests/karaoke_ui_test.py`) | 18 checks. Covered: <br>• footer caption; <br>• one text run; <br>• **the sweep reaches each word's first letter at its stamp, measured against real DOM letter positions**; <br>• **halfway in time is halfway across the word, using a deliberately uneven word "WWiii"**; <br>• 20+ distinct, never-decreasing positions within one word while playing; <br>• **pixels: nothing lit before the first word, sung part lit, rest dim**; <br>• pause freezes; <br>• seek back rewinds; <br>• **2x playback follows the faster position**; <br>• speed setting never moves the sweep; <br>• lyrics offset shifts the sweep like the lines; <br>• RTL sweeps from the right; <br>• Line style off; <br>• line-only song (whole lines, "line timing"); <br>• track changes; <br>• collapsed pill fit; <br>• no page errors. |
 | Playwright (`lyrics_sync_ui_test.py`) | The timing-log check also asserts `words=1 first_word_ms=… words_end_ms=…` for a word-timed line. |
+| Follow-up (12 Dec) | **Rust:** <br>• real record 24154067: 29 of 29 word-timed lines; only the three reworded lines change stamp; <br>• real excerpt of 7841485: differently split lines are word-timed throughout; <br>• replacement rules: coverage needed, nothing inserted where synced has no line, breaks deep inside dropped and near the end kept, never cutting into a word-timed line; <br>• the record id travels to the UI through the real client. <br><br>**vitest:** <br>• both real merged files parse with every word line reliable; <br>• the sweep only ever moves forward through every line; <br>• `wordTimingSummary`. <br><br>**Playwright:** <br>• all 29 word-timed lines of the real record sweep halfway through their words; <br>• footer tooltip with the record id; <br>• `lyrics` row in the timing log. <br><br>**Analyser:** <br>• `lyrics` rows. |
 
 Mutation checks: two checks were confirmed to fail when the old behaviour was put back, then pass again with the fix.
 
@@ -107,7 +158,10 @@ Mutation checks: two checks were confirmed to fail when the old behaviour was pu
 ## Known limitations
 
 * **Coverage:** word timing exists only where LRCLIB has a word-synced upload of the same recording, matched by
-  duration. Other songs fall back to whole lines and say "line timing".
+  duration. Other songs fall back to whole lines and say "line timing"; for example, no upload of "Pal Pal" has word
+  timing.
+* **Text from the Lyricsfile:** where a word-timed Lyricsfile line replaces differently worded synced lines, its own
+  wording is shown (for example "favour" instead of "favor"). Both come from the same LRCLIB record.
 * **Precision inside a word:** within a word, the highlight is interpolated across its width between two genuine
   stamps. LRCLIB has no syllable or letter timing, so this interpolation is the finest honest resolution available.
 * **Accuracy of the word stamps:** they are only as accurate as the uploader's work. VEX cannot check them against the

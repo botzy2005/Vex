@@ -184,9 +184,49 @@ pub(crate) fn has_nonzero_offset(lrc: &str) -> bool {
     })
 }
 
-/// Line-level `synced` LRC with word tags added from the Lyricsfile wherever a line matches (same text, start within
-/// [`LINE_MATCH_MS`], in order). Every line stamp of `synced` is kept unchanged. Returns None when no line gained
-/// word timing, so callers keep `synced` as it is.
+/// When a Lyricsfile line has no `end_ms`, it is taken to last until the next one starts, but at most this long after
+/// its last word starts.
+const OPEN_END_MS: u64 = 3000;
+
+fn word_line(at: u64, t: &TimedLine) -> String {
+    let mut out = String::new();
+    out.push('[');
+    out.push_str(&stamp(at));
+    out.push(']');
+    for (s, w) in &t.words {
+        out.push('<');
+        out.push_str(&stamp(*s));
+        out.push('>');
+        out.push_str(w);
+    }
+    if let Some(e) = t.end_ms.filter(|e| *e > t.words.last().map_or(0, |w| w.0)) {
+        out.push('<');
+        out.push_str(&stamp(e));
+        out.push('>');
+    }
+    out
+}
+
+fn overlap(a: (u64, u64), b: (u64, u64)) -> u64 {
+    a.1.min(b.1).saturating_sub(a.0.max(b.0))
+}
+
+fn is_break(body: &str) -> bool {
+    body.trim().chars().all(|c| c.is_whitespace() || matches!(c, '♪' | '♫' | '♬' | '♩'))
+}
+
+/// Line-level `synced` LRC with word timing from the Lyricsfile.
+///
+/// 1. Lines whose text matches a word-timed Lyricsfile line (same text, start within [`LINE_MATCH_MS`], in order) keep
+///    their own stamp and gain word tags.
+/// 2. LRCLIB often splits or words the two lists differently (one Lyricsfile line for two synced lines, a word spelled
+///    another way). For those stretches the word-timed Lyricsfile line is used instead of the synced lines it covers:
+///    real text and real timestamps from the same record. A Lyricsfile line is used only when unmatched synced lines
+///    cover at least half of its duration, so nothing is invented or shown twice; the synced lines it replaces are
+///    dropped, along with break lines well inside it.
+/// 3. Everything else (break lines between lines, metadata, lines without word timing) stays exactly as it was.
+///
+/// Returns None when no line gained word timing, so callers keep `synced` as it is.
 pub fn merge_word_timing(synced: &str, lyricsfile: &str) -> Option<String> {
     // An [offset:] tag shifts the synced stamps (and any word tags) in the UI, while Lyricsfile times are absolute:
     // the two clocks would disagree, so such lyrics stay line-level.
@@ -197,44 +237,130 @@ pub fn merge_word_timing(synced: &str, lyricsfile: &str) -> Option<String> {
     if timed.is_empty() {
         return None;
     }
-    let mut next = 0usize; // first Lyricsfile line not yet used
-    let mut merged = 0usize;
-    let mut out = String::with_capacity(synced.len() * 2);
-    for raw in synced.lines() {
-        let mut emitted = false;
-        if let Some((at, body)) = single_stamp(raw) {
-            let want = collapse(body);
-            // the body must be plain line-level text (no existing word tags)
-            if !want.is_empty() && !body.contains('<') {
-                let end = (next + LOOKAHEAD).min(timed.len());
-                if let Some(k) = (next..end).find(|&k| collapse(&timed[k].text) == want && timed[k].start_ms.abs_diff(at) <= LINE_MATCH_MS) {
-                    let t = &timed[k];
-                    out.push('[');
-                    out.push_str(&stamp(at));
-                    out.push(']');
-                    for (s, w) in &t.words {
-                        out.push('<');
-                        out.push_str(&stamp(*s));
-                        out.push('>');
-                        out.push_str(w);
-                    }
-                    if let Some(e) = t.end_ms.filter(|e| *e > t.words.last().map_or(0, |w| w.0)) {
-                        out.push('<');
-                        out.push_str(&stamp(e));
-                        out.push('>');
-                    }
-                    next = k + 1;
-                    merged += 1;
-                    emitted = true;
+
+    struct Row<'a> {
+        raw: &'a str,
+        at: Option<u64>, // single leading stamp
+        body: &'a str,
+        matched: Option<usize>,
+        keep: bool,
+    }
+    let mut rows: Vec<Row> = synced
+        .lines()
+        .map(|raw| match single_stamp(raw) {
+            Some((at, body)) => Row { raw, at: Some(at), body, matched: None, keep: true },
+            None => Row { raw, at: None, body: "", matched: None, keep: true },
+        })
+        .collect();
+
+    // 1. exact matches, in order
+    let mut next = 0usize;
+    for r in rows.iter_mut() {
+        let Some(at) = r.at else { continue };
+        let want = collapse(r.body);
+        if want.is_empty() || r.body.contains('<') {
+            continue;
+        }
+        let end = (next + LOOKAHEAD).min(timed.len());
+        if let Some(k) = (next..end).find(|&k| collapse(&timed[k].text) == want && timed[k].start_ms.abs_diff(at) <= LINE_MATCH_MS) {
+            r.matched = Some(k);
+            next = k + 1;
+        }
+    }
+    let used: std::collections::HashSet<usize> = rows.iter().filter_map(|r| r.matched).collect();
+
+    // Spans of the synced lines: from their stamp to the next stamped line.
+    let stamped: Vec<usize> = rows.iter().enumerate().filter(|(_, r)| r.at.is_some()).map(|(i, _)| i).collect();
+    let mut spans = vec![(0u64, 0u64); rows.len()];
+    for (p, &i) in stamped.iter().enumerate() {
+        let at = rows[i].at.unwrap_or(0);
+        let end = stamped.get(p + 1).and_then(|&j| rows[j].at).unwrap_or(at + OPEN_END_MS).max(at);
+        spans[i] = (at, end);
+    }
+    let open_sung: Vec<usize> =
+        stamped.iter().copied().filter(|&i| rows[i].matched.is_none() && !is_break(rows[i].body) && !rows[i].body.contains('<')).collect();
+    let matched_at: Vec<u64> = rows.iter().filter(|r| r.matched.is_some()).filter_map(|r| r.at).collect();
+
+    // 2. word-timed Lyricsfile lines that stand in for unmatched synced lines
+    let mut inserted: Vec<(u64, usize)> = Vec::new(); // (start, timed index)
+    for (k, t) in timed.iter().enumerate() {
+        if used.contains(&k) {
+            continue;
+        }
+        let last_word = t.words.last().map_or(t.start_ms, |w| w.0);
+        let next_start = timed.get(k + 1).map(|n| n.start_ms);
+        let end = match t.end_ms {
+            Some(e) => e,
+            None => next_start.unwrap_or(u64::MAX).min(last_word + OPEN_END_MS),
+        };
+        let span = (t.start_ms, end.max(t.start_ms + 1));
+        // never cut into a line that already has its own word timing (the two lists' stamps may differ by up to
+        // LINE_MATCH_MS, so a matched line starting just before this one ends is not a conflict)
+        if matched_at.iter().any(|&m| m > span.0 && m + LINE_MATCH_MS < span.1) {
+            continue;
+        }
+        let covered: u64 = open_sung.iter().map(|&i| overlap(span, spans[i])).sum();
+        if covered * 2 < span.1 - span.0 {
+            continue;
+        }
+        for &i in &open_sung {
+            let at = rows[i].at.unwrap_or(0);
+            let s = spans[i];
+            if (at + LINE_MATCH_MS >= span.0 && at < span.1) || overlap(span, s) * 2 >= s.1 - s.0 {
+                rows[i].keep = false;
+            }
+        }
+        for r in rows.iter_mut() {
+            if let Some(at) = r.at {
+                // a break near the end marks where the line finishes (the lists differ by up to LINE_MATCH_MS): keep it
+                if r.matched.is_none() && is_break(r.body) && at > span.0 && at + LINE_MATCH_MS < span.1 {
+                    r.keep = false;
                 }
             }
         }
-        if !emitted {
-            out.push_str(raw);
+        inserted.push((t.start_ms, k));
+    }
+
+    if used.is_empty() && inserted.is_empty() {
+        return None;
+    }
+
+    // 3. assemble: unstamped lines (metadata, multi-stamp lines) keep their place before the timed lines they precede
+    let mut header = String::new();
+    let mut timeline: Vec<(u64, usize, String)> = Vec::new(); // (time, order, line)
+    let mut order = 0usize;
+    for r in &rows {
+        if !r.keep {
+            continue;
         }
+        let line = match (r.at, r.matched) {
+            (Some(at), Some(k)) => word_line(at, &timed[k]),
+            _ => r.raw.to_string(),
+        };
+        match r.at {
+            Some(at) => timeline.push((at, order, line)),
+            None if timeline.is_empty() => {
+                header.push_str(&line);
+                header.push('\n');
+            }
+            None => {
+                let t = timeline.last().map_or(0, |l| l.0);
+                timeline.push((t, order, line));
+            }
+        }
+        order += 1;
+    }
+    for (start, k) in &inserted {
+        timeline.push((*start, order, word_line(*start, &timed[*k])));
+        order += 1;
+    }
+    timeline.sort_by_key(|(t, o, _)| (*t, *o));
+    let mut out = header;
+    for (_, _, line) in timeline {
+        out.push_str(&line);
         out.push('\n');
     }
-    (merged > 0).then_some(out)
+    Some(out)
 }
 
 #[cfg(test)]
@@ -383,6 +509,72 @@ plain: x
         assert!(!has_nonzero_offset("[夜空に輝く]\n[ofs€t:1]\n[00:01.00]é"));
         let zero = format!("[offset:0]\n{SYNCED}");
         assert!(merge_word_timing(&zero, FILE).is_some());
+    }
+
+    // ---- real LRCLIB records (lyric letters replaced by x; structure and every timestamp unchanged)
+
+    fn real(json: &str) -> (String, String) {
+        let c: crate::lyrics::Candidate = serde_json::from_str(json).unwrap();
+        assert!(c.word_synced());
+        (c.synced_lyrics.unwrap(), c.lyricsfile.unwrap())
+    }
+
+    const LOSER: &str = include_str!("../../../tests/fixtures/lrclib-24154067-masked.json");
+    const LOSER_MERGED: &str = include_str!("../../../tests/fixtures/lrclib-24154067-merged.lrc");
+    const WDTA: &str = include_str!("../../../tests/fixtures/lrclib-7841485-excerpt-masked.json");
+    const WDTA_MERGED: &str = include_str!("../../../tests/fixtures/lrclib-7841485-excerpt-merged.lrc");
+
+    #[test]
+    fn real_record_every_word_timed_line_gets_its_words() {
+        // LRCLIB 24154067: 29 word-timed lines. Three of them are worded differently in syncedLyrics, which exact
+        // matching left line-level; they now use the Lyricsfile line.
+        let (synced, file) = real(LOSER);
+        let m = merge_word_timing(&synced, &file).unwrap();
+        assert_eq!(m, LOSER_MERGED, "the frontend tests parse this file");
+        let tagged = m.lines().filter(|l| l.contains('<')).count();
+        assert_eq!(tagged, 29);
+        assert_eq!(timed_lines(&file).len(), 29);
+        // what stays line-level: break markers and the last line, which has no word timing in the Lyricsfile
+        let plain: Vec<&str> = m.lines().filter(|l| !l.contains('<') && !is_break(single_stamp(l).map_or("", |s| s.1))).collect();
+        assert_eq!(plain, vec!["[03:28.89] Xxxx"]);
+        // exactly matched lines keep their synced stamp; replaced ones move by at most LINE_MATCH_MS
+        let before: Vec<(u64, String)> = synced.lines().filter_map(single_stamp).map(|(t, b)| (t, collapse(b))).collect();
+        for line in m.lines() {
+            let Some((at, _)) = single_stamp(line) else { continue };
+            assert!(before.iter().any(|(t, _)| t.abs_diff(at) <= LINE_MATCH_MS), "{line}");
+        }
+        let kept = m.lines().filter_map(single_stamp).filter(|(t, _)| before.iter().any(|(b, _)| b == t)).count();
+        assert_eq!(kept, m.lines().count() - 3, "only the three reworded lines change their stamp");
+    }
+
+    #[test]
+    fn real_record_with_differently_split_lines_is_word_timed_throughout() {
+        // LRCLIB 7841485 (first 20 s): the Lyricsfile joins pairs of synced lines, so no line matches exactly.
+        let (synced, file) = real(WDTA);
+        let m = merge_word_timing(&synced, &file).unwrap();
+        assert_eq!(m, WDTA_MERGED);
+        let starts: Vec<u64> = m.lines().filter_map(single_stamp).map(|(t, _)| t).collect();
+        assert_eq!(starts, vec![420, 5290, 10160, 14120, 19630]);
+        assert!(m.lines().all(|l| l.contains('<')));
+    }
+
+    #[test]
+    fn a_lyricsfile_line_is_used_only_where_unmatched_synced_lines_cover_it() {
+        let f = |extra: &str| format!("lines:\n  - {{text: A b c, start_ms: 10000, end_ms: 14000, words: [{{text: 'A ', start_ms: 10000}}, {{text: 'b ', start_ms: 11000}}, {{text: c, start_ms: 12000}}]}}\n{extra}");
+        // two synced lines covering the same stretch, worded differently: replaced by the one word-timed line
+        let m = merge_word_timing("[00:09.80]A b\n[00:11.90]see\n[00:14.00]\n", &f("")).unwrap();
+        assert_eq!(m, "[00:10.000]<00:10.000>A <00:11.000>b <00:12.000>c<00:14.000>\n[00:14.00]\n");
+        // a synced line elsewhere in time is not touched, and nothing is inserted where synced has no line
+        assert_eq!(merge_word_timing("[00:30.00]Other\n", &f("")), None);
+        // a synced break deep inside the replaced stretch goes; one at its very end stays
+        let m = merge_word_timing("[00:10.00]A b\n[00:11.90]see\n[00:12.50]\n[00:13.50]♪\n", &f("")).unwrap();
+        assert_eq!(m, "[00:10.000]<00:10.000>A <00:11.000>b <00:12.000>c<00:14.000>\n[00:13.50]♪\n");
+        // but where synced says the singing stopped early (a break right after a short line), stay line-level
+        assert_eq!(merge_word_timing("[00:10.00]A b\n[00:11.00]\n", &f("")), None);
+        // never cut into a line that already has its own word timing
+        let two = f("  - {text: X y, start_ms: 12000, end_ms: 13000, words: [{text: 'X ', start_ms: 12000}, {text: y, start_ms: 12500}]}\n");
+        let m = merge_word_timing("[00:10.00]Q\n[00:12.00]X y\n", &two.replace("end_ms: 14000", "end_ms: 16000")).unwrap();
+        assert_eq!(m, "[00:10.00]Q\n[00:12.000]<00:12.000>X <00:12.500>y<00:13.000>\n");
     }
 
     #[test]

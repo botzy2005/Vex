@@ -247,6 +247,8 @@ export interface LyricLine {
 export interface LyricsDoc {
   lines: LyricLine[];
   source: string;
+  /** The LRCLIB record the lyrics came from (diagnostics only). */
+  recordId?: number;
 }
 
 export interface LyricsQuery {
@@ -262,6 +264,8 @@ export interface LyricsFetchResult {
   plain: string | null;
   instrumental: boolean;
   source: string;
+  /** The LRCLIB record the lyrics came from (diagnostics only). */
+  recordId?: number;
 }
 
 // ---- AI chat ----

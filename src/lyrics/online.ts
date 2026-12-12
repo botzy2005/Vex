@@ -17,7 +17,7 @@ export function onlineProvider(backend: Backend): LyricsProvider {
       if (!r) return null;
       if (r.synced) {
         const doc = parseLrc(r.synced, r.source);
-        if (doc) return { kind: 'synced', doc };
+        if (doc) return { kind: 'synced', doc: r.recordId !== undefined ? { ...doc, recordId: r.recordId } : doc };
       }
       if (r.instrumental) return { kind: 'instrumental', source: r.source };
       if (r.plain && r.plain.trim()) return { kind: 'plain', text: r.plain, source: r.source };

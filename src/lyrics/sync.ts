@@ -106,6 +106,25 @@ export function sungGraphemes(line: LyricLine, endMs: number, posMs: number): nu
 }
 
 /**
+ * How much of a lyrics document carries reliable word timing: sung lines (empty lines and ♪ markers are not counted),
+ * word-timed lines and their words.
+ */
+export function wordTimingSummary(doc: { lines: LyricLine[] }): { lines: number; wordLines: number; words: number } {
+  let lines = 0;
+  let wordLines = 0;
+  let words = 0;
+  doc.lines.forEach((l, i) => {
+    if (/^[\s♪♫♬♩]*$/u.test(l.text)) return;
+    lines++;
+    if (hasReliableWords(l, lineEndMs(doc.lines, i))) {
+      wordLines++;
+      words += l.words!.length;
+    }
+  });
+  return { lines, wordLines, words };
+}
+
+/**
  * Share (0..1) of the line's width that has been sung at `posMs`, from real word timing, for the gradient sweep.
  *
  * `prefix[i]` is the rendered width of the first `i` graphemes of `line.text.trim()` (shaped as one run, so kerning

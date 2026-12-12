@@ -29,6 +29,9 @@ pub struct TrackQuery {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Candidate {
+    /// LRCLIB's record id (reported to the UI for diagnostics).
+    #[serde(default)]
+    pub id: Option<i64>,
     #[serde(default)]
     pub track_name: String,
     #[serde(default)]
@@ -76,6 +79,9 @@ pub struct LyricsResult {
     pub plain: Option<String>,
     pub instrumental: bool,
     pub source: String,
+    /// The LRCLIB record the lyrics came from, for diagnostics (shown in the lyrics footer's tooltip and timing log).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub record_id: Option<i64>,
 }
 
 /// Minimal HTTP surface. `Ok(None)` means 404 (a definite "no such record").
@@ -336,7 +342,7 @@ fn word_prefix(long: &str, short: &str) -> bool {
 
 fn result_from(c: &Candidate) -> LyricsResult {
     let synced = c.synced_lyrics.clone().filter(|s| !s.trim().is_empty());
-    // Word timing is added to the record's own line-level lyrics; the line stamps themselves never change.
+    // Word timing from the record's Lyricsfile is merged into its line-level lyrics (see lyricsfile::merge_word_timing).
     let synced = match (&synced, c.lyricsfile.as_deref()) {
         (Some(lrc), Some(file)) => crate::lyricsfile::merge_word_timing(lrc, file).or(synced),
         _ => synced,
@@ -346,6 +352,7 @@ fn result_from(c: &Candidate) -> LyricsResult {
         plain: c.plain_lyrics.clone().filter(|s| !s.trim().is_empty()),
         instrumental: c.instrumental,
         source: "LRCLIB".to_string(),
+        record_id: c.id,
     }
 }
 
@@ -688,6 +695,27 @@ mod tests {
         f.routes.insert(get_url("Song", "Artist", Some("Album"), Some(200)), Ok(Some(body.into())));
         let mut c = LyricsClient::new(&f);
         assert_eq!(c.lookup(&q()).unwrap().unwrap().synced.as_deref(), Some("[00:01.00] la la"));
+    }
+
+    #[test]
+    fn a_real_word_synced_record_reaches_the_ui_with_its_id_and_word_timing() {
+        // LRCLIB 24154067 as /api/get returns it (lyric letters masked), through the real client.
+        let body = include_str!("../../../tests/fixtures/lrclib-24154067-masked.json");
+        let mut f = Fake::new();
+        f.routes.insert(get_url("Loser", "Tame Impala", Some("Deadbeat"), Some(223)), Ok(Some(body.into())));
+        let mut c = LyricsClient::new(&f);
+        let q = TrackQuery { title: "Loser".into(), artist: "Tame Impala".into(), album: Some("Deadbeat".into()), duration_ms: Some(223_069) };
+        let r = c.lookup(&q).unwrap().unwrap();
+        assert_eq!(r.record_id, Some(24154067));
+        let synced = r.synced.unwrap();
+        assert_eq!(synced, include_str!("../../../tests/fixtures/lrclib-24154067-merged.lrc"));
+        assert_eq!(synced.lines().filter(|l| l.contains('<')).count(), 29);
+        assert_eq!(f.calls.borrow().len(), 1, "word-synced exact match: no extra search");
+        // the id is sent to the UI as recordId, and left out when unknown
+        let json = serde_json::to_value(LyricsResult { synced: None, plain: None, instrumental: false, source: "LRCLIB".into(), record_id: Some(7) }).unwrap();
+        assert_eq!(json["recordId"], 7);
+        let json = serde_json::to_value(LyricsResult { synced: None, plain: None, instrumental: false, source: "LRCLIB".into(), record_id: None }).unwrap();
+        assert!(json.get("recordId").is_none());
     }
 
     #[test]

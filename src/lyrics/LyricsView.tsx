@@ -3,7 +3,7 @@ import type { LyricsHook } from './useLyrics';
 import type { MediaSession, Settings } from '../shared/types';
 import { SungLine } from './SungLine';
 import { fitFontSize, listBaseSize } from './fit';
-import { hasReliableWords, lineEndMs, lyricsSweep } from './sync';
+import { lineEndMs, lyricsSweep, wordTimingSummary } from './sync';
 import { canvasMeasure, familyOf, useElementSize } from './useTextFit';
 
 export function LyricsView({
@@ -24,7 +24,8 @@ export function LyricsView({
 }) {
   const { doc } = lyrics;
   // Whether these lyrics carry real word timing (the sweep needs it); shown in the footer so a line-only song explains itself.
-  const wordTimed = useMemo(() => !!doc && doc.lines.some((l, i) => hasReliableWords(l, lineEndMs(doc.lines, i))), [doc]);
+  const timing = useMemo(() => (doc ? wordTimingSummary(doc) : null), [doc]);
+  const wordTimed = !!timing && timing.wordLines > 0;
   const viewport = useRef<HTMLDivElement>(null);
   const track = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -136,7 +137,16 @@ export function LyricsView({
       <div className="lyr-foot">
         <span>
           {doc.source === 'LRCLIB' ? 'Lyrics from LRCLIB' : doc.source}
-          <span className="lyr-timing" data-testid="lyrics-timing" data-kind={wordTimed ? 'word' : 'line'}>
+          <span
+            className="lyr-timing"
+            data-testid="lyrics-timing"
+            data-kind={wordTimed ? 'word' : 'line'}
+            title={
+              timing
+                ? `${doc.recordId !== undefined ? `LRCLIB record ${doc.recordId} · ` : ''}${timing.wordLines} of ${timing.lines} lines word-timed`
+                : undefined
+            }
+          >
             {wordTimed ? ' · word timing' : ' · line timing'}
           </span>
         </span>

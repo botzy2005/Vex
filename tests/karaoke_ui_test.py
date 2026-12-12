@@ -3,7 +3,9 @@
 The lyrics below use the exact enhanced-LRC format the backend produces when it merges LRCLIB's Lyricsfile word
 timing into the line-level lyrics (crates/vex-core/src/lyricsfile.rs). Text is made-up placeholder text."""
 import io
+import re
 import sys
+from pathlib import Path
 from PIL import Image
 from playwright.sync_api import sync_playwright, expect
 
@@ -19,6 +21,23 @@ TEXT = "WWiii words sweep across"  # "WWiii": very uneven letter widths, so even
 WORD_STARTS = [(10000, "WWiii"), (10800, "words"), (11600, "sweep"), (12400, "across")]
 LINE_END = 13600
 PLAIN = "[00:01.00]Only line timing here\n[00:06.00]Second plain line\n"
+# A real LRCLIB record (24154067) as the backend emits it, lyric letters masked; produced and checked by the Rust tests.
+REAL = (Path(__file__).parent / "fixtures" / "lrclib-24154067-merged.lrc").read_text(encoding="utf-8")
+
+
+def stamp_ms(s):
+    m, rest = s.split(":")
+    return int(m) * 60000 + round(float(rest) * 1000)
+
+
+REAL_WORD_LINES = []  # (line start, first word, sweep end) for every word-tagged line
+_stamped = [l for l in REAL.splitlines() if l.startswith("[")]
+for i, l in enumerate(_stamped):
+    if "<" not in l:
+        continue
+    tags = [stamp_ms(t) for t in re.findall(r"<(\d+:\d+\.\d+)>", l)]
+    nxt = stamp_ms(_stamped[i + 1][1:_stamped[i + 1].index("]")]) if i + 1 < len(_stamped) else tags[-1]
+    REAL_WORD_LINES.append((stamp_ms(l[1:l.index("]")]), tags[0], min(tags[-1], nxt)))
 results = []
 
 
@@ -233,6 +252,31 @@ with sync_playwright() as p:
         at(12000, title="Sweep Song", wait=500)
         assert big().get_attribute("data-mode") == "sweep"
     check("track changes switch between word and line timing cleanly", track_change_resets)
+
+    # ---------------------------------------------------------------- a real LRCLIB record
+    def real_record_sweeps_everywhere():
+        pg.evaluate("l=>window.__harness.setLyricsReply({synced:l, plain:null, instrumental:false, source:'LRCLIB', recordId:24154067})", REAL)
+        at(88200, title="Loser", wait=700)
+        expect(T("lyrics-timing")).to_have_attribute("title", "LRCLIB record 24154067 · 29 of 30 lines word-timed")
+        assert len(REAL_WORD_LINES) == 29, len(REAL_WORD_LINES)
+        for start, first, end in REAL_WORD_LINES:
+            at((first + end) // 2, title="Loser", wait=120)
+            assert big().get_attribute("data-mode") == "sweep", f"line at {start} ms does not sweep"
+            s = s_of(big())
+            assert s is not None and 0 < s < 1, f"line at {start} ms: share {s} halfway through its words"
+    check("a real word-synced LRCLIB record: every one of its 29 word-timed lines sweeps (record id in the footer)", real_record_sweeps_everywhere)
+
+    def lyrics_row_in_timing_log():
+        sp = ctx.new_page(); sp.goto(BASE + "/settings.html"); sp.wait_for_selector('[data-testid="settings"]')
+        sp.locator('[data-testid="page-developer"]').click(); sp.wait_for_timeout(300)
+        sp.locator('[data-testid="timing-toggle"]').click(); sp.wait_for_timeout(300)
+        at(88200, title="Loser (again)", wait=700)
+        rows = [e for e in pg.evaluate("window.__harness.timingEvents") if e["kind"] == "lyrics"]
+        assert any(e["note"] == "source=LRCLIB record=24154067 lines=30 word_lines=29 words=185" for e in rows), rows
+        sp.locator('[data-testid="timing-toggle"]').click(); sp.wait_for_timeout(300)
+        sp.close()
+        reply(WORDY)
+    check("the developer timing log records which LRCLIB record was loaded and how much of it is word-timed", lyrics_row_in_timing_log)
 
     # ---------------------------------------------------------------- collapsed island
     def compact_fits():

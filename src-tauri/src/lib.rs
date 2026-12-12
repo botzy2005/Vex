@@ -388,10 +388,11 @@ fn media_timing_status(media: State<media::MediaHandle>) -> media::TimingStatus 
     media.timing_status()
 }
 
-/// A timing-log event from the UI: "line" (the island showed a new lyric line) or "heard" (the listener heard a line start).
+/// A timing-log event from the UI: "line" (the island showed a new lyric line), "heard" (the listener heard a line
+/// start) or "lyrics" (which lyrics were loaded: source, LRCLIB record, how many lines carry word timing).
 #[tauri::command]
 fn media_timing_event(media: State<media::MediaHandle>, kind: String, note: String) -> Result<(), String> {
-    if kind != "line" && kind != "heard" {
+    if kind != "line" && kind != "heard" && kind != "lyrics" {
         return Err("Unknown timing event.".into());
     }
     media.timing_event(&kind, &note.chars().take(200).collect::<String>());

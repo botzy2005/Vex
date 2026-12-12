@@ -29,6 +29,9 @@ Details in docs/REDESIGN_STAGE3C.md. Open the lyrics tab: its footer says "word 
 - [ ] A song whose footer says **line timing**: whole lines light at their time, with no sweep.
 - [ ] Settings > Music & lyrics: animation speed changes only the fade; the sweep stays in time.
 - [ ] Task Manager: CPU use stays low while a line sweeps.
+- [ ] Hover the footer's "word timing" label: the tooltip shows the LRCLIB record and how many lines are word-timed.
+      In a word-synced song (for example "We Don't Talk Anymore"), nearly every line should sweep, not just some.
+- [ ] Pause and resume in the middle of a sweeping line (not captured on 12 Dec; the laptop went to sleep).
 
 ### Mica (Windows 11)
 - [ ] Settings, Widgets Hub and VEX Connect windows show the Mica backdrop (desktop colour shows through softly).

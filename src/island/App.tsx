@@ -5,7 +5,7 @@ import { buildContext } from '../assistant/context';
 import { useChat } from '../assistant/useChat';
 import { useAssistant, useBackend, useMedia, useResolvedTheme, useSettings, useSubscription } from '../backend/hooks';
 import { SungLine } from '../lyrics/SungLine';
-import { hasReliableWords, lineEndMs, lyricsSweep } from '../lyrics/sync';
+import { hasReliableWords, lineEndMs, lyricsSweep, wordTimingSummary } from '../lyrics/sync';
 import { LyricPeek } from '../lyrics/LyricPeek';
 import { LyricsView } from '../lyrics/LyricsView';
 import { useLyrics } from '../lyrics/useLyrics';
@@ -158,6 +158,14 @@ export function IslandApp() {
     void backend.mediaTimingEvent('line', `index=${activeIndex} line_ms=${line.timeMs} offset_ms=${lyricsOffset} words=${words}${extra}`).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeIndex, lyrics.doc, timingOn]);
+  // ...and which lyrics were loaded (source, LRCLIB record, how much word timing), once per document.
+  useEffect(() => {
+    if (!timingOn || !lyrics.doc) return;
+    const sum = wordTimingSummary(lyrics.doc);
+    const id = lyrics.doc.recordId !== undefined ? ` record=${lyrics.doc.recordId}` : '';
+    void backend.mediaTimingEvent('lyrics', `source=${lyrics.doc.source}${id} lines=${sum.lines} word_lines=${sum.wordLines} words=${sum.words}`).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lyrics.doc, timingOn]);
   const theme = useResolvedTheme(settings?.appearance.theme);
   const accent = readableAccent(useAccent(settings, session?.artworkUrl), theme);
 

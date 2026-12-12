@@ -180,5 +180,18 @@ def markdown_renders():
 
 check("the Markdown report renders", markdown_renders)
 
+
+def lyrics_rows():
+    lg = Log(title="Word Song")
+    lg.event(T0, "lyrics", "source=LRCLIB record=24154067 lines=30 word_lines=29 words=185", 0)
+    lg.sample(T0 + 100)
+    r = tr.analyse(tr.read(lg.save()))["Player.exe"]
+    assert r["lyrics"] == [{"title": "Word Song", "source": "LRCLIB", "record": 24154067, "lines": 30, "word_lines": 29, "words": 185}], r["lyrics"]
+    text = tr.markdown("f.csv", {"Player.exe": r})
+    assert "LRCLIB record 24154067, 29 of 30 lines word-timed (185 words)" in text, text
+
+
+check("lyrics rows report the LRCLIB record and how many lines are word-timed", lyrics_rows)
+
 print(f"{sum(results)}/{len(results)} timing report checks passed")
 sys.exit(0 if all(results) else 1)
