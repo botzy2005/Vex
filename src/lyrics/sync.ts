@@ -124,6 +124,26 @@ export function wordTimingSummary(doc: { lines: LyricLine[] }): { lines: number;
   return { lines, wordLines, words };
 }
 
+/** The karaoke glow rises this fast when the first word starts (ms of playback). */
+export const GLOW_RISE_MS = 120;
+/** ...and settles over this long once the line's last word has been sung (ms of playback). */
+export const GLOW_SETTLE_MS = 600;
+
+/**
+ * Strength (0..1) of the glow that rides the sweep boundary, from real word timing and the playback position only:
+ * 0 before the first word, rising over [GLOW_RISE_MS] as it starts, 1 while the line's words are being sung, then
+ * settling to 0 over [GLOW_SETTLE_MS] after the last word ends (the closing tag, or the next line). Pausing freezes it;
+ * animation speed never touches it. 0 without reliable word timing: line-level lyrics get no glow.
+ */
+export function glowStrength(line: LyricLine, endMs: number, posMs: number): number {
+  if (!hasReliableWords(line, endMs)) return 0;
+  const first = line.words![0].timeMs;
+  const end = Math.min(line.wordsEndMs !== undefined && line.wordsEndMs > first ? line.wordsEndMs : endMs, endMs);
+  if (posMs < first) return 0;
+  if (posMs <= end) return Math.min(1, (posMs - first) / GLOW_RISE_MS);
+  return Math.max(0, 1 - (posMs - end) / GLOW_SETTLE_MS);
+}
+
 /**
  * Share (0..1) of the line's width that has been sung at `posMs`, from real word timing, for the gradient sweep.
  *

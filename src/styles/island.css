@@ -191,10 +191,42 @@ html[data-backend='test'] body::after {
    to fully past it (everything lit at 1), so no letter is half-lit before it is sung. */
 .sung[data-mode='sweep'] {
   --head: calc(var(--s) * (100% + var(--feather)));
+  /* the letters at the boundary light up a little brighter (accent-tinted) while the glow is on; --g = 0 is the plain sweep */
+  --g: 0; --trail: 1.6em;
+  --lyric-hot: color-mix(in srgb, var(--glow-tint) calc(var(--g) * 45%), var(--lyric-on));
   color: transparent; -webkit-background-clip: text; background-clip: text;
-  background-image: linear-gradient(90deg, var(--lyric-on) calc(var(--head) - var(--feather)), var(--lyric-off) var(--head));
+  background-image: linear-gradient(90deg, var(--lyric-on) calc(var(--head) - var(--feather) - var(--trail)), var(--lyric-hot) calc(var(--head) - var(--feather)), var(--lyric-off) var(--head));
 }
-.sung[data-mode='sweep'][data-rtl] { background-image: linear-gradient(270deg, var(--lyric-on) calc(var(--head) - var(--feather)), var(--lyric-off) var(--head)); }
+.sung[data-mode='sweep'][data-rtl] { background-image: linear-gradient(270deg, var(--lyric-on) calc(var(--head) - var(--feather) - var(--trail)), var(--lyric-hot) calc(var(--head) - var(--feather)), var(--lyric-off) var(--head)); }
+
+/* ---------- karaoke glow (word timing only) ----------
+   A second rendering of the same text in the same box (font, wrapping and clamp inherited from the line's container),
+   drawn by CSS from data-text so it adds no DOM text. Its glyphs are transparent: only a small accent halo shows, and
+   a mask keeps that halo to a band around the sweep boundary (strongest at the boundary, fading over --trail behind
+   it, gone just ahead of it). It reads the same --s as the sweep, so it cannot drift, and --g (0..1, from the word
+   timestamps and the playback position) brings it in as the first word starts and lets it settle after the last. */
+:root, [data-theme='dark'] { --glow-tint: color-mix(in srgb, var(--accent) 60%, var(--fg)); --glow-halo: color-mix(in srgb, var(--accent) 65%, var(--fg)); --glow-power: 1; }
+[data-theme='light'] { --glow-tint: var(--accent); --glow-halo: var(--accent); --glow-power: 0.6; }
+:has(> .sung-glow-layer) { position: relative; }
+.sung-glow-layer {
+  position: absolute; inset: 0; padding: inherit; pointer-events: none; z-index: 1;
+  display: inherit; -webkit-box-orient: inherit; -webkit-line-clamp: inherit; overflow: inherit;
+}
+.sung-glow {
+  --s: 0; --g: 0; --feather: 0.6em; --trail: 1.6em; --lead: 0.2em;
+  --head: calc(var(--s) * (100% + var(--feather)));
+  --band: linear-gradient(90deg, transparent calc(var(--head) - var(--feather) - var(--trail)), var(--mask) calc(var(--head) - var(--feather) * 0.5), transparent calc(var(--head) + var(--lead)));
+  display: inline; font-weight: 700; color: transparent; white-space: inherit;
+  -webkit-box-decoration-break: slice; box-decoration-break: slice;
+  opacity: calc(var(--g) * var(--glow-power));
+  text-shadow: 0 0 3px color-mix(in srgb, var(--glow-halo) 85%, transparent), 0 0 7px color-mix(in srgb, var(--glow-halo) 40%, transparent);
+  -webkit-mask-image: var(--band); mask-image: var(--band);
+}
+.sung-glow[data-rtl] {
+  --band: linear-gradient(270deg, transparent calc(var(--head) - var(--feather) - var(--trail)), var(--mask) calc(var(--head) - var(--feather) * 0.5), transparent calc(var(--head) + var(--lead)));
+}
+.sung-glow::before { content: attr(data-text); }
+.sung-follow .sung-glow { display: inline-block; white-space: nowrap; will-change: transform; }
 @keyframes lyric-in { from { opacity: 0; } to { opacity: 1; } }
 
 /* Collapsed island: one line, clipped to the slot; long lines scroll inside it with fades only where text is hidden. */

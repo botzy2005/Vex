@@ -139,6 +139,51 @@ You reported that the sweep was not visible in the installed app. I checked it o
   produces exactly those files, and vitest and Playwright parse the same files.
 * Pause and resume were captured later on the laptop (see SLOW DANCING IN THE DARK above).
 
+## Visual refinement: the karaoke glow
+
+A soft luminous glow rides the sweep boundary on word-timed lines.
+
+* **How it is drawn:**
+  * `SungLine` renders a second, `aria-hidden` copy of the line next to it, in the same box.
+  * Font, wrapping, two-line clamp and padding are inherited from the line's container.
+  * The text comes from CSS (`content: attr(data-text)`), so it adds no DOM text.
+  * Its glyphs are transparent: only a small accent halo shows (two text shadows, 3 px and 7 px), and only on this copy.
+  * A mask keeps the halo to a band around the boundary: strongest at the boundary, fading over 1.6 em behind it, and
+    gone 0.2 em ahead of it.
+  * The letters crossing the boundary also brighten slightly toward the accent: a stop in the sweep's own gradient
+    behind the boundary.
+* **Colour:** the island's accent (album-art derived when that setting is on), lifted toward the text colour on the
+  dark theme. On the light theme it uses the plain accent at 60% strength. Text contrast is unchanged: the visible
+  glyphs keep their colour, and only the halo and a slight tint at the boundary are added.
+* **Timing:** the glow reads the same `--s` as the sweep, so it cannot drift from it. Its strength `--g` comes from
+  `glowStrength()`, which uses the word timestamps and the playback position only:
+  * 0 before the first word;
+  * rising over 120 ms of playback;
+  * 1 while the words are sung;
+  * settling to 0 over 600 ms after the last word ends.
+* **Unaffected by animation and idle states:**
+  * Pausing freezes it: no updates while paused or while the island is hidden, since the frame loop stops.
+  * The animation-speed setting never moves it.
+* **Collapsed pill:** the glow copies the line's scroll transform and is clipped like the line, so it stays inside
+  the island.
+* **Line-level lyrics:** no glow layer is created. Whole lines light as before.
+* **Before and after:** `vex-glow-before-after.png`, plus a test-browser GIF of the glow crossing a word, were sent
+  with the commit report.
+
+Glow tests:
+* **vitest (`glowStrength`):** off before the first word, the rise, on while sung, the settle (including without a
+  closing tag), position-only, and no glow for line-level lyrics.
+* **Playwright (`karaoke_ui_test.py`):**
+  * the glow layer exists only on word-timed lines, adds no text, and the visible text has no shadow;
+  * the glow's `--s` equals the sweep's at seven positions, and its box matches the line's;
+  * its strength follows playback: rising at the first word, about 0.5 at 300 ms after the last word, 0 at 700 ms;
+  * **pixels: over 90% of the glow lies within 3 em behind to 1 em ahead of the boundary, and none remains once the
+    line is sung**;
+  * it ignores the speed setting, makes no style updates while paused, and moves on after resume;
+  * on a wrapped two-line panel line it lines up fragment by fragment, and on the scrolling pill line it copies the
+    transform and stays inside the island.
+* **Mutation check:** removing the band mask fails the pixel check, with only 29% of the glow near the boundary.
+
 ## Tests
 
 | Layer | New / changed |
@@ -195,5 +240,7 @@ Mutation checks: two checks were confirmed to fail when the old behaviour was pu
   * Spotify restart while paused: the first line shows before Play.
 * A song that says "line timing": whole lines, no sweep.
 * Smoothness on WebView2 at the laptop's refresh rate, and CPU use while sweeping.
+* The glow on the laptop: soft and local to the boundary, smooth, not neon, in the dark and light themes, and with
+  album-art accents.
 * Optional: record a timing log while singing along, and press **Line started** at word-timed lines. The log now
   carries `first_word_ms` / `words_end_ms` for comparison.

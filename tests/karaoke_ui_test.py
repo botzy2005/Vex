@@ -21,6 +21,9 @@ TEXT = "WWiii words sweep across"  # "WWiii": very uneven letter widths, so even
 WORD_STARTS = [(10000, "WWiii"), (10800, "words"), (11600, "sweep"), (12400, "across")]
 LINE_END = 13600
 PLAIN = "[00:01.00]Only line timing here\n[00:06.00]Second plain line\n"
+LONGW = ("[00:01.000]<00:01.000>Somewhere <00:02.000>beyond <00:03.000>the <00:03.500>neon <00:04.000>skyline <00:05.000>we "
+         "<00:05.500>keep <00:06.000>running <00:07.000>through <00:08.000>the <00:08.500>endless <00:09.500>night<00:11.000>\n"
+         "[00:14.00]Afterwards\n")
 # A real LRCLIB record (24154067) as the backend emits it, lyric letters masked; produced and checked by the Rust tests.
 REAL = (Path(__file__).parent / "fixtures" / "lrclib-24154067-merged.lrc").read_text(encoding="utf-8")
 
@@ -253,6 +256,109 @@ with sync_playwright() as p:
         assert big().get_attribute("data-mode") == "sweep"
     check("track changes switch between word and line timing cleanly", track_change_resets)
 
+    # ---------------------------------------------------------------- the glow that rides the sweep
+    glow = lambda: pg.locator('[data-testid="lyric-active"] [data-testid="sung-glow"]')
+
+    def g_of(loc):
+        v = loc.evaluate("e => e.style.getPropertyValue('--g')")
+        return float(v) if v else None
+
+    def glow_only_on_word_lines():
+        at(11000)
+        assert glow().count() == 1
+        assert glow().evaluate("e => e.parentElement.getAttribute('aria-hidden')") == "true"
+        assert glow().evaluate("e => e.textContent") == "", "the glow adds DOM text"
+        assert big().evaluate("e => getComputedStyle(e).textShadow") == "none", "the visible text has a shadow"
+        at(6000)  # a line without word timing in the same song
+        assert glow().count() == 0
+    check("the glow exists only on word-timed lines, adds no text, and the visible text gets no shadow", glow_only_on_word_lines)
+
+    def glow_reads_the_sweep():
+        for ms in (10000, 10400, 11100, 11900, 12700, 13300, 13600):
+            at(ms)
+            assert glow().evaluate("e => e.style.getPropertyValue('--s')") == big().evaluate("e => e.style.getPropertyValue('--s')"), ms
+        r1, r2 = big().bounding_box(), glow().bounding_box()
+        assert all(abs(r1[k] - r2[k]) < 0.6 for k in ("x", "y", "width", "height")), (r1, r2)
+    check("the glow uses the sweep's own position and sits exactly on the line's glyphs", glow_reads_the_sweep)
+
+    def glow_strength_follows_playback():
+        at(9900); assert glow().count() == 0, "glow before its line"
+        at(10000); assert g_of(big()) == 0, g_of(big())  # the first word starts exactly here
+        at(10060); assert abs(g_of(big()) - 0.5) < 0.01, g_of(big())  # rising
+        at(11000); assert g_of(big()) == 1 and g_of(glow()) == 1
+        at(13600 + 300); assert 0.4 < g_of(glow()) < 0.6, g_of(glow())
+        at(13600 + 700); assert g_of(glow()) == 0, g_of(glow())
+        assert glow().evaluate("e => getComputedStyle(e).opacity") == "0"
+    check("glow strength follows playback: off before the first word, on while sung, settles after the last word", glow_strength_follows_playback)
+
+    def column_diff():
+        on = Image.open(io.BytesIO(pg.locator('[data-testid="lyric-active"]').screenshot())).convert("RGB")
+        glow().evaluate("e => e.parentElement.style.visibility = 'hidden'")
+        off = Image.open(io.BytesIO(pg.locator('[data-testid="lyric-active"]').screenshot())).convert("RGB")
+        glow().evaluate("e => e.parentElement.style.visibility = ''")
+        w, h = on.size; a, b = on.load(), off.load()
+        return [sum(sum(abs(p - q) for p, q in zip(a[x, y], b[x, y])) for y in range(h)) for x in range(w)]
+
+    def glow_is_local_to_the_boundary():
+        at(12100)  # a third of the way into "sweep"
+        cols = column_diff()
+        host = pg.locator('[data-testid="lyric-active"]').bounding_box(); r = big().bounding_box()
+        head = r["x"] - host["x"] + s_of(big()) * r["width"]
+        em = float(big().evaluate("e => parseFloat(getComputedStyle(e).fontSize)"))
+        total = sum(cols); assert total > 0, "no glow drawn"
+        near = sum(c for x, c in enumerate(cols) if head - 3 * em <= x <= head + 1 * em)
+        assert near / total > 0.9, f"only {near / total:.0%} of the glow is near the boundary"
+        centre = sum(x * c for x, c in enumerate(cols)) / total
+        assert head - 2 * em < centre < head + 0.5 * em, (centre, head, em)
+        at(13600 + 800)
+        assert sum(column_diff()) == 0, "the glow did not settle"
+    check("pixels: the glow is concentrated at the sweep boundary and settles once the line is sung", glow_is_local_to_the_boundary)
+
+    def glow_moves_with_playback_not_animation():
+        at(11000); x1 = s_of(glow())
+        at(12500); x2 = s_of(glow())
+        assert x2 > x1, (x1, x2)
+        pg.evaluate("()=>window.__harness.patchSettings({music:{lyricsAnimationSpeed:3}})"); pg.wait_for_timeout(200)
+        at(12500); assert s_of(glow()) == x2 and g_of(glow()) == 1
+        pg.evaluate("()=>window.__harness.patchSettings({music:{lyricsAnimationSpeed:1}})"); pg.wait_for_timeout(200)
+        # paused: no updates at all
+        at(12000)
+        changes = glow().evaluate("""e => new Promise((done) => { let n = 0; const o = new MutationObserver(() => n++);
+            o.observe(e, { attributes: true }); setTimeout(() => { o.disconnect(); done(n); }, 800); })""")
+        assert changes == 0, f"{changes} glow updates while paused"
+        # resume: it moves on from where it stopped
+        s0 = s_of(glow())
+        pg.evaluate("()=>window.__harness.setSession({title:'Sweep Song', artist:'The Testers', durationMs:200000, positionMs:12000, status:'playing'})")
+        pg.wait_for_timeout(500)
+        both = pg.evaluate("""() => { const a = document.querySelector('[data-testid=lyric-active] [data-testid=sung-line]');
+            const g = document.querySelector('[data-testid=lyric-active] [data-testid=sung-glow]');
+            return [a.style.getPropertyValue('--s'), g.style.getPropertyValue('--s')]; }""")
+        assert float(both[1]) > s0, (both, s0)
+        assert both[0] == both[1], both
+        at(12000)
+    check("the glow moves with playback only: speed setting ignored, frozen (no updates) when paused, moves on resume", glow_moves_with_playback_not_animation)
+
+    def glow_on_wrapped_and_scrolled_lines():
+        reply(LONGW)
+        at(6200, title="Long Word Song", wait=600)
+        r1 = big().evaluate("e => [...e.getClientRects()].map(r => [r.x, r.y, r.width, r.height])")
+        r2 = glow().evaluate("e => [...e.getClientRects()].map(r => [r.x, r.y, r.width, r.height])")
+        assert len(r1) == len(r2) >= 2, (r1, r2)
+        assert all(abs(p - q) < 0.6 for a, b in zip(r1, r2) for p, q in zip(a, b)), (r1, r2)
+        pg.mouse.move(5, 450); pg.wait_for_timeout(1800)
+        at(9000, title="Long Word Song")
+        sg = pg.locator('[data-testid="compact-lyric"] [data-testid="sung-glow"]')
+        t1 = small().evaluate("e => e.style.transform"); t2 = sg.evaluate("e => e.style.transform")
+        assert t1 and t1 == t2, (t1, t2)
+        a, b = small().bounding_box(), sg.bounding_box()
+        assert abs(a["x"] - b["x"]) < 0.6 and abs(a["y"] - b["y"]) < 0.6, (a, b)
+        box, layer = isl.bounding_box(), sg.evaluate("e => { const r = e.parentElement.getBoundingClientRect(); return {x:r.x, y:r.y, w:r.width, h:r.height}; }")
+        assert layer["x"] >= box["x"] - 0.5 and layer["x"] + layer["w"] <= box["x"] + box["width"] + 0.5, (layer, box)
+        assert layer["y"] >= box["y"] - 0.5 and layer["y"] + layer["h"] <= box["y"] + box["height"] + 0.5, (layer, box)
+        reply(WORDY)
+        isl.hover(); pg.wait_for_timeout(900); T("tab-lyrics").click(); pg.wait_for_timeout(300)
+    check("the glow follows wrapped lines in the panel and the scrolling line in the pill, inside the island", glow_on_wrapped_and_scrolled_lines)
+
     # ---------------------------------------------------------------- a real LRCLIB record
     def real_record_sweeps_everywhere():
         pg.evaluate("l=>window.__harness.setLyricsReply({synced:l, plain:null, instrumental:false, source:'LRCLIB', recordId:24154067})", REAL)
@@ -282,6 +388,12 @@ with sync_playwright() as p:
     def compact_fits():
         pg.mouse.move(5, 450); pg.wait_for_timeout(1800)
         at(12000)
+        prev = None
+        for _ in range(30):  # let any size transition finish before measuring
+            box = isl.bounding_box()
+            if box == prev:
+                break
+            prev = box; pg.wait_for_timeout(100)
         assert small().get_attribute("data-mode") == "sweep"
         box = isl.bounding_box(); cl = T("compact-lyric").bounding_box()
         assert round(box["height"]) == 38 and round(box["width"]) == 400, box

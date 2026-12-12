@@ -31,6 +31,8 @@ Details in docs/REDESIGN_STAGE3C.md. Open the lyrics tab: its footer says "word 
 - [ ] Task Manager: CPU use stays low while a line sweeps.
 - [ ] Hover the footer's "word timing" label: the tooltip shows the LRCLIB record and how many lines are word-timed.
       In a word-synced song (for example "We Don't Talk Anymore"), nearly every line should sweep, not just some.
+- [ ] Glow: on a word-timed song, a soft accent glow rides the sweep boundary, fades behind it and settles after
+      the line; nothing glows on "line timing" songs; check the dark and light themes and an album-art accent.
 - [ ] Pause and resume in the middle of a sweeping line (not captured on 12 Dec; the laptop went to sleep).
 
 ### Mica (Windows 11)

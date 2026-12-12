@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { LyricLine } from '../shared/types';
 import { useFrameLoop } from '../island/hooks';
-import { followScroll, graphemes, hasReliableWords, isRtl, revealScroll, sungShare } from './sync';
+import { followScroll, glowStrength, graphemes, hasReliableWords, isRtl, revealScroll, sungShare } from './sync';
 import { canvasMeasure } from './useTextFit';
 
 /**
@@ -11,6 +11,11 @@ import { canvasMeasure } from './useTextFit';
  *   part is painted with a gradient that travels across the letters: within each word it moves at an even speed from
  *   the word's timestamp to the next one, driven by the extrapolated playback position (never by animation speed).
  *   One CSS variable per frame, no per-letter elements.
+ * - The same lines also carry a soft glow that rides the sweep boundary: a second, aria-hidden rendering of the same
+ *   text (drawn by CSS from `data-text`, so it adds no DOM text) with transparent glyphs and a small accent halo,
+ *   masked to a narrow band around the boundary. It reads the same `--s` as the sweep and a strength `--g` from
+ *   [glowStrength] (word timestamps and playback position only), so it cannot drift from the sweep, freezes on pause,
+ *   and settles once the last word is sung. The visible text itself never gets a shadow.
  * - Otherwise the whole line is lit the moment it starts. Line-level LRC says nothing about how fast a line is sung,
  *   so no sweep is invented.
  * - `follow` (collapsed island): a single line inside a clipped viewport. When it is wider than the viewport it scrolls
@@ -48,7 +53,8 @@ export function SungLine({
   const rtl = useMemo(() => isRtl(text), [text]);
   const span = useRef<HTMLSpanElement>(null);
   const viewport = useRef<HTMLSpanElement>(null);
-  const last = useRef({ s: '', x: -1, fs: '', fe: '' });
+  const glow = useRef<HTMLSpanElement>(null);
+  const last = useRef({ s: '', g: '', x: -1, fs: '', fe: '' });
   const [overflows, setOverflows] = useState(false);
 
   // Cumulative canvas widths per grapheme, to turn "graphemes sung" into a share of the line's width.
@@ -73,11 +79,19 @@ export function SungLine({
     if (words && prefix) {
       share = sungShare(line, endMs, pos, prefix) ?? 0;
       const sv = share.toFixed(4);
+      const g = glow.current;
       if (sv !== last.current.s) {
         // --s drives the gradient; --p (the same share in %) is kept for diagnostics and tests
         el.style.setProperty('--s', sv);
         el.style.setProperty('--p', `${(share * 100).toFixed(2)}%`);
+        g?.style.setProperty('--s', sv);
         last.current.s = sv;
+      }
+      const gv = glowStrength(line, endMs, pos).toFixed(3);
+      if (gv !== last.current.g) {
+        el.style.setProperty('--g', gv);
+        g?.style.setProperty('--g', gv);
+        last.current.g = gv;
       }
     }
     if (!follow) return;
@@ -89,6 +103,7 @@ export function SungLine({
     const x = Math.round(words ? followScroll(textPx, vpPx, share * textPx) : revealScroll(textPx, vpPx, line.timeMs, endMs, pos));
     if (x !== last.current.x) {
       el.style.transform = x === 0 ? '' : `translateX(${rtl ? x : -x}px)`;
+      if (glow.current) glow.current.style.transform = el.style.transform;
       last.current.x = x;
     }
     const fs = String(x > 0);
@@ -120,10 +135,23 @@ export function SungLine({
       {text}
     </span>
   );
-  if (!follow) return body;
+  // Laid out exactly like the line above it (same box, font, wrapping and clamp), so its glyphs sit on the same spots.
+  const glowLayer = words ? (
+    <span className="sung-glow-layer" aria-hidden="true">
+      <span ref={glow} className="sung-glow" data-text={text} data-rtl={rtl || undefined} data-testid="sung-glow" style={{ '--speed': speed } as CSSProperties} />
+    </span>
+  ) : null;
+  if (!follow)
+    return (
+      <>
+        {body}
+        {glowLayer}
+      </>
+    );
   return (
     <span ref={viewport} className="sung-follow" data-rtl={rtl || undefined} data-fade-start="false" data-fade-end="false">
       {body}
+      {glowLayer}
     </span>
   );
 }

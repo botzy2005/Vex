@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseLrc } from '../src/lyrics/lrc';
-import { hasReliableWords, lineEndMs, sungShare, wordTimingSummary } from '../src/lyrics/sync';
+import { GLOW_RISE_MS, GLOW_SETTLE_MS, glowStrength, hasReliableWords, lineEndMs, sungShare, wordTimingSummary } from '../src/lyrics/sync';
 
 // Stage 3c: the character sweep. Text below is made-up placeholder text, not real song lyrics.
 
@@ -158,4 +158,36 @@ describe('real LRCLIB records through the real pipeline (stage 3c, lyric letters
       });
     });
   }
+});
+
+describe('karaoke glow strength (stage 3c visual refinement)', () => {
+  const line = { timeMs: 0, text: 'Wii ab', words: [{ timeMs: 200, text: 'Wii ' }, { timeMs: 1000, text: 'ab' }], wordsEndMs: 2000 };
+
+  it('is off before the first word and rises as it starts', () => {
+    expect(glowStrength(line, 5000, 0)).toBe(0);
+    expect(glowStrength(line, 5000, 199)).toBe(0);
+    expect(glowStrength(line, 5000, 200)).toBe(0);
+    expect(glowStrength(line, 5000, 200 + GLOW_RISE_MS / 2)).toBeCloseTo(0.5, 6);
+    expect(glowStrength(line, 5000, 200 + GLOW_RISE_MS)).toBe(1);
+  });
+
+  it('stays on while the words are sung and settles after the last one ends', () => {
+    expect(glowStrength(line, 5000, 1500)).toBe(1);
+    expect(glowStrength(line, 5000, 2000)).toBe(1);
+    expect(glowStrength(line, 5000, 2000 + GLOW_SETTLE_MS / 2)).toBeCloseTo(0.5, 6);
+    expect(glowStrength(line, 5000, 2000 + GLOW_SETTLE_MS)).toBe(0);
+    expect(glowStrength(line, 5000, 4000)).toBe(0);
+  });
+
+  it('without a closing tag it settles from the next line', () => {
+    const open = { ...line, wordsEndMs: undefined };
+    expect(glowStrength(open, 3000, 2999)).toBe(1);
+    expect(glowStrength(open, 3000, 3000 + GLOW_SETTLE_MS / 4)).toBeCloseTo(0.75, 6);
+  });
+
+  it('depends on the playback position only (same position, same glow) and never on line-level lyrics', () => {
+    for (let t = -100; t < 3000; t += 37) expect(glowStrength(line, 5000, t)).toBe(glowStrength(line, 5000, t));
+    expect(glowStrength({ timeMs: 0, text: 'plain line' }, 5000, 1000)).toBe(0);
+    expect(glowStrength({ timeMs: 0, text: 'Wii ab', words: [{ timeMs: 0, text: 'Other' }] }, 5000, 500)).toBe(0);
+  });
 });
