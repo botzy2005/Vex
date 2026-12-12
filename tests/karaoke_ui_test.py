@@ -259,6 +259,13 @@ with sync_playwright() as p:
     # ---------------------------------------------------------------- the glow that rides the sweep
     glow = lambda: pg.locator('[data-testid="lyric-active"] [data-testid="sung-glow"]')
 
+    # the glow box carries padding (room for the bloom inside its mask); its glyphs sit in the content box
+    GLYPH_RECTS = """e => { const cs = getComputedStyle(e); const n = (v) => parseFloat(v) || 0;
+        const t = n(cs.paddingTop), b = n(cs.paddingBottom), l = n(cs.paddingLeft), r = n(cs.paddingRight);
+        const rs = [...e.getClientRects()];  // padding is sliced: left on the first fragment, right on the last
+        return rs.map((q, i) => { const dl = i === 0 ? l : 0, dr = i === rs.length - 1 ? r : 0;
+            return [q.x + dl, q.y + t, q.width - dl - dr, q.height - t - b]; }); }"""
+
     def g_of(loc):
         v = loc.evaluate("e => e.style.getPropertyValue('--g')")
         return float(v) if v else None
@@ -277,8 +284,9 @@ with sync_playwright() as p:
         for ms in (10000, 10400, 11100, 11900, 12700, 13300, 13600):
             at(ms)
             assert glow().evaluate("e => e.style.getPropertyValue('--s')") == big().evaluate("e => e.style.getPropertyValue('--s')"), ms
-        r1, r2 = big().bounding_box(), glow().bounding_box()
-        assert all(abs(r1[k] - r2[k]) < 0.6 for k in ("x", "y", "width", "height")), (r1, r2)
+        r1, r2 = big().evaluate(GLYPH_RECTS), glow().evaluate(GLYPH_RECTS)
+        assert len(r1) == len(r2) == 1, (r1, r2)
+        assert all(abs(p - q) < 0.6 for p, q in zip(r1[0], r2[0])), (r1, r2)
     check("the glow uses the sweep's own position and sits exactly on the line's glyphs", glow_reads_the_sweep)
 
     def glow_strength_follows_playback():
@@ -314,6 +322,30 @@ with sync_playwright() as p:
         assert sum(column_diff()) == 0, "the glow did not settle"
     check("pixels: the glow is concentrated at the sweep boundary and settles once the line is sung", glow_is_local_to_the_boundary)
 
+    def glow_is_bright_and_neutral_with_a_warm_accent():
+        # the reported bug: with the orange Ember accent the glow read as yellow/peach and dim. On the dark island the
+        # light at the boundary must be near-white (the accent may only tint the outer bloom) and clearly add light.
+        pg.evaluate("()=>window.__harness.patchSettings({appearance:{accentSource:'custom', customAccent:'#fb923c', theme:'dark'}})")
+        pg.wait_for_timeout(300)
+        at(12100)
+        on = Image.open(io.BytesIO(pg.locator('[data-testid="lyric-active"]').screenshot())).convert("RGB")
+        glow().evaluate("e => e.parentElement.style.visibility = 'hidden'")
+        off = Image.open(io.BytesIO(pg.locator('[data-testid="lyric-active"]').screenshot())).convert("RGB")
+        glow().evaluate("e => e.parentElement.style.visibility = ''")
+        w, h = on.size; a, b = on.load(), off.load()
+        lum = lambda p: 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]
+        lit = sorted(((lum(a[x, y]) - lum(b[x, y]), a[x, y]) for x in range(w) for y in range(h)), reverse=True)
+        added = [d for d, _ in lit if d > 0]
+        assert sum(added) > 4000, f"the glow adds too little light ({sum(added):.0f})"
+        assert lit[0][0] > 60, f"the brightest glow pixel only gains {lit[0][0]:.0f} luminance"
+        core = [p for d, p in lit[:40]]
+        chroma = max(max(p) - min(p) for p in core)
+        warm = sum(p[0] - p[2] for p in core) / len(core)
+        assert chroma < 40 and warm < 25, f"the glow core is tinted (chroma {chroma}, red-blue {warm:.0f}): {core[:5]}"
+        pg.evaluate("()=>window.__harness.patchSettings({appearance:{accentSource:'custom', customAccent:'#a5b4fc', theme:'dark'}})")
+        pg.wait_for_timeout(300)
+    check("pixels: with the orange Ember accent the glow core is bright and near-white, not yellow", glow_is_bright_and_neutral_with_a_warm_accent)
+
     def glow_moves_with_playback_not_animation():
         at(11000); x1 = s_of(glow())
         at(12500); x2 = s_of(glow())
@@ -341,8 +373,7 @@ with sync_playwright() as p:
     def glow_on_wrapped_and_scrolled_lines():
         reply(LONGW)
         at(6200, title="Long Word Song", wait=600)
-        r1 = big().evaluate("e => [...e.getClientRects()].map(r => [r.x, r.y, r.width, r.height])")
-        r2 = glow().evaluate("e => [...e.getClientRects()].map(r => [r.x, r.y, r.width, r.height])")
+        r1, r2 = big().evaluate(GLYPH_RECTS), glow().evaluate(GLYPH_RECTS)
         assert len(r1) == len(r2) >= 2, (r1, r2)
         assert all(abs(p - q) < 0.6 for a, b in zip(r1, r2) for p, q in zip(a, b)), (r1, r2)
         pg.mouse.move(5, 450); pg.wait_for_timeout(1800)
@@ -350,8 +381,8 @@ with sync_playwright() as p:
         sg = pg.locator('[data-testid="compact-lyric"] [data-testid="sung-glow"]')
         t1 = small().evaluate("e => e.style.transform"); t2 = sg.evaluate("e => e.style.transform")
         assert t1 and t1 == t2, (t1, t2)
-        a, b = small().bounding_box(), sg.bounding_box()
-        assert abs(a["x"] - b["x"]) < 0.6 and abs(a["y"] - b["y"]) < 0.6, (a, b)
+        a, b = small().evaluate(GLYPH_RECTS)[0], sg.evaluate(GLYPH_RECTS)[0]
+        assert all(abs(p - q) < 0.6 for p, q in zip(a, b)), (a, b)
         box, layer = isl.bounding_box(), sg.evaluate("e => { const r = e.parentElement.getBoundingClientRect(); return {x:r.x, y:r.y, w:r.width, h:r.height}; }")
         assert layer["x"] >= box["x"] - 0.5 and layer["x"] + layer["w"] <= box["x"] + box["width"] + 0.5, (layer, box)
         assert layer["y"] >= box["y"] - 0.5 and layer["y"] + layer["h"] <= box["y"] + box["height"] + 0.5, (layer, box)

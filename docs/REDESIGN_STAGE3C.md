@@ -147,14 +147,30 @@ A soft luminous glow rides the sweep boundary on word-timed lines.
   * `SungLine` renders a second, `aria-hidden` copy of the line next to it, in the same box.
   * Font, wrapping, two-line clamp and padding are inherited from the line's container.
   * The text comes from CSS (`content: attr(data-text)`), so it adds no DOM text.
-  * Its glyphs are transparent: only a small accent halo shows (two text shadows, 3 px and 7 px), and only on this copy.
-  * A mask keeps the halo to a band around the boundary: strongest at the boundary, fading over 1.6 em behind it, and
-    gone 0.2 em ahead of it.
-  * The letters crossing the boundary also brighten slightly toward the accent: a stop in the sweep's own gradient
+  * Its glyphs are transparent: only a halo shows (four text shadows: a white core at 2 px and 6 px, and a bloom at
+    12 px and 20 px), and only on this copy.
+  * A mask keeps the halo to a band around the boundary: strongest just behind it, fading over 1.2 em behind it, and
+    gone 0.3 em ahead of it. The copy is padded by 0.6 em on every side (cancelled for layout by a negative margin) so
+    the bloom fades out on its own instead of ending at the edge of the text box.
+  * The letters crossing the boundary also brighten toward the glow tint: a stop in the sweep's own gradient
     behind the boundary.
-* **Colour:** the island's accent (album-art derived when that setting is on), lifted toward the text colour on the
-  dark theme. On the light theme it uses the plain accent at 60% strength. Text contrast is unchanged: the visible
-  glyphs keep their colour, and only the halo and a slight tint at the boundary are added.
+* **Colour (refined 12 Dec after "it looks yellowish and not bright enough"):**
+  * Root cause of the yellow: nothing in VEX was hardcoded yellow. The laptop uses the Ember accent preset
+    (`#fb923c`, orange), and the first glow mixed 60–65% of the accent into both the glow tint and the halo. Orange over
+    near-white text reads as peach or amber. An album-art accent behaved the same way, and the small 3 px / 7 px halo
+    made it look weak.
+  * Now, on the dark theme, the core of the glow and the boundary letters are white (the `--rgb-white` token), and the
+    accent only tints the outer bloom (30% accent). The glow reads as light, while still taking a hint of the accent or
+    album art.
+  * On the light theme a white glow would vanish, so the bloom uses the accent there, at 80% strength.
+  * Text contrast is unchanged: the visible glyphs keep their colours, apart from the boundary letters brightening.
+* **Notchify reference (inspected 12 Dec, pixels read from the live karaoke demo canvas on notchify.app):**
+  * Sung text is pure white (255,255,255); text still to come is translucent.
+  * The glow is a neutral white bloom on the one or two letters at the boundary, roughly a third of a letter height
+    in radius. It adds about 25–30 luminance below the text, around two letters wide.
+  * Letters already sung are crisp white without a halo.
+  * The demo's player card is purple/pink rather than black, so it was not seen against a black island.
+  * VEX's refined glow follows the same idea: a white, local bloom at the boundary that fades behind it.
 * **Timing:** the glow reads the same `--s` as the sweep, so it cannot drift from it. Its strength `--g` comes from
   `glowStrength()`, which uses the word timestamps and the playback position only:
   * 0 before the first word;
@@ -175,14 +191,19 @@ Glow tests:
   closing tag), position-only, and no glow for line-level lyrics.
 * **Playwright (`karaoke_ui_test.py`):**
   * the glow layer exists only on word-timed lines, adds no text, and the visible text has no shadow;
-  * the glow's `--s` equals the sweep's at seven positions, and its box matches the line's;
+  * the glow's `--s` equals the sweep's at seven positions, and its glyph box (inside its padding) matches the line's;
   * its strength follows playback: rising at the first word, about 0.5 at 300 ms after the last word, 0 at 700 ms;
   * **pixels: over 90% of the glow lies within 3 em behind to 1 em ahead of the boundary, and none remains once the
     line is sung**;
+  * **pixels, with the orange Ember accent on the dark theme: the glow adds clearly visible light (the brightest pixel
+    gains over 60 luminance) and its 40 brightest pixels are near-white (channel spread under 40, red minus blue under
+    25)**;
   * it ignores the speed setting, makes no style updates while paused, and moves on after resume;
   * on a wrapped two-line panel line it lines up fragment by fragment, and on the scrolling pill line it copies the
     transform and stays inside the island.
 * **Mutation check:** removing the band mask fails the pixel check, with only 29% of the glow near the boundary.
+* **Mutation check (colour):** with the first glow's CSS, the colour check fails: its core measured about
+  (115, 85, 64), chroma 67, which is the amber seen on the laptop.
 
 ## Tests
 
