@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseLrc } from '../src/lyrics/lrc';
-import { GLOW_RISE_MS, GLOW_SETTLE_MS, glowStrength, hasReliableWords, lineEndMs, sungShare, wordTimingSummary } from '../src/lyrics/sync';
+import { GLOW_RISE_MS, GLOW_SETTLE_MS, glowStrength, hasReliableWords, issueLabel, previousWordsEndMs, lineEndMs, sungShare, WORD_SLOT_SLACK_MS, wordTimingIssue, wordTimingSummary } from '../src/lyrics/sync';
 
 // Stage 3c: the character sweep. Text below is made-up placeholder text, not real song lyrics.
 
@@ -113,11 +113,39 @@ describe('LRCLIB word timing as produced by the backend (stage 3c)', () => {
 describe('word timing summary (diagnostics)', () => {
   it('counts sung lines, word-timed lines and words', () => {
     const doc = parseLrc('[00:01.000]<00:01.000>a <00:01.500>b<00:02.000>\n[00:03.00]\n[00:03.50] ♪\n[00:04.00]plain line\n', 'LRCLIB')!;
-    expect(wordTimingSummary(doc)).toEqual({ lines: 2, wordLines: 1, words: 2 });
+    expect(wordTimingSummary(doc)).toEqual({ lines: 2, wordLines: 1, words: 2, issues: { no_words: 1 } });
   });
   it('the real record: 29 of 30 sung lines word-timed (♪ markers not counted), 185 words', () => {
     const doc = parseLrc(readFileSync(new URL('./fixtures/lrclib-24154067-merged.lrc', import.meta.url), 'utf8'), 'LRCLIB')!;
-    expect(wordTimingSummary(doc)).toEqual({ lines: 30, wordLines: 29, words: 185 });
+    expect(wordTimingSummary(doc)).toEqual({ lines: 30, wordLines: 29, words: 185, issues: { no_words: 1 } });
+  });
+});
+
+describe('why a line has no usable word timing (glow diagnostics)', () => {
+  const line = (timeMs: number, words: [string, number][], text = words.map((w) => w[0]).join('')) => ({ timeMs, text, words: words.map(([t, ms]) => ({ text: t, timeMs: ms })) });
+  it('names the problem', () => {
+    expect(wordTimingIssue({ timeMs: 1000, text: 'plain' }, 3000)).toEqual({ kind: 'no_words' });
+    expect(wordTimingIssue(line(1000, [['a ', 1000], ['b', 1500]], 'a c'), 3000)).toEqual({ kind: 'text_mismatch' });
+    expect(wordTimingIssue(line(1000, [['a ', 1500], ['b', 1200]]), 3000)).toEqual({ kind: 'out_of_order', word: 1 });
+    expect(wordTimingIssue(line(5000, [['a ', 3500], ['b', 4000]]), 8000)).toEqual({ kind: 'before_line', ms: 1500 });
+    expect(wordTimingIssue(line(1000, [['a ', 1000], ['b', 4600]]), 3000)).toEqual({ kind: 'after_slot', ms: 1600 });
+    expect(issueLabel({ kind: 'before_line', ms: 1500.4 })).toBe('before_line:1500');
+    expect(issueLabel({ kind: 'out_of_order', word: 1 })).toBe('out_of_order@1');
+  });
+  it('accepts words up to WORD_SLOT_SLACK_MS (the backend pairing tolerance) outside their line\'s slot', () => {
+    expect(WORD_SLOT_SLACK_MS).toBe(1000);
+    expect(wordTimingIssue(line(5000, [['a ', 4000], ['b', 4500]]), 8000)).toBeNull();
+    expect(wordTimingIssue(line(5000, [['a ', 3999], ['b', 4500]]), 8000)?.kind).toBe('before_line');
+    expect(wordTimingIssue(line(1000, [['a ', 1000], ['b', 4000]]), 3000)).toBeNull();
+  });
+  it('the real record whose word stamps start up to 1 s before the synced stamp: every line is word-timed', () => {
+    // LRCLIB 34325089. On the laptop (12 Dec) only 29 of these 55 lines swept and glowed: the other 26 start 510-1000 ms
+    // before their synced stamp, which the backend accepts (LINE_MATCH_MS) and the UI used to reject (500 ms).
+    const doc = parseLrc(readFileSync(new URL('./fixtures/lrclib-34325089-merged.lrc', import.meta.url), 'utf8'), 'LRCLIB')!;
+    const early = doc.lines.filter((l) => l.words && l.timeMs - l.words[0].timeMs > 500);
+    expect(early.length).toBe(26);
+    expect(Math.max(...early.map((l) => l.timeMs - l.words![0].timeMs))).toBe(1000);
+    expect(wordTimingSummary(doc)).toMatchObject({ lines: 55, wordLines: 55, issues: {} });
   });
 });
 
@@ -131,7 +159,7 @@ describe('real LRCLIB records through the real pipeline (stage 3c, lyric letters
     return acc;
   };
 
-  for (const [name, wordLines] of [['lrclib-24154067-merged.lrc', 29], ['lrclib-7841485-excerpt-merged.lrc', 5]] as const) {
+  for (const [name, wordLines] of [['lrclib-24154067-merged.lrc', 29], ['lrclib-7841485-excerpt-merged.lrc', 5], ['lrclib-34325089-merged.lrc', 55]] as const) {
     it(`${name}: every word-tagged line reaches the UI with reliable word timing`, () => {
       const raw = read(name);
       const doc = parseLrc(raw, 'LRCLIB')!;
@@ -158,6 +186,28 @@ describe('real LRCLIB records through the real pipeline (stage 3c, lyric letters
       });
     });
   }
+});
+
+describe('glow across line changes', () => {
+  const doc = parseLrc('[00:01.000]<00:01.000>a <00:01.500>b<00:02.000>\n[00:02.000]<00:02.000>c <00:02.500>d<00:03.000>\n[00:05.000]<00:05.000>e<00:06.000>\n[00:07.00]plain\n[00:08.000]<00:08.000>f<00:09.000>\n', 'LRCLIB')!;
+  const [, b, e, , f] = doc.lines;
+  it('a line sung straight on from the previous one starts at full strength, not from zero', () => {
+    expect(previousWordsEndMs(doc.lines, 1)).toBe(2000);
+    expect(glowStrength(b, 5000, 2000, 2000)).toBe(1);
+    expect(glowStrength(b, 5000, 2000)).toBe(0); // without the carry it would dip to zero and rise again
+  });
+  it('after a pause in the singing it rises from where the previous glow had settled to', () => {
+    expect(previousWordsEndMs(doc.lines, 2)).toBe(3000);
+    expect(glowStrength(e, 7000, 5000, 3000)).toBe(0); // 2 s of silence: settled long ago
+    const half = GLOW_SETTLE_MS / 2;
+    expect(glowStrength(e, 7000, 5000, 5000 - half)).toBeCloseTo(0.5, 5);
+    expect(glowStrength(e, 7000, 5000 + GLOW_RISE_MS / 2, 5000 - half)).toBeCloseTo(0.75, 5);
+  });
+  it('no carry after a line without word timing, nor before the first word', () => {
+    expect(previousWordsEndMs(doc.lines, 4)).toBeUndefined();
+    expect(previousWordsEndMs(doc.lines, 0)).toBeUndefined();
+    expect(glowStrength(f, 10000, 7999, 7990)).toBe(0);
+  });
 });
 
 describe('karaoke glow strength (stage 3c visual refinement)', () => {

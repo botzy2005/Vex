@@ -205,6 +205,72 @@ Glow tests:
 * **Mutation check (colour):** with the first glow's CSS, the colour check fails: its core measured about
   (115, 85, 64), chroma 67, which is the amber seen on the laptop.
 
+## Glow drop-outs on word-synced songs (16 Dec)
+
+Reported from the laptop: even on songs with word timing, the glow sometimes disappeared in the Music panel.
+
+* **What the 12 Dec laptop timing log showed** (real `lyrics` rows). Several word-synced songs had lines that reached
+  the renderer without word timing, and those lines get no sweep and no glow:
+
+  | Song | LRCLIB record | Word-timed lines |
+  |---|---|---|
+  | The One That Got Away | 34325089 | 29 of 55 |
+  | SLOW DANCING IN THE DARK | 66256 | 28 of 37 |
+  | 4 Raws | 22677915 | 48 of 63 |
+  | Faint | 1202846 | 41 of 47 |
+  | Chemtrails Over The Country Club | 31403 | 46 of 48 |
+  | Phantom | 22729563 | 47 of 48 |
+
+* **The records themselves** (fetched from LRCLIB in the laptop's browser, letters masked before leaving it). Every
+  Lyricsfile line of all six records carries word timing; for example, 55 of 55 for 34325089. So VEX was losing real
+  timing.
+* **Root cause: two thresholds that disagreed.**
+  * The backend merge pairs a synced line with the Lyricsfile line of the same text when their stamps differ by up to
+    `LINE_MATCH_MS` = 1000 ms. It keeps the synced stamp and attaches the Lyricsfile's word stamps.
+  * The renderer (`hasReliableWords`) only trusted words starting within 500 ms of the line's stamp.
+  * In 34325089 the two lists disagree by 0.5–1.0 s on 26 lines. All 26 were merged with word timing and then
+    discarded by the renderer, leaving exactly the 29 the laptop logged. Running the real merge on the masked record
+    and the real frontend validation reproduces 29 of 55.
+  * Chemtrails' two missing lines have the same cause.
+* **Fix.**
+  * The renderer accepts word stamps up to `WORD_SLOT_SLACK_MS` = 1000 ms outside their line's slot, the same
+    tolerance the backend pairs with. Words are never moved.
+  * A Rust test reads `WORD_SLOT_SLACK_MS` from `sync.ts` and fails if it is ever below `LINE_MATCH_MS`. It also checks
+    that merged word stamps of four real records stay within it.
+  * Line activation is unchanged (Stage 3b): such a line becomes active at its synced stamp with its first words
+    already lit, and glows at once.
+* **Genuine source problems, not changed.**
+  * 4 Raws: the Lyricsfile squashes the last chorus into a few seconds (words 7–20 ms apart, around 126–142 s), while the
+    synced lyrics put it at 107–131 s.
+  * SLOW DANCING IN THE DARK: the Lyricsfile's intro is about 9 s away from the synced lines.
+  * Neither can be paired with the synced lines, so they stay line-level. No timing is invented.
+* **Line changes.** The glow used to rise from zero over 120 ms on every new line, even when the singing ran straight
+  on. It now starts at the level the previous line's glow had settled to (`previousWordsEndMs` / `carryFromMs`), so
+  there is no dip.
+  * The One That Got Away has 2 such straight-on changes, and Loser 13.
+  * After a real pause in the singing, the glow still rises from where it had settled.
+* **Diagnostics (developer timing log).**
+  * The `lyrics` row now gives the causes for lines without usable word timing, for example
+    `no_word_timing=before_line:26`.
+  * Each surface (`pill`, `music`, `lyrics`) writes a `glow` row whenever its glow changes:
+    `surface=music line_ms=… state=visible|frozen|absent reason=… g=… s=… playing=…`.
+  * The renderer checks what it actually drew: the glow element, its halo and box, its opacity and its ancestors'
+    opacity, every clipping box between the boundary and the island, the element on top at the boundary, and the
+    contrast of the glow core against the island surface.
+  * Reasons:
+    * Glow not meant to show: `line_level`, `no_word_timing`, `sweep_off`, `before_first_word`, `line_sung`,
+      `island_hidden`.
+    * Paused: `paused`, logged with the state `frozen`.
+    * Moments: `fading_in:<element>`, `scrolling_into_view`.
+    * Faults: `invalid_word_timing:<problem>`, `not_rendered`, `opacity_zero:<element>`, `clipped`, `covered:<element>`,
+      `low_contrast:<ratio>`.
+  * Nothing is checked while the log is off. While it is on, checks run at most every 250 ms, and a row is written
+    only on change.
+  * `tools/timing_report.py` lists glow rows per surface and separates absences that are by design from faults.
+* **Not caused by any glow code path.** The pixel sweeps through the real records found no drop-out from the gradient
+  mask, overlay stacking, theme or album-art colours, short words, pause/resume or seeking. They also confirmed the two
+  causes above.
+
 ## Tests
 
 | Layer | New / changed |
@@ -253,6 +319,10 @@ Mutation checks: two checks were confirmed to fail when the old behaviour was pu
 * **Not supported:** lyrics with an `[offset:]` tag, and lines that carry several timestamps, stay line-level.
 
 ## Still needs the laptop (not performed; CI does not count)
+
+* Glow drop-out fix (16 Dec): play The One That Got Away with the timing log on. The `lyrics` row should read
+  `word_lines=55`, and the Music panel should glow on every sung line. Turn the log on whenever the glow seems to
+  vanish: the `glow` rows say why.
 
 * Play a song whose lyrics footer says "word timing" in Spotify and in a browser. The highlight should travel letter
   by letter with the singer, with no visible stepping, in both the collapsed pill and the expanded lyrics.

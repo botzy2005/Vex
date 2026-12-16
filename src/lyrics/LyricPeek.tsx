@@ -3,7 +3,7 @@ import type { Settings } from '../shared/types';
 import { fitStage, peekCap } from './fit';
 import { canvasMeasure, familyOf, useElementSize } from './useTextFit';
 import { SungLine } from './SungLine';
-import { lineEndMs, lyricsSweep } from './sync';
+import { lineEndMs, lyricsSweep, previousWordsEndMs } from './sync';
 import type { LyricsHook } from './useLyrics';
 
 /** The current (and next) lyric line shown inside the player, so lyrics sit beside the controls. */
@@ -43,7 +43,7 @@ export function LyricPeek({
       <>
         <div className="peek-prev" style={{ fontFamily: music.lyricsFont }} data-testid="peek-prev">{prev ? prev.text || '♪' : '\u00a0'}</div>
         <div className="peek-now" style={{ fontFamily: music.lyricsFont }} data-testid="peek-now">
-          <SungLine key={`p${activeIndex}`} line={l} endMs={lineEndMs(doc.lines, activeIndex)} getPos={getPos} offsetMs={music.lyricsOffsetMs} playing={playing} sweep={lyricsSweep(music)} family={family} speed={music.lyricsAnimationSpeed} />
+          <SungLine key={`p${activeIndex}`} line={l} endMs={lineEndMs(doc.lines, activeIndex)} getPos={getPos} offsetMs={music.lyricsOffsetMs} playing={playing} sweep={lyricsSweep(music)} family={family} speed={music.lyricsAnimationSpeed} surface="music" carryFromMs={previousWordsEndMs(doc.lines, activeIndex)} />
         </div>
         {next && <div className="peek-next" style={{ fontFamily: music.lyricsFont }}>{next.text || '♪'}</div>}
       </>

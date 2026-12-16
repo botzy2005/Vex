@@ -569,6 +569,59 @@ plain: x
         assert!(m.starts_with("[00:30.720]<00:30.728>X <00:30.995>xx <00:31.355>xxx <00:32.237>xxx <00:32.571>xxxx <00:33.522>xxxxx<00:34.158>xxx <00:35.115>\n"));
     }
 
+    /// Word stamps of a merged line, its stamp, and the next line's stamp (its slot end).
+    fn word_slots(merged: &str) -> Vec<(u64, Vec<u64>, Option<u64>)> {
+        let stamps: Vec<(u64, &str)> = merged.lines().filter_map(single_stamp).collect();
+        stamps
+            .iter()
+            .enumerate()
+            .filter(|(_, (_, body))| body.contains('<'))
+            .map(|(i, (at, body))| {
+                let words = body.split('<').skip(1).filter_map(|t| single_stamp(&format!("[{}]", t.split('>').next()?)).map(|s| s.0)).collect();
+                (*at, words, stamps.get(i + 1).map(|s| s.0))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn real_record_whose_two_lists_disagree_by_up_to_a_second_keeps_every_word_timed_line() {
+        // LRCLIB 34325089 (The One That Got Away). 48 lines match their synced line exactly, but LRCLIB's word stamps
+        // start up to 1000 ms before the synced stamp on 26 of them. The merge keeps them all; the UI used to drop
+        // those 26 (it only allowed 500 ms), so on the laptop only 29 of 55 lines swept and glowed.
+        let (synced, file) = real(include_str!("../../../tests/fixtures/lrclib-34325089-masked.json"));
+        let m = merge_word_timing(&synced, &file).unwrap();
+        assert_eq!(m, include_str!("../../../tests/fixtures/lrclib-34325089-merged.lrc"), "the frontend tests parse this file");
+        assert_eq!(timed_lines(&file).len(), 55);
+        let slots = word_slots(&m);
+        assert_eq!(slots.len(), 55);
+        let early = slots.iter().filter(|(at, w, _)| w[0] + WORD_SLACK_MS < *at).count();
+        assert_eq!(early, 26, "word timing that starts more than 500 ms before its synced stamp");
+    }
+
+    #[test]
+    fn merged_word_stamps_stay_within_the_slack_the_ui_accepts() {
+        // The contract with the UI (src/lyrics/sync.ts WORD_SLOT_SLACK_MS): word stamps of a merged line sit at most
+        // LINE_MATCH_MS before its stamp or after its slot, and the UI accepts at least that much.
+        let ui = include_str!("../../../src/lyrics/sync.ts");
+        let ui_slack: u64 = ui
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("export const WORD_SLOT_SLACK_MS = ")?.trim_end_matches(';').parse().ok())
+            .expect("WORD_SLOT_SLACK_MS in sync.ts");
+        assert!(ui_slack >= LINE_MATCH_MS, "the UI would discard word timing the merge attaches");
+        for json in [LOSER, WDTA, include_str!("../../../tests/fixtures/lrclib-34325089-masked.json"), include_str!("../../../tests/fixtures/lrclib-1001685-masked.json")] {
+            let (synced, file) = real(json);
+            let m = merge_word_timing(&synced, &file).unwrap();
+            for (at, words, next) in word_slots(&m) {
+                assert!(words[0] + LINE_MATCH_MS >= at, "first word {} vs line {at}", words[0]);
+                // merged lines end with a closing tag, so the last word is the stamp before it
+                let last_word = words[words.len().saturating_sub(2)];
+                if let Some(n) = next {
+                    assert!(last_word <= n.max(at) + LINE_MATCH_MS, "last word {last_word} vs slot end {n}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn a_lyricsfile_line_is_used_only_where_unmatched_synced_lines_cover_it() {
         let f = |extra: &str| format!("lines:\n  - {{text: A b c, start_ms: 10000, end_ms: 14000, words: [{{text: 'A ', start_ms: 10000}}, {{text: 'b ', start_ms: 11000}}, {{text: c, start_ms: 12000}}]}}\n{extra}");

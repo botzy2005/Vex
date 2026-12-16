@@ -36,6 +36,9 @@ Details in docs/REDESIGN_STAGE3C.md. Open the lyrics tab: its footer says "word 
       Ember accent, and is not neon; nothing glows on "line timing" songs; check the dark and light themes and an
       album-art accent.
 - [ ] Pause and resume in the middle of a sweeping line (not captured on 12 Dec; the laptop went to sleep).
+- [ ] Glow drop-outs (16 Dec fix): with the timing log on, play The One That Got Away. The `lyrics` row reads
+      `lines=55 word_lines=55`, and every sung line glows in the Music panel, the Lyrics tab and the pill. Where a glow
+      is missing, the `glow` rows give the reason; `tools/timing_report.py` lists any faults per surface.
 
 ### Mica (Windows 11)
 - [ ] Settings, Widgets Hub and VEX Connect windows show the Mica backdrop (desktop colour shows through softly).

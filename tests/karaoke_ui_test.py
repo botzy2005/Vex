@@ -409,7 +409,7 @@ with sync_playwright() as p:
         sp.locator('[data-testid="timing-toggle"]').click(); sp.wait_for_timeout(300)
         at(88200, title="Loser (again)", wait=700)
         rows = [e for e in pg.evaluate("window.__harness.timingEvents") if e["kind"] == "lyrics"]
-        assert any(e["note"] == "source=LRCLIB record=24154067 lines=30 word_lines=29 words=185" for e in rows), rows
+        assert any(e["note"] == "source=LRCLIB record=24154067 lines=30 word_lines=29 words=185 no_word_timing=no_words:1" for e in rows), rows
         sp.locator('[data-testid="timing-toggle"]').click(); sp.wait_for_timeout(300)
         sp.close()
         reply(WORDY)

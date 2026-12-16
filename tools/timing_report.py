@@ -115,6 +115,7 @@ class AppStats:
     word_lines: int = 0
     lines: int = 0
     lyrics: list = field(default_factory=list)
+    glow: list = field(default_factory=list)
 
 
 def read(path: Path) -> list[Row]:
@@ -217,8 +218,18 @@ def analyse(rows: list[Row]) -> dict:
     for r in (r for r in rows if r.kind == "lyrics"):
         n = parse_note(r.note)
         src = re.search(r"source=(\S+)", r.note)
-        st(r.app).lyrics.append({"title": r.title, "source": src.group(1) if src else None, "record": n.get("record"),
-                                 "lines": n.get("lines"), "word_lines": n.get("word_lines"), "words": n.get("words")})
+        entry = {"title": r.title, "source": src.group(1) if src else None, "record": n.get("record"),
+                 "lines": n.get("lines"), "word_lines": n.get("word_lines"), "words": n.get("words")}
+        why = re.search(r"no_word_timing=(\S+)", r.note)
+        if why:  # lines without usable word timing, by cause
+            entry["no_word_timing"] = {k: int(v) for k, v in (p.split(":", 1) for p in why.group(1).split(",") if ":" in p)}
+        st(r.app).lyrics.append(entry)
+
+    # ---- karaoke glow: what each surface really showed at the sweep boundary, and why not when it was absent
+    for r in (r for r in rows if r.kind == "glow"):
+        kv = dict(re.findall(r"(\w+)=(\S+)", r.note))
+        st(r.app).glow.append({"title": r.title, "surface": kv.get("surface"), "line_ms": num(kv.get("line_ms")),
+                               "state": kv.get("state"), "reason": kv.get("reason"), "playing": kv.get("playing") == "1"})
 
     # ---- lyric lines and heard marks
     for r, n in lines:
@@ -258,6 +269,7 @@ def analyse(rows: list[Row]) -> dict:
             "lines_shown": s.lines,
             "lines_with_word_timing": s.word_lines,
             "lyrics": s.lyrics,
+            "glow": glow_summary(s.glow),
             "events": s.events,
         }
     return out
@@ -300,6 +312,30 @@ def interpolate_reported(samples: list[Row], wall: int):
     return best.rep
 
 
+# Absences that are part of the design: the glow is not meant to show (line timing, the user's setting, before the first
+# word, after the line is sung, the island slid away) or a panel is still fading in. Everything else is a fault.
+GLOW_EXPECTED = ("ok", "paused", "sweep_off", "line_level", "no_word_timing", "before_first_word", "line_sung",
+                 "island_hidden", "fading_in")
+
+
+def glow_expected(reason: str) -> bool:
+    return (reason or "").split(":")[0] in GLOW_EXPECTED
+
+
+def glow_summary(rows: list) -> dict:
+    """Glow rows per surface: how often each state and reason was reported, and the unexpected absences."""
+    out = {}
+    for g in rows:
+        s = out.setdefault(g["surface"] or "?", {"rows": 0, "states": {}, "reasons": {}, "unexpected": []})
+        s["rows"] += 1
+        s["states"][g["state"]] = s["states"].get(g["state"], 0) + 1
+        key = (g["reason"] or "").split(":")[0]
+        s["reasons"][key] = s["reasons"].get(key, 0) + 1
+        if g["state"] == "absent" and not glow_expected(g["reason"]):
+            s["unexpected"].append({"title": g["title"], "line_ms": g["line_ms"], "reason": g["reason"]})
+    return out
+
+
 def fmt(sm):
     if not sm:
         return "n/a"
@@ -321,7 +357,15 @@ def markdown(name: str, res: dict) -> str:
                 f"* lines shown: {a['lines_shown']} ({a['lines_with_word_timing']} with word timing)"]
         for ly in a.get("lyrics", []):
             rec = f"record {ly['record']}" if ly["record"] is not None else "no record id"
-            out.append(f"* lyrics loaded for {ly['title'] or 'n/a'}: {ly['source']} {rec}, {ly['word_lines']} of {ly['lines']} lines word-timed ({ly['words']} words)")
+            line = f"* lyrics loaded for {ly['title'] or 'n/a'}: {ly['source']} {rec}, {ly['word_lines']} of {ly['lines']} lines word-timed ({ly['words']} words)"
+            if ly.get("no_word_timing"):
+                line += "; without usable word timing: " + ", ".join(f"{k} {v}" for k, v in sorted(ly["no_word_timing"].items()))
+            out.append(line)
+        for surface, g in sorted(a.get("glow", {}).items()):
+            reasons = ", ".join(f"{k} {v}" for k, v in sorted(g["reasons"].items()))
+            out.append(f"* glow on {surface}: {g['rows']} rows ({reasons}); unexpected absences: {len(g['unexpected'])}")
+            for u in g["unexpected"][:20]:
+                out.append(f"  * {u['title'] or 'n/a'} line {u['line_ms']} ms: {u['reason']}")
         if a["events"]:
             out += ["", "| event | title | UI followed after (ms) | UI error after (ms) |", "|---|---|---|---|"]
             for e in a["events"][:60]:

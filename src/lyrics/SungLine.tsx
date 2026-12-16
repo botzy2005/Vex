@@ -1,8 +1,9 @@
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useContext, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { LyricLine } from '../shared/types';
 import { useFrameLoop } from '../island/hooks';
 import { followScroll, glowStrength, graphemes, hasReliableWords, isRtl, revealScroll, sungShare } from './sync';
 import { canvasMeasure } from './useTextFit';
+import { GlowLogContext, renderedReason, strengthReason, timingReason, type GlowSurface } from './glowDiag';
 
 /**
  * The active lyric line as ONE text run (natural shaping and kerning, nothing overlaps).
@@ -24,6 +25,9 @@ import { canvasMeasure } from './useTextFit';
  *
  * The line fades in when it starts (remount per line via `key`); `speed` only changes that cosmetic fade, never when a
  * line becomes active.
+ *
+ * With the developer timing log on, `surface` names where the line is shown and the line reports, in `glow` rows, what
+ * its glow actually looks like on screen and why it is absent when it is (see glowDiag.ts).
  */
 export function SungLine({
   line,
@@ -35,6 +39,8 @@ export function SungLine({
   follow = false,
   family,
   speed = 1,
+  surface,
+  carryFromMs,
 }: {
   line: LyricLine;
   endMs: number;
@@ -47,6 +53,10 @@ export function SungLine({
   /** Font family used to measure text widths (must match what is drawn). */
   family: string;
   speed?: number;
+  /** Where this line is shown, for the glow diagnostics in the timing log. */
+  surface?: GlowSurface;
+  /** When the previous line's singing ended, if it was word-timed: the glow carries on from it (previousWordsEndMs). */
+  carryFromMs?: number;
 }) {
   const text = line.text || '♪';
   const words = sweep && hasReliableWords(line, endMs);
@@ -55,6 +65,27 @@ export function SungLine({
   const viewport = useRef<HTMLSpanElement>(null);
   const glow = useRef<HTMLSpanElement>(null);
   const last = useRef({ s: '', g: '', x: -1, fs: '', fe: '' });
+  const glowLog = useContext(GlowLogContext);
+  const diag = useRef({ key: '', at: -Infinity });
+
+  // Timing log only: is the glow on screen at the boundary right now, and if not, why? One row per change.
+  const report = (pos: number, share: number, force: boolean) => {
+    if (!glowLog || !surface) return;
+    const now = performance.now();
+    if (!force && now - diag.current.at < 250) return;
+    diag.current.at = now;
+    let state = 'absent';
+    let reason = timingReason(line, endMs, sweep, glowLog.docWordTimed);
+    if (!reason && glowLog.hidden) reason = 'island_hidden';
+    if (!reason) reason = strengthReason(line, endMs, pos, carryFromMs);
+    if (!reason) reason = renderedReason(span.current, glow.current, share);
+    if (!reason) [state, reason] = playing ? ['visible', 'ok'] : ['frozen', 'paused'];
+    const key = `${state} ${reason}`;
+    if (key === diag.current.key) return;
+    diag.current.key = key;
+    const g = words ? glowStrength(line, endMs, pos, carryFromMs) : 0;
+    glowLog.write(`surface=${surface} line_ms=${line.timeMs} state=${state} reason=${reason} g=${g.toFixed(3)} s=${share.toFixed(4)} playing=${playing ? 1 : 0}`);
+  };
   const [overflows, setOverflows] = useState(false);
 
   // Cumulative canvas widths per grapheme, to turn "graphemes sung" into a share of the line's width.
@@ -71,7 +102,7 @@ export function SungLine({
     return acc;
   }, [words, line.text, family]);
 
-  const paint = () => {
+  const paint = (_t?: number, force = false) => {
     const el = span.current;
     if (!el) return;
     const pos = getPos() - offsetMs;
@@ -87,16 +118,16 @@ export function SungLine({
         g?.style.setProperty('--s', sv);
         last.current.s = sv;
       }
-      const gv = glowStrength(line, endMs, pos).toFixed(3);
+      const gv = glowStrength(line, endMs, pos, carryFromMs).toFixed(3);
       if (gv !== last.current.g) {
         el.style.setProperty('--g', gv);
         g?.style.setProperty('--g', gv);
         last.current.g = gv;
       }
     }
-    if (!follow) return;
+    if (!follow) return report(pos, share, force);
     const vp = viewport.current;
-    if (!vp) return;
+    if (!vp) return report(pos, share, force);
     const textPx = el.offsetWidth;
     const vpPx = vp.clientWidth;
     const overflow = textPx - vpPx;
@@ -110,6 +141,7 @@ export function SungLine({
     const fe = String(overflow - x > 0.5);
     if (fs !== last.current.fs) vp.dataset.fadeStart = last.current.fs = fs;
     if (fe !== last.current.fe) vp.dataset.fadeEnd = last.current.fe = fe;
+    report(pos, share, force);
   };
 
   // Does this line need per-frame work at all? Only a word-timed sweep or a collapsed line that is too long to fit.
@@ -120,7 +152,7 @@ export function SungLine({
   }, [follow, text, family]);
 
   useFrameLoop(playing && (words || overflows), paint);
-  useLayoutEffect(paint); // every render: paused, seeked and freshly started lines are painted immediately
+  useLayoutEffect(() => paint(0, true)); // every render: paused, seeked and freshly started lines are painted immediately
 
   const body = (
     <span

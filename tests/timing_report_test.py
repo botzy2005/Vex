@@ -193,5 +193,31 @@ def lyrics_rows():
 
 check("lyrics rows report the LRCLIB record and how many lines are word-timed", lyrics_rows)
 
+
+
+def glow_rows():
+    lg = Log(title="Word Song")
+    lg.event(T0, "lyrics", "source=LRCLIB record=34325089 lines=55 word_lines=53 words=310 no_word_timing=before_line:1,no_words:1", 0)
+    for i, (surface, state, reason) in enumerate([
+        ("music", "absent", "fading_in:body"), ("music", "visible", "ok"), ("music", "absent", "line_sung"),
+        ("music", "absent", "invalid_word_timing:before_line:1200"), ("pill", "absent", "clipped"), ("pill", "frozen", "paused"),
+        ("lyrics", "absent", "before_first_word"), ("lyrics", "absent", "covered:shot-preview"),
+    ]):
+        lg.event(T0 + 10 * i, "glow", f"surface={surface} line_ms={1000 * i} state={state} reason={reason} g=0.000 s=0.0000 playing=1", 0)
+    lg.sample(T0 + 100)
+    r = tr.analyse(tr.read(lg.save()))["Player.exe"]
+    assert r["lyrics"][0]["no_word_timing"] == {"before_line": 1, "no_words": 1}, r["lyrics"]
+    g = r["glow"]
+    assert g["music"]["rows"] == 4 and g["music"]["states"] == {"absent": 3, "visible": 1}, g["music"]
+    assert [u["reason"] for u in g["music"]["unexpected"]] == ["invalid_word_timing:before_line:1200"], g["music"]
+    assert [u["reason"] for u in g["pill"]["unexpected"]] == ["clipped"] and [u["reason"] for u in g["lyrics"]["unexpected"]] == ["covered:shot-preview"]
+    text = tr.markdown("f.csv", {"Player.exe": r})
+    assert "without usable word timing: before_line 1, no_words 1" in text, text
+    assert "glow on music: 4 rows (fading_in 1, invalid_word_timing 1, line_sung 1, ok 1); unexpected absences: 1" in text, text
+    assert "line 3000 ms: invalid_word_timing:before_line:1200" in text, text
+
+
+check("glow rows: states and reasons per surface, with design absences told apart from faults", glow_rows)
+
 print(f"{sum(results)}/{len(results)} timing report checks passed")
 sys.exit(0 if all(results) else 1)

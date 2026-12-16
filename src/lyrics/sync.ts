@@ -64,23 +64,65 @@ export function graphemes(text: string): string[] {
   return Array.from(text);
 }
 
-/** Small allowance for word stamps that sit a hair before their line's stamp or after the next line starts. */
-const WORD_SLACK_MS = 500;
+/**
+ * How far word stamps may sit before their line's stamp or after its slot (the next line's stamp).
+ *
+ * This must be at least the backend's LINE_MATCH_MS (crates/vex-core/src/lyricsfile.rs): the backend pairs a synced
+ * line with LRCLIB's word-timed line of the same text when their stamps differ by up to that much, keeps the synced
+ * stamp and attaches the word stamps. A smaller allowance here threw away genuine word timing the backend had just
+ * attached (12 Dec laptop log: 26 of 55 lines of one word-synced song lost their sweep and glow, their words starting
+ * 510-1000 ms before the synced stamp). Words are never moved: they only have to belong to this line's slot.
+ */
+export const WORD_SLOT_SLACK_MS = 1000;
+
+/** Why a line's word timing cannot drive the sweep and glow (null: it can). */
+export type WordTimingIssue =
+  | { kind: 'no_words' }
+  | { kind: 'text_mismatch' }
+  | { kind: 'out_of_order'; word: number }
+  | { kind: 'before_line'; ms: number }
+  | { kind: 'after_slot'; ms: number };
 
 /**
- * Whether a line's word timing can be trusted for highlighting: the words spell the line, their stamps never go
- * backwards, and they fall inside the line's slot. Anything else is treated as line-level timing.
+ * Checks a line's word timing: the words spell the line, their stamps never go backwards, and they fall inside the
+ * line's slot (with [WORD_SLOT_SLACK_MS]). Returns what is wrong, or null when the words can be trusted.
+ */
+export function wordTimingIssue(line: LyricLine, endMs: number): WordTimingIssue | null {
+  const words = line.words;
+  if (!words || words.length === 0) return { kind: 'no_words' };
+  if (words.map((w) => w.text).join('').trim() !== line.text.trim()) return { kind: 'text_mismatch' };
+  let last = -Infinity;
+  for (let i = 0; i < words.length; i++) {
+    const t = words[i].timeMs;
+    if (!Number.isFinite(t) || t < last) return { kind: 'out_of_order', word: i };
+    last = t;
+  }
+  const early = line.timeMs - words[0].timeMs;
+  if (early > WORD_SLOT_SLACK_MS) return { kind: 'before_line', ms: early };
+  const late = last - Math.max(endMs, line.timeMs);
+  if (late > WORD_SLOT_SLACK_MS) return { kind: 'after_slot', ms: late };
+  return null;
+}
+
+/** Short label for logs: no_words, text_mismatch, out_of_order@3, before_line:1200, after_slot:1500. */
+export function issueLabel(i: WordTimingIssue): string {
+  switch (i.kind) {
+    case 'out_of_order':
+      return `out_of_order@${i.word}`;
+    case 'before_line':
+    case 'after_slot':
+      return `${i.kind}:${Math.round(i.ms)}`;
+    default:
+      return i.kind;
+  }
+}
+
+/**
+ * Whether a line's word timing can be trusted for highlighting (see [wordTimingIssue]). Anything else is treated as
+ * line-level timing: the whole line lights at its stamp and gets no glow.
  */
 export function hasReliableWords(line: LyricLine, endMs: number): boolean {
-  const words = line.words;
-  if (!words || words.length === 0) return false;
-  if (words.map((w) => w.text).join('').trim() !== line.text.trim()) return false;
-  let last = -Infinity;
-  for (const w of words) {
-    if (!Number.isFinite(w.timeMs) || w.timeMs < last) return false;
-    last = w.timeMs;
-  }
-  return words[0].timeMs >= line.timeMs - WORD_SLACK_MS && last <= Math.max(endMs, line.timeMs) + WORD_SLACK_MS;
+  return wordTimingIssue(line, endMs) === null;
 }
 
 /**
@@ -109,19 +151,23 @@ export function sungGraphemes(line: LyricLine, endMs: number, posMs: number): nu
  * How much of a lyrics document carries reliable word timing: sung lines (empty lines and ♪ markers are not counted),
  * word-timed lines and their words.
  */
-export function wordTimingSummary(doc: { lines: LyricLine[] }): { lines: number; wordLines: number; words: number } {
+export function wordTimingSummary(doc: { lines: LyricLine[] }): { lines: number; wordLines: number; words: number; issues: Record<string, number> } {
   let lines = 0;
   let wordLines = 0;
   let words = 0;
+  const issues: Record<string, number> = {};
   doc.lines.forEach((l, i) => {
     if (/^[\s♪♫♬♩]*$/u.test(l.text)) return;
     lines++;
-    if (hasReliableWords(l, lineEndMs(doc.lines, i))) {
+    const issue = wordTimingIssue(l, lineEndMs(doc.lines, i));
+    if (!issue) {
       wordLines++;
       words += l.words!.length;
+    } else {
+      issues[issue.kind] = (issues[issue.kind] ?? 0) + 1;
     }
   });
-  return { lines, wordLines, words };
+  return { lines, wordLines, words, issues };
 }
 
 /** The karaoke glow rises this fast when the first word starts (ms of playback). */
@@ -131,17 +177,38 @@ export const GLOW_SETTLE_MS = 600;
 
 /**
  * Strength (0..1) of the glow that rides the sweep boundary, from real word timing and the playback position only:
- * 0 before the first word, rising over [GLOW_RISE_MS] as it starts, 1 while the line's words are being sung, then
+ * 0 before the first word, rising over [GLOW_RISE_MS] as it starts (from the previous line's settling glow when the
+ * singing runs straight on, see `carryFromMs`), 1 while the line's words are being sung, then
  * settling to 0 over [GLOW_SETTLE_MS] after the last word ends (the closing tag, or the next line). Pausing freezes it;
  * animation speed never touches it. 0 without reliable word timing: line-level lyrics get no glow.
  */
-export function glowStrength(line: LyricLine, endMs: number, posMs: number): number {
+export function glowStrength(line: LyricLine, endMs: number, posMs: number, carryFromMs?: number): number {
   if (!hasReliableWords(line, endMs)) return 0;
   const first = line.words![0].timeMs;
-  const end = Math.min(line.wordsEndMs !== undefined && line.wordsEndMs > first ? line.wordsEndMs : endMs, endMs);
+  const end = wordsEnd(line, endMs);
   if (posMs < first) return 0;
-  if (posMs <= end) return Math.min(1, (posMs - first) / GLOW_RISE_MS);
+  // Singing straight on from the previous line: start where that line's glow had settled to, not from zero, so a line
+  // change does not dim the glow for GLOW_RISE_MS.
+  const carried = carryFromMs === undefined ? 0 : Math.min(1, Math.max(0, 1 - (first - carryFromMs) / GLOW_SETTLE_MS));
+  if (posMs <= end) return carried + (1 - carried) * Math.min(1, (posMs - first) / GLOW_RISE_MS);
   return Math.max(0, 1 - (posMs - end) / GLOW_SETTLE_MS);
+}
+
+/** When a word-timed line's singing ends: its closing tag, or the next line's start (whichever comes first). */
+function wordsEnd(line: LyricLine, endMs: number): number {
+  const first = line.words![0].timeMs;
+  return Math.min(line.wordsEndMs !== undefined && line.wordsEndMs > first ? line.wordsEndMs : endMs, endMs);
+}
+
+/**
+ * When the singing of the line before `index` ended, if that line is word-timed (its glow may still be settling when
+ * this one starts), for [glowStrength]'s `carryFromMs`.
+ */
+export function previousWordsEndMs(lines: LyricLine[], index: number): number | undefined {
+  if (index <= 0) return undefined;
+  const prev = lines[index - 1];
+  const end = lineEndMs(lines, index - 1);
+  return hasReliableWords(prev, end) ? wordsEnd(prev, end) : undefined;
 }
 
 /**

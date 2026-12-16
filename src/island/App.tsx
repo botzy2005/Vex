@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { AssistantFace } from '../assistant/AssistantFace';
 import { AssistantPanel } from '../assistant/AssistantPanel';
 import { buildContext } from '../assistant/context';
 import { useChat } from '../assistant/useChat';
 import { useAssistant, useBackend, useMedia, useResolvedTheme, useSettings, useSubscription } from '../backend/hooks';
 import { SungLine } from '../lyrics/SungLine';
-import { hasReliableWords, lineEndMs, lyricsSweep, wordTimingSummary } from '../lyrics/sync';
+import { hasReliableWords, lineEndMs, lyricsSweep, previousWordsEndMs, wordTimingSummary } from '../lyrics/sync';
+import { GlowLogContext, type GlowLog } from '../lyrics/glowDiag';
 import { LyricPeek } from '../lyrics/LyricPeek';
 import { LyricsView } from '../lyrics/LyricsView';
 import { useLyrics } from '../lyrics/useLyrics';
@@ -163,9 +164,18 @@ export function IslandApp() {
     if (!timingOn || !lyrics.doc) return;
     const sum = wordTimingSummary(lyrics.doc);
     const id = lyrics.doc.recordId !== undefined ? ` record=${lyrics.doc.recordId}` : '';
-    void backend.mediaTimingEvent('lyrics', `source=${lyrics.doc.source}${id} lines=${sum.lines} word_lines=${sum.wordLines} words=${sum.words}`).catch(() => {});
+    // lines without usable word timing, by cause (no_words, before_line, after_slot, text_mismatch, out_of_order)
+    const why = Object.entries(sum.issues).map(([k, n]) => `${k}:${n}`).join(',');
+    void backend.mediaTimingEvent('lyrics', `source=${lyrics.doc.source}${id} lines=${sum.lines} word_lines=${sum.wordLines} words=${sum.words}${why ? ` no_word_timing=${why}` : ''}`).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lyrics.doc, timingOn]);
+  // ...and, per surface, whether the karaoke glow is really on screen and why not when it is absent (glowDiag.ts).
+  const docWordTimed = useMemo(() => !!lyrics.doc && wordTimingSummary(lyrics.doc).wordLines > 0, [lyrics.doc]);
+  const islandHidden = hide.phase === 'hidden';
+  const glowLog = useMemo<GlowLog | null>(
+    () => (timingOn ? { write: (note) => void backend.mediaTimingEvent('glow', note).catch(() => {}), hidden: islandHidden, docWordTimed } : null),
+    [timingOn, backend, islandHidden, docWordTimed],
+  );
   const theme = useResolvedTheme(settings?.appearance.theme);
   const accent = readableAccent(useAccent(settings, session?.artworkUrl), theme);
 
@@ -215,6 +225,7 @@ export function IslandApp() {
   const playing = session?.status === 'playing';
 
   return (
+    <GlowLogContext.Provider value={glowLog}>
     <div
       className="stage"
       data-theme={theme}
@@ -304,6 +315,8 @@ export function IslandApp() {
                     follow
                     family={music.lyricsFont}
                     speed={music.lyricsAnimationSpeed}
+                    surface="pill"
+                    carryFromMs={previousWordsEndMs(lyrics.doc.lines, activeIndex)}
                   />
                 )}
               </div>
@@ -461,5 +474,6 @@ export function IslandApp() {
         </div>
       </div>
     </div>
+    </GlowLogContext.Provider>
   );
 }

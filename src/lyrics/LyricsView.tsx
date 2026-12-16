@@ -3,7 +3,7 @@ import type { LyricsHook } from './useLyrics';
 import type { MediaSession, Settings } from '../shared/types';
 import { SungLine } from './SungLine';
 import { fitFontSize, listBaseSize } from './fit';
-import { lineEndMs, lyricsSweep, wordTimingSummary } from './sync';
+import { lineEndMs, lyricsSweep, previousWordsEndMs, wordTimingSummary } from './sync';
 import { canvasMeasure, familyOf, useElementSize } from './useTextFit';
 
 export function LyricsView({
@@ -125,7 +125,7 @@ export function LyricsView({
                 onClick={() => session.capabilities.seek && onSeek(l.timeMs + offset)}
               >
                 {active ? (
-                  <SungLine key={`a${i}`} line={l} endMs={lineEndMs(doc.lines, i)} getPos={getPos} offsetMs={offset} playing={session.status === 'playing'} sweep={lyricsSweep(music)} family={family} speed={speed} />
+                  <SungLine key={`a${i}`} line={l} endMs={lineEndMs(doc.lines, i)} getPos={getPos} offsetMs={offset} playing={session.status === 'playing'} sweep={lyricsSweep(music)} family={family} speed={speed} surface="lyrics" carryFromMs={previousWordsEndMs(doc.lines, i)} />
                 ) : (
                   l.text || '♪'
                 )}
