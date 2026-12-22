@@ -62,9 +62,13 @@ html[data-backend='test'] body::after {
 .icon-btn.accent { background: var(--accent); color: var(--on-accent); width: 32px; height: 32px; }
 .icon-btn.accent:hover:not(:disabled) { background: var(--accent); filter: brightness(1.12); }
 .icon-btn:focus-visible, .tab:focus-visible, .pill-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.pill-btn { margin-top: 6px; border: 0; border-radius: var(--r-pill); padding: 6px 14px; background: var(--chip-strong); color: var(--fg); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-semi); cursor: pointer; transition: background var(--d-micro) var(--ease-std), color var(--d-micro) var(--ease-std), transform var(--d-micro) var(--ease-out); }
-.pill-btn:active:not(:disabled) { transform: scale(0.96); }
-.pill-btn:hover { background: var(--accent); color: var(--on-accent); }
+/* The island's text button, the same as .vx-btn everywhere else. The accent is kept for state and for one main action. */
+.pill-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; min-height: var(--ctl-sm); padding: 0 10px; border: 0; border-radius: var(--r-xs); background: var(--chip); color: var(--fg); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-semi); white-space: nowrap; cursor: pointer; transition: background var(--d-micro) var(--ease-std), color var(--d-micro) var(--ease-std), transform var(--d-micro) var(--ease-std); }
+.pill-btn:hover:not(:disabled) { background: var(--chip-strong); }
+.pill-btn:active:not(:disabled) { transform: scale(0.97); }
+/* Inside the collapsed pill the buttons follow its shape. */
+.compact .pill-btn { border-radius: var(--r-pill); background: var(--chip-strong); padding: 0 9px; }
+.compact .pill-btn:hover:not(:disabled) { background: var(--btn-bg); color: var(--btn-fg); }
 .link-btn { border: 0; background: none; color: var(--fg-faint); font: inherit; font-size: var(--fs-xs); cursor: pointer; padding: 0; }
 .link-btn:hover { color: var(--fg); text-decoration: underline; }
 .inline-error { color: var(--vex-danger); font-size: var(--fs-xs); animation: err-fade 5s both; }
@@ -130,6 +134,7 @@ html[data-backend='test'] body::after {
 
 .empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-align: center; color: var(--fg-dim); font-size: var(--fs-sm); padding: 0 28px; line-height: 1.4; user-select: text; }
 .empty strong { color: var(--fg); font-size: var(--fs-lg); }
+.empty .pill-btn { margin-top: var(--sp-2); }
 .empty code { background: var(--chip-strong); padding: 0 4px; border-radius: var(--r-2xs); }
 
 .progress { display: flex; align-items: center; gap: 8px; font-size: var(--fs-xs); color: var(--fg-dim); font-variant-numeric: tabular-nums; }
@@ -427,13 +432,11 @@ html[data-backend='test'] body::after {
 
 /* ---- Screenshot ---- */
 .shot-panel { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; gap: 6px; }
-.shot-item .pill-btn, .shot-preview .pill-btn { margin-top: 0; padding: 5px 11px; }
-.pill-btn.small { padding: 4px 10px; font-size: var(--fs-sm); }
 .pill-btn:disabled { opacity: 0.4; cursor: default; }
 .shot-shortcut { font-size: var(--fs-sm); color: var(--fg-dim); flex: none; }
 .shot-shortcut kbd { font: inherit; font-weight: 600; background: var(--chip); border-radius: var(--r-xs); padding: 1px 6px; color: var(--fg); }
-.shot-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
-.shot-item { display: flex; align-items: center; gap: 6px; background: var(--chip); border-radius: var(--r-md); padding: 4px 6px; animation: shot-in 0.22s ease-out; }
+.shot-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; margin: 0 -6px; }
+.shot-item { display: flex; align-items: center; gap: 6px; border-radius: var(--r-md); padding: 5px 6px; animation: shot-in 0.22s ease-out; transition: background var(--d-micro) var(--ease-std); }
 .shot-thumb { border: 0; padding: 0; width: 64px; height: 38px; border-radius: var(--r-xs); overflow: hidden; background: var(--vex-media-bg); cursor: zoom-in; flex: none; }
 .shot-thumb img, .shot-toast-thumb { width: 100%; height: 100%; object-fit: cover; display: block; }
 .shot-meta { display: flex; flex-direction: column; font-variant-numeric: tabular-nums; font-size: var(--fs-sm); line-height: 1.3; min-width: 0; }
@@ -445,7 +448,6 @@ html[data-backend='test'] body::after {
 .shot-toast-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.15; }
 .shot-toast-title { font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .shot-toast-sub { font-size: var(--fs-xs); color: var(--fg-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.shot-toast .pill-btn { margin-top: 0; }
 .shot-preview { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 6px; background: rgb(var(--surface-top)); border-radius: var(--r-md); z-index: 5; animation: shot-in 0.18s ease-out; }
 .shot-preview-body { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; background: var(--vex-media-bg); border-radius: var(--r-md); overflow: hidden; }
 .shot-preview-body img { max-width: 100%; max-height: 100%; object-fit: contain; }
@@ -460,26 +462,23 @@ html[data-backend='test'] body::after {
 .stage ::-webkit-scrollbar-thumb { background: var(--chip-strong); border-radius: var(--r-pill); }
 
 /* Cards (clipboard entries, screenshots, notification groups) */
-.clip-item, .shot-item, .notif-group {
+/* Screenshots are rows; their actions stay quiet until the row is pointed at or focused. */
+.shot-item .pill-btn { background: transparent; color: var(--fg-dim); padding: 0 8px; }
+.shot-item:hover .pill-btn, .shot-item:focus-within .pill-btn { color: var(--fg); }
+.shot-item .pill-btn:hover:not(:disabled) { background: var(--chip-strong); }
+.clip-item, .notif-group {
   background: var(--chip); border-radius: var(--r-md);
   box-shadow: inset 0 0 0 1px var(--edge);
   transition: background var(--d-micro) var(--ease-std), box-shadow var(--d-content) var(--ease-std);
 }
-.clip-item:hover, .shot-item:hover { background: var(--chip-strong); }
+.clip-item:hover { background: var(--chip-strong); }
+.shot-item:hover, .shot-item:focus-within { background: var(--chip); }
 .clip-item[data-pinned='true'] { box-shadow: inset 0 0 0 1px var(--edge), inset 3px 0 0 var(--accent); }
 .shot-thumb { border-radius: var(--r-xs); box-shadow: inset 0 0 0 1px var(--edge); transition: transform var(--d-micro) var(--ease-out); }
 .shot-thumb:hover { transform: scale(1.03); }
 .shot-thumb:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .clip-thumb { border-radius: var(--r-xs); }
 
-/* Secondary buttons inside panels: quieter than the primary pill, same size everywhere */
-.shot-item .pill-btn, .shot-preview .pill-btn {
-  background: var(--chip); box-shadow: inset 0 0 0 1px var(--edge); font-weight: var(--fw-semi);
-}
-.shot-item .pill-btn:hover:not(:disabled), .shot-preview .pill-btn:hover:not(:disabled),
-.shot-item .pill-btn:hover:not(:disabled), .shot-preview .pill-btn:hover:not(:disabled) { background: var(--accent); color: var(--on-accent); box-shadow: none; }
-.shot-toast .pill-btn { background: var(--chip-strong); }
-.shot-toast .pill-btn:hover { background: var(--accent); color: var(--on-accent); }
 .tab-badge { color: var(--on-accent); }
 
 /* Empty states */
@@ -560,7 +559,6 @@ html[data-backend='test'] body::after {
 
 /* Widgets tab: pinned widgets, widget status lines and shared timers (the Hub window has its own stylesheet). */
 .wt { height: 100%; display: flex; flex-direction: column; gap: 10px; padding: 2px 2px 0; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
-.wt .pill-btn { margin-top: 0; display: inline-flex; align-items: center; gap: 6px; }
 .wt-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .wt-tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; height: 74px; padding: 6px; border: 0; border-radius: var(--r-md); background: var(--chip); color: var(--fg); font: inherit; font-size: var(--fs-sm); cursor: pointer; transition: background var(--d-micro) var(--ease-std), transform var(--d-micro) var(--ease-out); }
 .wt-tile span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -685,7 +683,6 @@ html[data-backend='test'] body::after {
 .itx-stats { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: var(--fs-sm); color: var(--fg-dim); font-variant-numeric: tabular-nums; }
 .itx-reason { font-size: var(--fs-sm); color: var(--vex-danger); }
 .itx-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.itx-actions .pill-btn { margin-top: 0; padding: 5px 12px; display: inline-flex; align-items: center; gap: 5px; }
 .itx-actions .pill-btn.primary { background: var(--accent); color: var(--on-accent); }
 .itx-actions .pill-btn:disabled { opacity: 0.5; cursor: default; }
 .itx-error { font-size: var(--fs-sm); color: var(--vex-danger); flex: none; }
@@ -704,7 +701,6 @@ html[data-backend='test'] body::after {
 .panel-actions { display: flex; align-items: center; gap: var(--sp-1); flex: none; }
 .stage .vx-empty { flex: 1; min-height: 0; padding: var(--sp-3) var(--sp-4); color: var(--fg-dim); }
 .stage .vx-empty-title { color: var(--fg); }
-.stage .vx-empty-icon { background: var(--chip); color: var(--fg-dim); }
 .stage .vx-btn { color: var(--fg); background: var(--chip); }
 .stage .vx-btn:hover:not(:disabled) { background: var(--chip-strong); }
 .stage .vx-btn[data-variant='quiet'] { background: transparent; color: var(--fg-dim); }

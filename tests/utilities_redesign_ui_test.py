@@ -43,9 +43,9 @@ with sync_playwright() as p:
     def try_examples():
         fresh()
         tries = pg.locator('[data-testid="lx-try"]')
-        assert tries.count() == 3, tries.count()
-        tries.first.click(); pg.wait_for_timeout(400)
-        assert inp.input_value() == "calc 245 * 18", inp.input_value()
+        assert tries.count() == 4, tries.count()
+        tries.filter(has_text="245 * 18").click(); pg.wait_for_timeout(400)
+        assert inp.input_value() == "245 * 18", inp.input_value()
         assert pg.evaluate("document.activeElement?.dataset.testid") == "lx-input", "focus should return to the search box"
         expect(rows.first).to_contain_text("4410")
     check("the empty launcher's examples type themselves into the search box", try_examples)
@@ -79,7 +79,10 @@ with sync_playwright() as p:
         keys = pg.locator('[data-testid="lx-keys"]').bounding_box()
         foot = pg.locator(".lx-foot").bounding_box()
         assert keys["x"] + keys["width"] > foot["x"] + foot["width"] - 20, "keys sit on the right"
-        expect(pg.locator('[data-testid="lx-keys"]')).to_contain_text("Pin")
+        # Pin and the other things a result can do are one menu, not a row of shortcuts.
+        pg.locator('[data-testid="lx-actions"]').click()
+        expect(pg.locator('[data-testid="lx-do-pin"]')).to_be_visible()
+        pg.keyboard.press("Escape"); expect(pg.locator('[data-testid="lx-menu"]')).to_have_count(0)
     check("the footer puts the keys on the right", footer_layout)
 
     def section_sentence_case():

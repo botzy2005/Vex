@@ -81,6 +81,8 @@ export async function extractAccent(url: string): Promise<string | null> {
 }
 
 export const DEFAULT_ACCENT = '#a5b4fc';
+/** The same accent on Daylight (--vex-accent there). */
+const DEFAULT_ON_DAYLIGHT = '#5b6cd6';
 
 /** The island and window surfaces an accent has to stand out on (darkest/lightest ends of each scheme). */
 const SURFACES = {
@@ -89,17 +91,39 @@ const SURFACES = {
 };
 const TOWARD = { dark: { r: 255, g: 255, b: 255, a: 1 }, light: { r: 0, g: 0, b: 0, a: 1 } };
 
+function deepen(c: Rgba): string {
+  const [h, vivid, v] = rgbToHsv(c.r, c.g, c.b);
+  const min = Math.min(c.r, c.g, c.b) / 255;
+  const l0 = (v + min) / 2;
+  const spread = v - min;
+  // A pastel is nominally very saturated in HSL; drawn darker at that saturation it would turn neon. A vivid colour stays vivid.
+  const s = spread === 0 ? 0 : Math.min(Math.max(0.65, vivid), spread / (1 - Math.abs(2 * l0 - 1)));
+  const at = (l: number): Rgba => {
+    const a = s * Math.min(l, 1 - l);
+    const f = (n: number) => {
+      const k = (n + h / 30) % 12;
+      return 255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)));
+    };
+    return { r: f(0), g: f(8), b: f(4), a: 1 };
+  };
+  const white: Rgba = { r: 255, g: 255, b: 255, a: 1 };
+  let l = Math.min(l0, 0.7);
+  while (l > 0 && contrast(at(l), white) < 4.6) l -= 0.01;
+  return toHex(at(Math.max(l, 0)));
+}
+
 /**
  * The accent as it is drawn in a scheme: unchanged when it already reaches 3:1 against that scheme's surfaces (the WCAG
- * minimum for indicators, progress and focus rings), otherwise mixed toward white (dark) or black (Daylight) just
- * enough to get there. So a pale artwork colour stays visible on Daylight and a very dark one on the dark themes, while
- * the preset accents are drawn exactly as chosen.
+ * minimum for indicators, progress and focus rings). A colour too dark for the dark themes is mixed toward white. One
+ * too pale for Daylight keeps its hue and is deepened until white text reads on it (4.5:1), because mixing it with
+ * black only makes it muddy. The preset accents are drawn exactly as chosen.
  */
 export function readableAccent(hex: string, scheme: 'dark' | 'light'): string {
   const base = parseColor(hex);
   if (!base) return hex;
   const ok = (c: Rgba) => SURFACES[scheme].every((s) => contrast(c, s) >= 3);
   if (ok(base)) return hex.toLowerCase();
+  if (scheme === 'light') return hex.toLowerCase() === DEFAULT_ACCENT ? DEFAULT_ON_DAYLIGHT : deepen(base);
   for (let t = 0.05; t <= 1; t += 0.05) {
     const c = mix(base, TOWARD[scheme], t);
     if (ok(c)) return toHex(c);

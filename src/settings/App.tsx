@@ -145,7 +145,7 @@ function IslandPage({ s, update }: { s: Settings; update: Update }) {
         <Select<number> label="Display" testId="monitor" value={i.monitorIndex} onChange={(v) => set({ monitorIndex: v })}
           options={[{ value: -1, label: 'Primary display' }, ...monitors.map((m) => ({ value: m.index, label: `${m.name} (${m.width}×${m.height} @ ${Math.round(m.scale * 100)}%)` }))]} />
       </Row>
-      <Row label="Position" hint="The island moves along the top edge only. Hold Alt and drag it, or use the handle that appears at its bottom edge when you hover it. Left or right of centre is shown here.">
+      <Row label="Position" hint="Along the top edge. You can also hold Alt and drag the island, or drag the handle at its bottom edge.">
         <div className="inline-row">
           <Slider label="Horizontal position" testId="offset" min={-2000} max={2000} step={5} value={Math.max(-2000, Math.min(2000, i.offsetX))} format={(v) => (v === 0 ? 'Centre' : v < 0 ? `${-v}px left` : `${v}px right`)} onChange={(v) => set({ offsetX: v })} />
           <button className="btn" data-testid="reset-position" disabled={i.offsetX === 0} onClick={() => set({ offsetX: 0 })}>Reset position</button>
@@ -409,7 +409,7 @@ function AboutPage() {
   return (
     <section>
       <Row label="Version"><span className="dim" data-testid="version">{version || '…'}</span></Row>
-      <div className="callout">
+      <div className="section-note">
         VEX is a free Dynamic Island for Windows: media controls with synced lyrics, Windows notifications, clipboard history, screenshots, widgets, a quick
         launcher, an AI assistant (Ollama, OpenAI, Gemini, OpenRouter or Claude) and VEX Connect for sending files between this PC and your phone.
       </div>

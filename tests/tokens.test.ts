@@ -197,6 +197,17 @@ describe('accents are drawn readable in every scheme', () => {
       for (const s of surfaces[scheme]) expect(contrast(c, parseColor(s)!)).toBeGreaterThanOrEqual(3);
     }
   });
+  it('deepens a pale accent for Daylight without turning it grey, so white text reads on it', () => {
+    expect(readableAccent('#a5b4fc', 'light')).toBe('#5b6cd6'); // --vex-accent on Daylight
+    for (const a of ['#5eead4', '#fb923c', '#ffd60a', '#f9a8d4']) {
+      const c = parseColor(readableAccent(a, 'light'))!;
+      expect(contrast(c, parseColor('#ffffff')!)).toBeGreaterThanOrEqual(4.5);
+      const [max, min] = [Math.max(c.r, c.g, c.b), Math.min(c.r, c.g, c.b)];
+      expect((max - min) / max).toBeGreaterThan(0.45);
+    }
+    const grey = parseColor(readableAccent('#c8c8c8', 'light'))!;
+    expect([grey.g, grey.b]).toEqual([grey.r, grey.r]);
+  });
   it('leaves unparseable input alone', () => {
     expect(readableAccent('not-a-colour', 'light')).toBe('not-a-colour');
   });

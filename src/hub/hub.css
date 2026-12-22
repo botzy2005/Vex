@@ -8,7 +8,7 @@ html[data-material='mica'] .hub-gallery { background: color-mix(in srgb, var(--v
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 .hub { height: 100%; display: flex; flex-direction: column; min-width: 0; position: relative; }
-.hub-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: 14px 20px; border-bottom: 1px solid var(--vex-line); flex: none; }
+.hub-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: 18px 20px 6px; flex: none; }
 .hub-title { display: flex; align-items: center; gap: 10px; color: var(--vex-text-dim); }
 .hub-title h1 { margin: 0; font-family: var(--font-display); font-size: var(--fs-xl); font-weight: var(--fw-semi); color: var(--vex-text); letter-spacing: 0.005em; }
 .hub-count { font-size: var(--fs-xs); padding: 2px 7px; border-radius: var(--r-pill); background: var(--vex-elevated); color: var(--vex-text-dim); font-variant-numeric: tabular-nums; }
@@ -46,7 +46,7 @@ html[data-material='mica'] .hub-gallery { background: color-mix(in srgb, var(--v
 
 .card {
   display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; background: var(--vex-surface);
-  border: 1px solid var(--vex-line); border-radius: var(--r-lg); outline: none;
+  border: 1px solid transparent; border-radius: var(--r-lg); outline: none;
   transition: transform var(--d-content) var(--ease-out), opacity var(--d-micro) var(--ease-std);
 }
 .card[data-dragging='true'] { opacity: 0.35; }
@@ -84,7 +84,7 @@ html[data-material='mica'] .hub-gallery { background: color-mix(in srgb, var(--v
 .hub-suggest-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--sp-2); }
 .suggest {
   all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--r-md); cursor: pointer;
-  background: var(--vex-surface); box-shadow: inset 0 0 0 1px var(--vex-line); color: var(--vex-text);
+  background: var(--vex-surface); color: var(--vex-text);
   transition: background var(--d-micro) var(--ease-std), transform var(--d-micro) var(--ease-out);
 }
 .suggest:hover { background: var(--vex-elevated); }
@@ -98,8 +98,8 @@ html[data-material='mica'] .hub-gallery { background: color-mix(in srgb, var(--v
 .hub-gallery { width: 320px; flex: none; border-right: 1px solid var(--vex-line); background: var(--vex-bg); overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; animation: gal-in var(--d-content) var(--ease-out); }
 @keyframes gal-in { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: none; } }
 .gal-head { display: flex; align-items: center; justify-content: space-between; font-weight: var(--fw-semi); }
-.gal-item { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: var(--r-md); background: var(--vex-surface); border: 1px solid var(--vex-line); }
-.gal-icon { width: 34px; height: 34px; display: grid; place-items: center; border-radius: var(--r-sm); background: var(--vex-fill); color: var(--vex-text-dim); flex: none; }
+.gal-item { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: var(--r-md); background: var(--vex-surface); }
+.gal-icon { width: 26px; height: 26px; display: grid; place-items: center; border-radius: var(--r-sm); color: var(--vex-text-dim); flex: none; }
 .gal-text { flex: 1; min-width: 0; }
 .gal-title { font-weight: var(--fw-medium); }
 .gal-desc { font-size: var(--fs-sm); color: var(--vex-text-dim); margin-top: 2px; line-height: 1.35; }

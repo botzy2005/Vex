@@ -95,10 +95,14 @@ with sync_playwright() as p:
         get = "getComputedStyle(document.querySelector('[data-testid=island-preview]')).getPropertyValue('--accent').trim()"
         acc = sp.evaluate(get)
         assert acc.lower() == "#b35400", acc
-        # ...and a pale one (2.4:1 on white) is darkened just enough to reach 3:1, like on the real island (stage 1).
+        # ...and one too pale for white (2.4:1) is deepened in its own hue, like on the real island: still orange, not brown.
         sp.locator('[data-testid="accent-color"]').fill("#ff8800"); sp.wait_for_timeout(300)
         acc = sp.evaluate(get)
-        assert acc.lower() == "#bf6600", acc
+        r, g, b = (int(acc[i:i + 2], 16) for i in (1, 3, 5))
+        lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in (r / 255, g / 255, b / 255)]
+        ratio = 1.05 / (0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2] + 0.05)
+        assert 4.5 <= ratio < 5.2, (acc, ratio)
+        assert b < 12 and abs(g / r - 0x88 / 0xff) < 0.03, f"the hue moved: {acc}"
     check("studio: the chosen accent colour shows in the preview", custom_accent_reaches_preview)
     b.close()
 print(f"{sum(results)}/{len(results)} redesign checks passed"); sys.exit(0 if all(results) else 1)

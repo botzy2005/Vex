@@ -11,6 +11,8 @@ export const LineIcon = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path 
 export const RectIcon = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><rect x="4" y="6" width="16" height="12" rx="2" /></svg>;
 export const CircleIcon = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><ellipse cx="12" cy="12" rx="8" ry="6.5" /></svg>;
 export const TextIcon = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="M5 7V5h14v2M12 5v14M9 19h6" /></svg>;
+/** Reading the text out of the picture (not the tool that adds text). */
+export const CopyTextIcon = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M8 9.5h8M8 12.5h8M8 15.5h5" /></svg>;
 export const HighlightIcon = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="m4 20 3-1 11-11-2-2L5 17l-1 3ZM14 6l4 4M12 21h8" /></svg>;
 export const BlurIcon = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="M12 3c3 4 6 7 6 11a6 6 0 0 1-12 0c0-4 3-7 6-11Z" /></svg>;
 export const PixelateIcon = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><rect x="4" y="4" width="7" height="7" /><rect x="13" y="13" width="7" height="7" /><path d="M13 4h7v7h-7zM4 13h7v7H4z" opacity=".45" /></svg>;

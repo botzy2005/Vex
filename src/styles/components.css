@@ -66,8 +66,8 @@
 
 /* ---------- Empty state: icon, one line, at most one action ---------- */
 .vx-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-2); padding: var(--sp-5) var(--sp-4); text-align: center; color: var(--vex-text-dim); }
-.vx-empty-icon { flex: none; display: grid; place-items: center; width: var(--ctl-lg); height: var(--ctl-lg); border-radius: var(--r-md); background: var(--vex-fill); color: var(--vex-text-dim); }
-.vx-empty-icon svg { width: var(--icon-lg); height: var(--icon-lg); }
+.vx-empty-icon { display: grid; place-items: center; color: var(--vex-text-faint); }
+.vx-empty-icon svg { width: 26px; height: 26px; }
 .vx-empty-title { margin: 0; font: var(--fw-semi) var(--fs-md) / var(--lh-snug) var(--font); color: var(--vex-text); }
 .vx-empty-body { margin: 0; max-width: 320px; font-size: var(--fs-sm); line-height: var(--lh-body); }
 

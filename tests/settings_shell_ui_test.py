@@ -1,5 +1,5 @@
-"""Settings window (redesign stage 5): grouped sidebar with icons, one page header per page, setting cards with an
-aligned control column, section headings above labels, Mica only when confirmed, and an Appearance Studio on a
+"""Settings window (redesign stage 5): grouped sidebar with icons, one page header per page, settings as a flat list with
+aligned controls, section headings above labels, Mica only when confirmed, and an Appearance Studio on a
 neutral desk. Run against `npm run dev` (test backend)."""
 import json
 import re
@@ -63,12 +63,17 @@ with sync_playwright() as p:
 
     def control_column():
         T("page-island").click(); pg.wait_for_timeout(250)
-        lefts = pg.evaluate("""() => [...document.querySelectorAll('main .row')].map(r => {
-            const cols = getComputedStyle(r).gridTemplateColumns.split(' ').map(parseFloat); return Math.round(cols[1]); })""")
-        assert min(lefts) >= 300, f"control column narrower than 300px: {lefts}"
-        ok = [l for l in lefts if l == 300]
-        assert len(ok) >= len(lefts) - 2, f"most rows should share the 300px column: {lefts}"
-    check("settings rows share a fixed 300px control column (wider only for a wide control)", control_column)
+        rows = pg.evaluate("""() => [...document.querySelectorAll('main .row')].map(r => {
+            const t = r.firstElementChild.getBoundingClientRect(), c = r.querySelector('.row-control').getBoundingClientRect();
+            const hint = r.querySelector('.row-hint'), cs = hint && getComputedStyle(hint);
+            const lines = hint ? Math.round(hint.getBoundingClientRect().height / parseFloat(cs.lineHeight)) : 0;
+            return { label: r.querySelector('.row-label').textContent, gap: Math.round(c.left - t.right), off: Math.round(Math.abs((c.top + c.bottom) / 2 - (r.getBoundingClientRect().top + r.getBoundingClientRect().bottom) / 2)), lines }; })""")
+        assert len(rows) > 5, rows
+        for r in rows:
+            assert r["gap"] >= 16, f"the text runs into its control: {r}"
+            assert r["off"] <= 2, f"the control is not centred on its row: {r}"
+            assert r["lines"] <= 4, f"the text is squeezed into too many lines: {r}"
+    check("settings rows: a control takes the room it needs, the text gets the rest and never touches it", control_column)
 
     def headings_above_labels():
         T("page-island").click(); pg.wait_for_timeout(250)
