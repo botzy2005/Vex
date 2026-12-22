@@ -15,7 +15,7 @@ at hand, runs small widgets and routines, and sends files to and from an Android
 | | |
 |---|---|
 | **Island** | What is playing, with controls and synced lyrics (word by word when the lyrics have word timing), notifications, timers, transfers and the assistant. |
-| **Search** (Alt+Space) | Apps, files, recent files, windows, Windows settings, clipboard, notes, calculations, unit conversions, timers, system actions and AI commands in one box. Everything but web searches and AI commands stays on this PC. |
+| **Search** (Alt+Space) | Apps, files, recent files, windows, Windows settings, clipboard, notes, calculations, timers, system actions and AI commands in one box. Everything but web searches and AI commands stays on this PC. |
 | **Lens** (Alt+L) | Select a part of the screen: copy its text, open its QR code, translate it, or ask about it. Reading text and codes happens on this PC. A picture goes to an online provider only after you agree. |
 | **Screenshots** (Ctrl+Alt+S) | Area, window or screen, with an editor: arrows, shapes, text, blur, crop. |
 | **Clipboard history** | Off until you turn it on. Passwords from password managers are always skipped. |
