@@ -98,6 +98,8 @@ pub struct Asked {
     cut: bool,
 }
 
+/// The error text of a failed connection is not shown: it could hold more than the user can use.
+const UNREACHABLE: &str = "Google Cloud Vision could not be reached. Check your internet connection.";
 const GONE: &str = "There is nothing to look at any more. Press the shortcut again.";
 
 fn settings(app: &AppHandle) -> (LensSettings, Ai) {
@@ -330,8 +332,7 @@ pub async fn lens_web(app: AppHandle) -> Result<WebMatches, String> {
         let key = svc.secrets().get(lens::VISION_KEY)?.ok_or("Add your Google Cloud Vision key in Settings > Lens.")?;
         let picture = l.with(|h| h.picture.clone())?;
         let spec = lens::web_request(&lens::for_model(&picture)?, &key);
-        // The error text of a failed connection is not shown: it could hold more than the user can use.
-        let (status, body) = svc.fetch(&spec, true).map_err(|_| "Google Cloud Vision could not be reached. Check your internet connection.".to_string())?;
+        let (status, body) = svc.fetch(&spec, true).map_err(|_| UNREACHABLE.to_string())?;
         let found = lens::parse_web(status, &body)?;
         l.with(|h| h.links.extend(found.pages.iter().map(|p| p.url.clone())))?;
         Ok(found)
@@ -393,6 +394,18 @@ pub fn lens_set_key(svc: State<Arc<AiService>>, key: String) -> Result<(), Strin
     svc.secrets().set(lens::VISION_KEY, &clean_key(&key)?)
 }
 
+/// Ask Google whether the saved key works. No picture is sent.
+#[tauri::command]
+pub async fn lens_check_key(app: AppHandle) -> Result<(), String> {
+    blocking(move || {
+        let svc = app.state::<Arc<AiService>>();
+        let key = svc.secrets().get(lens::VISION_KEY)?.ok_or("Save a key first.")?;
+        let (status, body) = svc.fetch(&lens::key_check_request(&key), true).map_err(|_| UNREACHABLE.to_string())?;
+        lens::parse_key_check(status, &body)
+    })
+    .await
+}
+
 #[tauri::command]
 pub fn lens_clear_key(svc: State<Arc<AiService>>) -> Result<(), String> {
     svc.secrets().delete(lens::VISION_KEY)
@@ -421,5 +434,23 @@ mod tests {
         assert!(found.codes.is_empty() && found.text.is_empty());
         assert!(!l.with(|h| h.links.contains("https://evil.example/")).unwrap());
         assert!(l.with(|h| h.found.is_some()).unwrap(), "read once");
+    }
+
+    /// The whole way from the screen to the answer, on a real Windows desktop: a QR code and a line of text are put on the
+    /// screen, captured the way a selection is, and read. CI runs it in the step that shows its output.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "draws on the real screen; CI runs it as a separate step"]
+    fn what_is_on_the_screen_is_captured_and_read() {
+        let area = Rect { x: 40, y: 40, w: 640, h: 300 };
+        crate::ocr_windows::tests::draw_on_screen(&area, "Lens reads this line", "https://example.com/from-the-screen");
+        let picture = crate::screenshot_windows::capture_rect(&area).unwrap();
+        let l = Lens::default();
+        *l.held.lock().unwrap() = Some(Held { id: 1, picture: Arc::new(picture), found: None, links: HashSet::new(), conversation: None });
+        let found = l.read().unwrap();
+        println!("LENS ON THE REAL SCREEN: codes {:?}, text {:?}, problem {:?}", found.codes, found.text, found.text_problem);
+        assert_eq!(found.codes, [Code::Link { url: "https://example.com/from-the-screen".into() }]);
+        assert!(found.text.contains("Lens reads this line"), "{:?} {:?}", found.text, found.text_problem);
+        assert!(l.with(|h| h.links.contains("https://example.com/from-the-screen")).unwrap(), "it may be opened");
     }
 }

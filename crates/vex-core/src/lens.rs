@@ -254,6 +254,23 @@ pub fn web_request(jpeg_base64: &str, key: &str) -> HttpSpec {
     }
 }
 
+/// Ask whether a key works, without sending a picture: the list of pictures is empty, so there is nothing to charge for.
+pub fn key_check_request(key: &str) -> HttpSpec {
+    HttpSpec { body: Some(json!({"requests": []}).to_string()), ..web_request("", key) }
+}
+
+/// Google looks at the key, and whether its project may use Cloud Vision, before it looks at the request. An answer that
+/// only complains about the request therefore means that the key works.
+pub fn parse_key_check(status: u16, body: &str) -> Result<(), String> {
+    let v: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+    let message = v["error"]["message"].as_str().unwrap_or("");
+    match status {
+        200..=299 => Ok(()),
+        400 if v["error"]["status"] == "INVALID_ARGUMENT" && !message.contains("API key") => Ok(()),
+        _ => parse_web(status, body).map(|_| ()),
+    }
+}
+
 /// Turn the answer into something to show, or into a message that says what to do.
 pub fn parse_web(status: u16, body: &str) -> Result<WebMatches, String> {
     let v: Value = serde_json::from_str(body).unwrap_or(Value::Null);
@@ -406,5 +423,19 @@ mod tests {
         assert!(parse_web(500, "<html>").unwrap_err().contains("500"));
         let spec = web_request("QUJD", "secret-value");
         assert!(!spec.url.contains("secret-value") && !format!("{spec:?}").contains("secret-value"), "the key is only in a header");
+    }
+
+    #[test]
+    fn a_key_is_checked_without_a_picture() {
+        let spec = key_check_request("secret-value");
+        assert_eq!(spec.body.as_deref(), Some(r#"{"requests":[]}"#));
+        assert!(spec.headers.contains(&("x-goog-api-key".into(), "secret-value".into())) && !format!("{spec:?}").contains("secret-value"));
+        // What Google's server answered to a made-up key on 22 December 2026 (shortened).
+        let made_up = r#"{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT","details":[{"reason":"API_KEY_INVALID","domain":"googleapis.com"}]}}"#;
+        assert!(parse_key_check(400, made_up).unwrap_err().contains("did not accept the key"));
+        assert!(parse_key_check(403, r#"{"error":{"message":"Cloud Vision API has not been used","status":"PERMISSION_DENIED"}}"#).unwrap_err().contains("turn on the Cloud Vision API"));
+        assert!(parse_key_check(429, "{}").is_err() && parse_key_check(503, "").is_err() && parse_key_check(400, "<html>").is_err());
+        assert!(parse_key_check(200, "{}").is_ok());
+        assert!(parse_key_check(400, r#"{"error":{"message":"The request has no images.","status":"INVALID_ARGUMENT"}}"#).is_ok(), "only the request is at fault");
     }
 }

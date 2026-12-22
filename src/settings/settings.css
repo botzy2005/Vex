@@ -117,6 +117,11 @@ aside button:focus-visible, .segmented button:focus-visible, .toggle:focus-visib
 .status-line[data-ok='false'], .status-line.bad { --state: var(--vex-record); color: var(--vex-danger); }
 .status-line[data-state='recording'] { --state: var(--vex-record); }
 .status-line[data-state='paused'], .status-line[data-state='unavailable'], .status-line[data-state='denied'] { --state: var(--vex-warn); }
+/* A word at the end of a row that says whether it works. */
+.row-state { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-sm); color: var(--dim); }
+.row-state::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--vex-text-faint); }
+.row-state[data-ok='true'] { color: var(--fg); }
+.row-state[data-ok='true']::before { background: var(--vex-ok); }
 .empty-note { color: var(--vex-text-dim); font-size: var(--fs-sm); padding: var(--sp-2) 0 var(--sp-3); }
 .dim { color: var(--dim); }
 .ed-dim { color: var(--dim); font-size: var(--fs-md); }
@@ -126,8 +131,12 @@ aside button:focus-visible, .segmented button:focus-visible, .toggle:focus-visib
 .face-preview .face { --face: var(--fg); }
 .face { --accent: var(--vex-accent); }
 .confirm { display: inline-flex; gap: var(--sp-2); }
-.key-control { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
+/* A key needs room to be pasted and to say what is wrong with it: its own line under the text. */
+.row:has(.key-control) { grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
+.row:has(.key-control) .row-control { max-width: none; }
+.key-control { flex: 1; display: flex; flex-direction: column; gap: var(--sp-2); }
 .key-row { display: flex; gap: 6px; }
+.key-row input { flex: 1; min-width: 0; }
 .key-state { font-size: var(--fs-sm); color: var(--dim); }
 .key-state[data-saved='true'] { color: var(--vex-ok); }
 .prompt-control { display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-1); }

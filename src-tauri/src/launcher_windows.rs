@@ -452,4 +452,34 @@ mod tests {
     fn only_web_urls_open() {
         assert!(open_url("file:///c:/windows/system32/cmd.exe").is_err());
     }
+
+    /// Search over what this Windows really has: its installed apps, and files in a folder.
+    #[test]
+    fn real_apps_and_files_are_found() {
+        use vex_core::{
+            launcher::{files, search::{search, Filter, Inputs}, store::LauncherState},
+            settings::Launcher,
+        };
+        let begun = Instant::now();
+        let apps = discover_apps();
+        println!("REAL SEARCH: {} apps in {:?}", apps.len(), begun.elapsed());
+        assert!(!apps.is_empty(), "every Windows has something in its Start menu");
+        assert!(apps.iter().all(|a| !a.id.is_empty() && !a.name.trim().is_empty()));
+
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("Quarterly budget.xlsx"), "x").unwrap();
+        let files = files::scan(&[dir.path().to_path_buf()], files::ScanLimits::default()).entries;
+        let (settings, state) = (Launcher::default(), LauncherState::default());
+        let run = |q: &str| {
+            let i = Inputs { settings: &settings, state: &state, apps: &apps, apps_ready: true, files: &files, routines: &[], recent_files: &[], widgets: &[], clips: None };
+            search(q, Filter::All, &i)
+        };
+        for a in apps.iter().take(25) {
+            assert!(run(&a.name).iter().any(|r| r.title == a.name), "{} is installed but not found", a.name);
+        }
+        assert!(run("budget").iter().any(|r| r.title == "Quarterly budget.xlsx"));
+        for f in recent_files() {
+            assert!(Path::new(&f.path).is_absolute(), "{}", f.path);
+        }
+    }
 }

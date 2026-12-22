@@ -141,6 +141,8 @@ export function LensApp() {
   const language = settings?.lens.translateTo ?? 'English';
   const actions = actionsFor(info, !!text);
   const talking = chat.turns.length > 0 || busy;
+  /** Needs its own key and no AI provider. */
+  const find = info?.web && <button type="button" className="ln-chip" disabled={web?.state === 'busy' || !view} data-testid="lens-find" onClick={() => void findOnWeb()}>Find on the web</button>;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (question.trim()) void ask({ type: 'ask', question: question.trim() });
@@ -217,7 +219,10 @@ export function LensApp() {
               {info?.problem ? (
                 <div className="ln-setup" data-testid="lens-setup">
                   <p>{info.problem} Reading text and QR codes works without it.</p>
-                  <Button size="sm" onClick={() => void act(() => backend.openSettingsPage('assistant'))}>Open Settings</Button>
+                  <div className="ln-row">
+                    {find}
+                    <Button size="sm" data-testid="lens-open-settings" onClick={() => void act(() => backend.openSettingsPage('assistant'))}>Open Settings</Button>
+                  </div>
                 </div>
               ) : (
                 <>
@@ -232,7 +237,7 @@ export function LensApp() {
                     ) : a !== 'ask' && (
                       <button type="button" key={a} className="ln-chip" disabled={busy || !view} data-testid={`lens-${a}`} onClick={() => void ask({ type: a })}>{LABEL[a]}</button>
                     ))}
-                    {info?.web && <button type="button" className="ln-chip" disabled={web?.state === 'busy' || !view} data-testid="lens-find" onClick={() => void findOnWeb()}>Find on the web</button>}
+                    {find}
                   </div>
                   <form className="ln-ask" onSubmit={submit}>
                     <input type="text" aria-label="Ask about this" placeholder={talking ? 'Ask something else about it' : 'Ask about this'} maxLength={2000} value={question} data-testid="lens-input" onChange={(e) => setQuestion(e.target.value)} />

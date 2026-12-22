@@ -936,6 +936,7 @@ pub fn run() {
             lens::lens_key_status,
             lens::lens_set_key,
             lens::lens_clear_key,
+            lens::lens_check_key,
             launcher::launcher_search,
             launcher::launcher_preview,
             launcher::launcher_run,

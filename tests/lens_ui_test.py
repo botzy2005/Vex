@@ -143,7 +143,11 @@ with sync_playwright() as p:
         J("window.__harness.lens.setInfo({sees:true, problem:'No API key is saved for OpenAI. Add one in Settings > Assistant.'})")
         show({"text": "words"}); expect(T("lens-setup")).to_contain_text("No API key"); expect(T("lens-input")).to_have_count(0)
         T("lens-copy-text").click(); expect(T("lens-note")).to_have_text("Text copied")
-        J("window.__harness.lens.setInfo({problem:null})")
+        # the web search has its own key and does not need the assistant
+        expect(T("lens-find")).to_have_count(0)
+        J("window.__harness.patchSettings({lens:{webMatches:true}})"); J("() => { window.__harness.lens.setKey('not-a-real-key'); window.__harness.lens.show({found:{text:'x'}}); }")
+        T("lens-find").click(); expect(T("lens-web")).to_be_visible(); expect(T("lens-setup")).to_be_visible()
+        J("() => { window.__harness.lens.setKey(null); window.__harness.lens.setInfo({problem:null}); }"); J("window.__harness.patchSettings({lens:{webMatches:false}})")
     check("only actions that can work are offered; without AI the text still works", text_only_model)
 
     def tools_and_close():
@@ -166,19 +170,27 @@ with sync_playwright() as p:
         S("lens-hotkey-default").click(); sp.wait_for_timeout(150); assert sset()["hotkey"] == "Alt+L"
         S("lens-model").fill("llava"); S("lens-model").press("Enter"); sp.wait_for_timeout(200); assert sset()["model"] == "llava"
         expect(S("lens-ai-state")).to_contain_text("llava")
+        sp.evaluate("window.__harness.lens.setInfo({problem:'No API key is saved for OpenAI. Add one in Settings > Assistant.'})"); S("lens-cloud").click(); sp.wait_for_timeout(100); S("lens-cloud").click()
+        expect(S("lens-ai-state")).to_contain_text("needs no key"); S("lens-setup-ai").click(); expect(S("page-assistant")).to_have_attribute("aria-current", "page")
+        S("page-lens").click(); sp.evaluate("window.__harness.lens.setInfo({problem:null})")
         S("lens-cloud").click(); sp.wait_for_timeout(150); assert sset()["cloud"] is False  # was turned on from the window
         S("lens-hotkey").click(); sp.keyboard.press("Alt+Space"); sp.wait_for_timeout(200); expect(S("lens-hotkey-clash")).to_be_visible()
         S("lens-hotkey").click(); sp.keyboard.press("Alt+L"); sp.wait_for_timeout(200); expect(S("lens-hotkey-clash")).to_have_count(0)
     check("settings: shortcut, clash, model and permission are saved", settings)
 
     def key():
-        expect(S("lens-key")).to_have_count(0); S("lens-web-on").click()
+        expect(S("lens-key")).to_have_count(0); expect(S("lens-web-state")).to_have_text("Off"); S("lens-web-on").click()
+        expect(S("lens-web-state")).to_have_text("Key missing"); expect(S("lens-key-check")).to_be_disabled()
         expect(S("lens-key-state")).to_contain_text("No key saved")
         S("lens-key").fill("abc"); S("lens-key-save").click(); expect(S("lens-key-error")).to_be_visible()
         value = "not-a-real-key-" + "1" * 12
         S("lens-key").fill(value); S("lens-key-save").click(); expect(S("lens-key-state")).to_contain_text("Key saved")
         assert S("lens-key").input_value() == "" and value not in sp.evaluate("JSON.stringify(localStorage)")
-        S("lens-key-clear").click(); expect(S("lens-key-state")).to_contain_text("No key saved")
+        expect(S("lens-web-state")).to_have_text("Ready")
+        S("lens-key-check").click(); expect(S("lens-key-ok")).to_be_visible()
+        sp.evaluate("window.__harness.lens.setWeb('Google did not accept the key. Check it in Settings > Lens.')")
+        S("lens-key-check").click(); expect(S("lens-key-error")).to_contain_text("did not accept"); expect(S("lens-key-ok")).to_have_count(0)
+        S("lens-key-clear").click(); expect(S("lens-key-state")).to_contain_text("No key saved"); expect(S("lens-web-state")).to_have_text("Key missing")
         S("lens-enabled").click(); sp.wait_for_timeout(150); expect(S("lens-hotkey")).to_have_count(0)
         S("lens-enabled").click()
     check("settings: the Cloud Vision key is saved apart from the settings and can be removed", key)

@@ -93,15 +93,13 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
 }
 
-// Robolectric downloads the Android 14 jar its tests run on (sdk = 34) by itself, in the middle of the tests, without a
-// cache or a second try. Gradle fetches it here instead, like any other dependency, and the tests run offline.
-// The version belongs to the Robolectric version above: update both together.
-val robolectricAndroid: Configuration by configurations.creating {
-    isCanBeConsumed = false
-    isTransitive = false
-}
-dependencies {
-    robolectricAndroid("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
+// Robolectric downloads the Android jars its tests run on by itself, in the middle of the tests, without a cache or a
+// second try. Gradle fetches them here instead, like any other dependency, and the tests run offline. It opens two: the
+// Android version of the tests (sdk = 34) and always the newest one it knows (35). These versions belong to the
+// Robolectric version above: update them together.
+val robolectricAndroid = listOf("14-robolectric-10818077-i7", "15-robolectric-12650502-i7").map { version ->
+    // One configuration each, because one alone would keep only the newer of the two.
+    configurations.detachedConfiguration(dependencies.create("org.robolectric:android-all-instrumented:$version")).apply { isTransitive = false }
 }
 val robolectricJars = tasks.register<Sync>("robolectricJars") {
     from(robolectricAndroid)
@@ -111,4 +109,6 @@ tasks.withType<Test>().configureEach {
     inputs.files(robolectricJars)
     systemProperty("robolectric.offline", "true")
     systemProperty("robolectric.dependency.dir", layout.buildDirectory.dir("robolectric").get().asFile.absolutePath)
+    // Say in the log why a test failed; the report is only an attachment of the run.
+    testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }

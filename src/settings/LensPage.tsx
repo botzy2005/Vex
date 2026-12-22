@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useBackend } from '../backend/hooks';
 import { languagesWith } from '../lens/model';
 import type { LensInfo, Settings, SettingsPatch } from '../shared/types';
@@ -12,6 +12,7 @@ export function LensPage({ s, update }: { s: Settings; update(p: SettingsPatch):
   const l = s.lens;
   const set = (p: Partial<Settings['lens']>) => update({ lens: p });
   const [info, setInfo] = useState<LensInfo | null>(null);
+  const [keyChanges, setKeyChanges] = useState(0);
   const [startError, setStartError] = useState<string | null>(null);
   useEffect(() => {
     let dead = false;
@@ -19,7 +20,7 @@ export function LensPage({ s, update }: { s: Settings; update(p: SettingsPatch):
     return () => {
       dead = true;
     };
-  }, [backend, s.ai, s.lens]);
+  }, [backend, s.ai, s.lens, keyChanges]);
   const clash = !!l.hotkey && [s.island.hotkey, s.screenshot.hotkey, s.launcher.hotkey].some((h) => h.toLowerCase() === l.hotkey.toLowerCase());
 
   return (
@@ -32,6 +33,21 @@ export function LensPage({ s, update }: { s: Settings; update(p: SettingsPatch):
       </Row>
       {l.enabled && (
         <>
+          <h3>What it can do</h3>
+          <Row label="Copy text, open links, read QR codes" hint="Needs no key and no internet. Everything stays on this PC.">
+            <State ok>Ready</State>
+          </Row>
+          <Row label="Identify, explain, summarise, translate, answer questions" hint={<span data-testid="lens-ai-state">{aiState(info)}</span>}>
+            {info?.problem ? <button type="button" className="btn" data-testid="lens-setup-ai" onClick={() => void backend.openSettingsPage('assistant')}>Set up</button> : <State ok={!!info}>{info ? 'Ready' : '…'}</State>}
+          </Row>
+          <Row label="Find the same picture on the web" hint="Needs your own Google Cloud Vision key, set up below.">
+            <State ok={!!info?.web} testId="lens-web-state">{info?.web ? 'Ready' : l.webMatches ? 'Key missing' : 'Off'}</State>
+          </Row>
+          <Row label="Search Google Images" hint="Needs no key. Google offers no way to send it a picture, so VEX copies the picture, opens the page and you paste it there.">
+            <State ok>Ready</State>
+          </Row>
+
+          <h3>Using it</h3>
           <Row label="Shortcut" hint="Works in any app. Needs Ctrl, Alt or Win.">
             <span style={{ display: 'inline-flex', gap: 6 }}>
               <button className="reset" style={{ margin: 0 }} data-testid="lens-try" onClick={() => void backend.lensStart().then(() => setStartError(null), (e) => setStartError(errText(e)))}>Try it</button>
@@ -48,7 +64,6 @@ export function LensPage({ s, update }: { s: Settings; update(p: SettingsPatch):
           </Row>
 
           <h3>Understanding pictures</h3>
-          <p className="section-note" data-testid="lens-ai-state">{aiState(info)}</p>
           <Row label="Send to an online AI provider without asking" hint="Off: Lens asks for each picture before it goes to a provider that is not on this PC. A local Ollama never needs this.">
             <Toggle label="Send to an online AI provider without asking" testId="lens-cloud" checked={l.cloud} onChange={(v) => set({ cloud: v })} />
           </Row>
@@ -60,7 +75,7 @@ export function LensPage({ s, update }: { s: Settings; update(p: SettingsPatch):
           <Row label="Find on the web" hint="Adds a button that shows pages with the same picture and what Google thinks it is. The picture goes to Google each time you press it. Needs your own Google Cloud key; Google may charge for its use.">
             <Toggle label="Find on the web" testId="lens-web-on" checked={l.webMatches} onChange={(v) => set({ webMatches: v })} />
           </Row>
-          {l.webMatches && <VisionKey />}
+          {l.webMatches && <VisionKey onChange={() => setKeyChanges((n) => n + 1)} />}
         </>
       )}
     </section>
@@ -69,23 +84,41 @@ export function LensPage({ s, update }: { s: Settings; update(p: SettingsPatch):
 
 function aiState(i: LensInfo | null): string {
   if (!i) return 'Checking the assistant…';
-  if (i.problem) return `${i.problem} Until then Lens reads text and QR codes only.`;
+  if (i.problem) return `${i.problem} A model in Ollama on this PC is free and needs no key; OpenAI, Gemini, OpenRouter and Claude need your own API key.`;
   return `Questions go to ${i.model} ${i.local ? 'on this PC' : `through ${i.provider}`}. ${i.sees ? '' : 'This model cannot look at pictures, so it only gets the text. Choose one that can to identify things.'}`.trim();
 }
 
-function VisionKey() {
+function State({ ok, testId, children }: { ok: boolean; testId?: string; children: ReactNode }) {
+  return <span className="row-state" data-ok={ok} data-testid={testId}>{children}</span>;
+}
+
+function VisionKey({ onChange }: { onChange(): void }) {
   const backend = useBackend();
   const [saved, setSaved] = useState(false);
   const [input, setInput] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [check, setCheck] = useState<'busy' | 'ok' | null>(null);
   useEffect(() => void backend.lensKeyStatus().then(setSaved, (e) => setError(errText(e))), [backend]);
   const run = async (f: () => Promise<void>, now: boolean) => {
     setError(null);
+    setCheck(null);
     try {
       await f();
       setSaved(now);
       setInput('');
+      onChange();
     } catch (e) {
+      setError(errText(e));
+    }
+  };
+  const test = async () => {
+    setError(null);
+    setCheck('busy');
+    try {
+      await backend.lensCheckKey();
+      setCheck('ok');
+    } catch (e) {
+      setCheck(null);
       setError(errText(e));
     }
   };
@@ -96,8 +129,10 @@ function VisionKey() {
         <div className="key-row">
           <input type="password" autoComplete="off" spellCheck={false} aria-label="Google Cloud Vision key" data-testid="lens-key" placeholder={saved ? 'Paste a new key to replace it' : 'Paste your key'} value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && input.trim() && void run(() => backend.lensSetKey(input), true)} />
           <button type="button" className="btn" disabled={!input.trim()} data-testid="lens-key-save" onClick={() => void run(() => backend.lensSetKey(input), true)}>Save key</button>
+          <button type="button" className="btn" disabled={!saved || check === 'busy'} data-testid="lens-key-check" title="Asks Google whether the key works. No picture is sent." onClick={() => void test()}>{check === 'busy' ? 'Checking…' : 'Check'}</button>
           <button type="button" className="btn danger" disabled={!saved} data-testid="lens-key-clear" onClick={() => void run(() => backend.lensClearKey(), false)}>Clear</button>
         </div>
+        {check === 'ok' && <div className="status-line" data-ok="true" role="status" data-testid="lens-key-ok">Google accepts this key.</div>}
         {error && <div className="status-line bad" role="alert" data-testid="lens-key-error">{error}</div>}
       </div>
     </Row>

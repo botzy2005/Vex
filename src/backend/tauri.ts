@@ -141,6 +141,7 @@ export function createTauriBackend(): Backend {
     lensKeyStatus: () => invoke('lens_key_status'),
     lensSetKey: (key) => invoke('lens_set_key', { key }),
     lensClearKey: () => invoke('lens_clear_key'),
+    lensCheckKey: () => invoke('lens_check_key'),
     onLensNew: (cb) => sub<null>('lens-new', () => cb()),
     onLensAi: (cb) => sub('lens-ai-event', cb),
     onAssistantOpen: (cb) => sub('assistant-open', cb),

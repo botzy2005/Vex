@@ -683,7 +683,9 @@ def main():
             # 400 tiny chunks at 2 ms: React should render far fewer times than there are chunks
             page.evaluate("window.__harness.setAiScript({chunks:Array(400).fill('w '), delayMs:2})")
             page.evaluate("""() => { window.__mut = 0; const el = document.querySelector('[data-testid="chat-scroll"]'); window.__obs = new MutationObserver(m => { window.__mut += m.length; }); window.__obs.observe(el, {childList:true, subtree:true, characterData:true}); }""")
-            say("fast"); page.wait_for_timeout(2500)
+            say("fast")
+            # The browser spaces timers at least 4 ms apart, so 400 chunks take over two seconds: wait for the last one.
+            page.wait_for_function("""() => { const m = document.querySelectorAll('[data-testid="msg-assistant"]'); return m.length && (m[m.length - 1].textContent.match(/w/g) || []).length >= 400; }""", timeout=15000)
             muts = page.evaluate("window.__mut"); page.evaluate("window.__obs.disconnect()")
             assert 0 < muts < 400, f"{muts} DOM mutations for 400 chunks"
             assert texts("msg-assistant")[-1].count("w") >= 400

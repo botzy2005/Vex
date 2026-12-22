@@ -38,8 +38,9 @@ fn read(engine: &OcrEngine, mut img: RawImage) -> windows::core::Result<Recogniz
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+    use vex_core::screenshot::Rect;
     use std::ffi::c_void;
     use windows::core::w;
     use windows::Win32::Foundation::{COLORREF, RECT};
@@ -78,6 +79,44 @@ mod tests {
             let _ = DeleteDC(dc);
             RawImage::new(w as u32, h as u32, rgba).unwrap()
         }
+    }
+
+    /// Paint a QR code and a line of text on the screen itself, black on white.
+    pub(crate) fn draw_on_screen(area: &Rect, line: &str, code: &str) {
+        let mut img = drawn(line, area.w as i32, area.h as i32);
+        let qr = qrcode::QrCode::new(code).unwrap();
+        let (n, colors, module) = (qr.width(), qr.to_colors(), 5);
+        for (y, x) in (0..n * module).flat_map(|y| (0..n * module).map(move |x| (y, x))) {
+            if colors[y / module * n + x / module] == qrcode::Color::Dark {
+                let at = ((y + 80) * area.w as usize + x + 300) * 4;
+                img.rgba[at..at + 3].fill(0);
+            }
+        }
+        for px in img.rgba.chunks_exact_mut(4) {
+            px.swap(0, 2);
+        }
+        let info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: area.w as i32, biHeight: -(area.h as i32), biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() },
+            ..Default::default()
+        };
+        // SAFETY: the picture has exactly the size that `info` says, and the screen's device context is given back.
+        unsafe {
+            let screen = GetDC(None);
+            let (w, h) = (area.w as i32, area.h as i32);
+            let rows = SetDIBitsToDevice(screen, area.x, area.y, area.w, area.h, 0, 0, 0, area.h, img.rgba.as_ptr() as *const c_void, &info, DIB_RGB_COLORS);
+            let _ = GdiFlush();
+            ReleaseDC(None, screen);
+            println!("drew {rows} rows of {w} x {h} on the screen");
+        }
+    }
+
+    /// Says which case `reads_text_that_windows_drew` met, in the CI step that shows output.
+    #[test]
+    #[ignore = "informational: shows whether this Windows has a text recogniser"]
+    fn this_windows_has_a_recogniser() {
+        let r = recognize(&drawn("Island settings saved", 420, 60));
+        println!("WINDOWS TEXT RECOGNITION: {r:?}");
+        assert!(r.is_ok());
     }
 
     /// Runs the real recogniser. A Windows installation without one is allowed, but then VEX must say what to do.

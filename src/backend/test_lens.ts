@@ -145,6 +145,10 @@ export function createTestLens(getSettings: () => Settings): { api: Partial<Back
     async lensClearKey() {
       key = null;
     },
+    async lensCheckKey() {
+      log('checkKey');
+      if (typeof web === 'string') throw new Error(web);
+    },
     onLensNew: (cb) => sub(newSubs, cb),
     onLensAi: (cb) => sub(aiSubs, cb),
     onAssistantOpen: (cb) => sub(openSubs, cb),

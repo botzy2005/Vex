@@ -382,6 +382,8 @@ export interface Backend {
   lensKeyStatus(): Promise<boolean>;
   lensSetKey(key: string): Promise<void>;
   lensClearKey(): Promise<void>;
+  /** Ask Google whether the saved key works, without sending a picture. */
+  lensCheckKey(): Promise<void>;
   /** There is a new picture in the Lens window. */
   onLensNew(cb: () => void): Promise<Unsub>;
   onLensAi(cb: (e: AiEvent) => void): Promise<Unsub>;
