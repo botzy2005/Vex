@@ -1377,15 +1377,36 @@ pub async fn launcher_ai_send(
         return Err("The text is empty or too long.".into());
     }
     let prompt = vex_core::launcher::commands::ai_prompt(kind, text, language.as_deref());
+    one_shot(app, service.inner().clone(), &prompt, "launcher-ai-event")
+}
+
+/// Send one clipboard entry to the assistant's provider, because the user clicked an AI action on it. The text is looked
+/// up here from its id, after `text_for_ai` has checked the setting and that it does not look like a secret.
+#[tauri::command]
+pub async fn clipboard_ai_send(
+    app: AppHandle,
+    service: State<'_, Arc<AiService>>,
+    clipboard: State<'_, crate::clipboard::ClipboardHandle>,
+    id: u64,
+    kind: vex_core::launcher::commands::AiKind,
+    language: Option<String>,
+) -> Result<u64, String> {
+    let language = language.filter(|l| !l.is_empty() && l.chars().count() <= 24 && l.chars().all(|c| c.is_alphabetic() || c == ' ' || c == '-'));
+    let text = clipboard.text_for_ai(id)?;
+    let prompt = vex_core::launcher::commands::ai_prompt(kind, &text, language.as_deref());
+    one_shot(app, service.inner().clone(), &prompt, "clipboard-ai-event")
+}
+
+/// One question outside the chat: the answer streams through `event` and the temporary conversation is deleted.
+fn one_shot(app: AppHandle, svc: Arc<AiService>, prompt: &str, event: &'static str) -> Result<u64, String> {
     let cfg = settings_ai(&app)?;
-    let svc = service.inner().clone();
-    let prep = svc.prepare(&cfg, None, &prompt, None)?;
+    let prep = svc.prepare(&cfg, None, prompt, None)?;
     let (request_id, conversation_id) = (prep.request_id, prep.conversation_id.clone());
     let worker = svc.clone();
     let worker_conversation = conversation_id.clone();
-    let spawned = std::thread::Builder::new().name("vex-launcher-ai".into()).spawn(move || {
+    let spawned = std::thread::Builder::new().name("vex-one-shot-ai".into()).spawn(move || {
         worker.execute(prep, &mut |ev| {
-            let _ = app.emit("launcher-ai-event", ev);
+            let _ = app.emit(event, ev);
         });
         let _ = worker.chat_delete(&worker_conversation);
     });

@@ -9,15 +9,17 @@
 //!   dropped before they reach the store.
 //! * The history is memory-only unless `persist` is on; turning persistence off deletes the files and
 //!   so does starting up with it off.
-//! * Nothing here is reachable from the AI code.
+//! * The assistant cannot reach any of this. The one path to an AI provider is `text_for_ai`: one entry, picked by the
+//!   user, with the setting for it switched on, and never something that looks like a secret.
 
 pub mod engine;
 pub mod image;
 pub mod sensitive;
 pub mod storage;
 pub mod store;
+pub mod transform;
 
 pub use engine::{run_loop, ClipboardSource, Captured, Msg, POLL_INTERVAL};
 pub use image::{RawImage, MAX_PIXELS};
 pub use storage::{FileStorage, Storage};
-pub use store::{AddOutcome, Content, ImageData, Item, ItemView, Status, Store};
+pub use store::{AddOutcome, Content, ImageData, Item, ItemView, Status, Store, MAX_AI_CHARS};

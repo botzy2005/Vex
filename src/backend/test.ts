@@ -27,6 +27,9 @@ import type {
   NotificationsView,
   ClipboardItem,
   ClipboardStatus,
+  ClipOffer,
+  ClipTransform,
+  LauncherAiKind,
   CaptureMode,
   ShotSource,
   ShotView,
@@ -124,6 +127,8 @@ export interface Harness {
   clipboardCopyExternal(c: { kind: 'text'; text: string } | { kind: 'image'; seed?: number; sensitive?: boolean }): void;
   /** What a "copy back" last put on the simulated clipboard. */
   readonly clipboardWrites: Array<{ kind: 'text' | 'image'; text?: string; id: number }>;
+  /** Entries the user sent to the AI provider. */
+  readonly clipboardAiSends: Array<{ id: number; kind: LauncherAiKind; language: string | null }>;
   /** Make the next copy-back fail with this message. */
   failNextClipboardCopy(message: string | null): void;
   /** Every screenshot action this page asked for, in order (for assertions). */
@@ -285,6 +290,28 @@ export function createTestBackend(): Backend {
   let skippedSensitive = 0;
   let clipNote: string | null = null;
   const clipboardWrites: Array<{ kind: 'text' | 'image'; text?: string; id: number }> = [];
+  const clipboardAiSends: Array<{ id: number; kind: LauncherAiKind; language: string | null }> = [];
+  // A few of the conversions, enough to drive the page. The real ones are `vex_core::clipboard::transform`.
+  const CLIP_FORMS: Array<[ClipTransform, (t: string) => string]> = [
+    ['jsonPretty', (t) => { try { return /^\s*[{[]/.test(t) ? JSON.stringify(JSON.parse(t), null, 2) : t; } catch { return t; } }],
+    ['links', (t) => (t.match(/https?:\/\/\S+/g) ?? [t]).join('\n')],
+    ['oneLine', (t) => t.split(/\s+/).filter(Boolean).join(' ')],
+    ['upper', (t) => t.toUpperCase()],
+    ['lower', (t) => t.toLowerCase()],
+  ];
+  const clipText = (id: number): string => {
+    const it = clipItems.find((i) => i.id === id && i.kind === 'text');
+    if (!it) throw new Error('That entry is no longer in the history.');
+    return it.text;
+  };
+  const writeClip = (text: string) => {
+    if (failCopy) {
+      const m = failCopy;
+      failCopy = null;
+      throw new Error(m);
+    }
+    clipboardWrites.push({ kind: 'text', text, id: 0 });
+  };
   let failCopy: string | null = null;
   const clipStatus = (): ClipboardStatus => {
     const c = settings.clipboard;
@@ -588,6 +615,7 @@ export function createTestBackend(): Backend {
     },
     notificationOpens,
     clipboardWrites,
+    clipboardAiSends,
     failNextClipboardCopy(m) {
       failCopy = m;
     },
@@ -926,6 +954,25 @@ export function createTestBackend(): Backend {
       clipItems = [...clipItems.filter((i) => i.id !== id), { ...it, tsMs: Date.now() }];
       publishClip();
     },
+    async clipboardTransforms(id): Promise<ClipOffer[]> {
+      const text = clipText(id);
+      return CLIP_FORMS.map(([transform, f]) => ({ transform, out: f(text) }))
+        .filter((o) => o.out !== text)
+        .map(({ transform, out }) => ({ transform, preview: out.slice(0, 1200), more: out.length > 1200 }));
+    },
+    async clipboardCopyAs(id, transform) {
+      writeClip(CLIP_FORMS.find(([t]) => t === transform)![1](clipText(id)));
+    },
+    async clipboardWrite(text) {
+      writeClip(text);
+    },
+    async clipboardAiSend(id, kind, language) {
+      clipText(id);
+      clipboardAiSends.push({ id, kind, language });
+      if (!settings.clipboard.ai) throw new Error('AI for clipboard entries is switched off in Clipboard settings.');
+      return launcher.clipboardAi.answer();
+    },
+    onClipboardAi: async (cb) => launcher.clipboardAi.on(cb),
     async clipboardPin(id, pinned) {
       if (!clipItems.some((i) => i.id === id)) throw new Error('That entry is no longer in the history.');
       clipItems = clipItems.map((i) => (i.id === id ? { ...i, pinned } : i));

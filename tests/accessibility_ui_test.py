@@ -55,6 +55,9 @@ with sync_playwright() as p:
         for tab in ("music", "lyrics", "assistant", "notifications", "clipboard", "screenshot", "widgets"):
             t = pg.locator(f'[data-testid="tab-{tab}"]')
             if t.count(): t.click(); pg.wait_for_timeout(400); run(pg, f"{theme}/island/{tab}")
+            if tab == "clipboard":
+                pg.locator('[data-testid="clip-useas-open"]').first.focus(); pg.keyboard.press("Enter")
+                pg.wait_for_selector('[data-testid="useas-preview"]'); pg.wait_for_timeout(400); run(pg, f"{theme}/island/clipboard-use-as")
             if tab == "music":
                 bar = pg.locator('[data-testid="progress-bar"]')
                 vt = bar.get_attribute("aria-valuetext") or ""
@@ -67,6 +70,6 @@ with sync_playwright() as p:
 
 for name in sorted(out):
     check(f"{name}: no serious or critical accessibility violations", lambda name=name: (_ for _ in ()).throw(AssertionError(json.dumps(out[name]))) if out[name] else None)
-check("audited every surface", lambda: None if len(out) == 46 else (_ for _ in ()).throw(AssertionError(len(out))))
+check("audited every surface", lambda: None if len(out) == 50 else (_ for _ in ()).throw(AssertionError(len(out))))
 print(f"{sum(results)}/{len(results)} accessibility checks passed")
 sys.exit(0 if all(results) else 1)

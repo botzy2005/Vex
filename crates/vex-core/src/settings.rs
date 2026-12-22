@@ -216,6 +216,8 @@ pub struct Clipboard {
     pub persist: bool,
     /// Do not record things that look like passwords, API keys, card numbers or private keys.
     pub skip_sensitive: bool,
+    /// Offer AI actions on an entry. Each one sends that single entry to the assistant's provider, only when clicked.
+    pub ai: bool,
 }
 
 pub const DEFAULT_CLIPBOARD_ITEMS: u32 = 50;
@@ -277,7 +279,7 @@ impl Default for Screenshot {
 
 impl Default for Clipboard {
     fn default() -> Self {
-        Self { enabled: false, paused: false, max_items: DEFAULT_CLIPBOARD_ITEMS, images: true, persist: false, skip_sensitive: true }
+        Self { enabled: false, paused: false, max_items: DEFAULT_CLIPBOARD_ITEMS, images: true, persist: false, skip_sensitive: true, ai: false }
     }
 }
 

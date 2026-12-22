@@ -403,6 +403,23 @@ html[data-backend='test'] body::after {
 .clip-preview { font-size: var(--fs-md); line-height: 1.3; white-space: pre-wrap; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }
 .clip-thumb { max-height: 44px; max-width: 120px; object-fit: contain; border-radius: var(--r-xs); align-self: flex-start; background: var(--chip); }
 .clip-meta { font-size: var(--fs-xs); color: var(--fg-faint); font-variant-numeric: tabular-nums; }
+.useas-source { display: block; max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.useas-wait { flex: 1; display: grid; place-items: center; }
+.useas-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 172px 1fr; gap: 12px; }
+.useas-list { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; scrollbar-width: thin; }
+.useas-option { all: unset; box-sizing: border-box; flex: none; padding: 5px 9px; border-radius: var(--r-sm); font-size: var(--fs-md); color: var(--fg-dim); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.useas-option:hover { background: var(--chip); color: var(--fg); }
+.useas-option[aria-pressed='true'] { background: var(--chip-strong); color: var(--fg); }
+.useas-option:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.useas-group { flex: none; padding: 8px 9px 3px; font-size: var(--fs-xs); color: var(--fg-faint); }
+.useas-result { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.useas-preview { flex: 1; min-height: 0; margin: 0; overflow: auto; padding: 8px 10px; border-radius: var(--r-sm); background: var(--chip); font: inherit; font-size: var(--fs-md); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; scrollbar-width: thin; }
+.useas-preview:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.useas-dim { color: var(--fg-dim); }
+.useas-fail { display: block; color: var(--vex-danger); }
+.useas-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.useas-lang { background: var(--chip); color: var(--fg); border: 1px solid var(--edge); border-radius: var(--r-xs); padding: 4px 6px; font: inherit; font-size: var(--fs-sm); }
+.useas-lang option { color: initial; }
 .tab-rec { position: absolute; top: 2px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--vex-record); }
 
 /* ---- Screenshot ---- */

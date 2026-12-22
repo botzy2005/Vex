@@ -459,7 +459,7 @@ export function IslandApp() {
                     <LyricsView lyrics={lyrics} session={session} activeIndex={activeIndex} getPos={getPos} music={music} onSeek={seek} />
                   </div>
                 )}
-                {tab === 'clipboard' && <ClipboardPanel enabled={settings.clipboard.enabled} onOpenSettings={() => void backend.openSettings()} />}
+                {tab === 'clipboard' && <ClipboardPanel enabled={settings.clipboard.enabled} ai={settings.clipboard.ai} onOpenSettings={() => void backend.openSettings()} />}
                 {tab === 'screenshot' && (
                   <ScreenshotPanel hotkey={settings.screenshot.hotkey} hotkeyMode={settings.screenshot.hotkeyMode} previewId={previewId} onPreview={setPreviewId} onBeforeCapture={exp.collapse} onCaptureError={shot.fail} />
                 )}

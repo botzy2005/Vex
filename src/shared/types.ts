@@ -82,6 +82,8 @@ export interface Settings {
     persist: boolean;
     /** Skip things that look like passwords, API keys, card numbers or private keys. */
     skipSensitive: boolean;
+    /** Offer AI actions on an entry; each sends that one entry to the assistant's provider when clicked. */
+    ai: boolean;
   };
   screenshot: {
     format: ImageFormat;
@@ -480,6 +482,17 @@ export interface ShotView {
 export type ShotSource = { id: number; data?: undefined } | { id?: undefined; data: string };
 
 // ---- Quick Launcher
+
+export type ClipTransform =
+  | 'jsonPretty' | 'jsonCompact' | 'markdownTable' | 'cleanLinks' | 'links' | 'emails' | 'cleanUp' | 'plainText' | 'oneLine'
+  | 'bulletList' | 'codeBlock' | 'sortLines' | 'uniqueLines' | 'sentenceCase' | 'titleCase' | 'upper' | 'lower';
+
+/** One form a copied text can be used in. `more`: the preview is only the beginning of the result. */
+export interface ClipOffer {
+  transform: ClipTransform;
+  preview: string;
+  more: boolean;
+}
 
 export type LauncherAiKind = 'ask' | 'explain' | 'summarize' | 'rewrite' | 'translate';
 export type LauncherFolder = 'downloads' | 'documents' | 'desktop' | 'pictures' | 'videos' | 'music';

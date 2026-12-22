@@ -58,6 +58,8 @@ pub enum Msg {
     Config(Clipboard),
     /// Put an entry back on the clipboard.
     Copy(u64, Sender<Result<(), String>>),
+    /// Put a text made from an entry on the clipboard. While recording it joins the history like any other copy.
+    Write(String, Sender<Result<(), String>>),
     Pin(u64, bool, Sender<Result<(), String>>),
     Delete(u64),
     /// Remove entries; `true` keeps the pinned ones.
@@ -142,6 +144,18 @@ pub fn run_loop<S: ClipboardSource>(
                         last_seq = Some(source.sequence()); // our own write is not a new copy
                     }
                     changed = true;
+                }
+                let _ = reply.send(result);
+            }
+            Ok(Msg::Write(text, reply)) => {
+                let result = source.write_text(&text);
+                if result.is_ok() && active {
+                    last_seq = Some(source.sequence());
+                    let mut s = store.lock().unwrap();
+                    if !(s.config().skip_sensitive && looks_sensitive(&text)) {
+                        s.add_text(text, now_ms());
+                        changed = true;
+                    }
                 }
                 let _ = reply.send(result);
             }
@@ -492,6 +506,29 @@ mod tests {
         rrx.recv_timeout(Duration::from_secs(2)).unwrap().unwrap();
         assert_eq!(rig.shared.lock().unwrap().written_images.len(), 1);
         assert_eq!(rig.shared.lock().unwrap().written_images[0].0, 16);
+        rig.stop();
+    }
+
+    #[test]
+    fn a_text_made_from_an_entry_is_written_once_and_joins_the_history_only_while_recording() {
+        let rig = Rig::new(cfg(), None);
+        rig.copy(Captured::Text("alpha".into()));
+        rig.wait_for("alpha", |s| s.len() == 1);
+        let write = |t: &str| {
+            let (rtx, rrx) = mpsc::channel();
+            rig.tx.send(Msg::Write(t.into(), rtx)).unwrap();
+            rrx.recv_timeout(Duration::from_secs(2)).unwrap()
+        };
+        assert_eq!(write("ALPHA"), Ok(()));
+        rig.settle();
+        assert_eq!(rig.store.lock().unwrap().len(), 2, "recorded once, not twice");
+        rig.tx.send(Msg::Config(Clipboard { paused: true, ..cfg() })).unwrap();
+        assert_eq!(write("Alpha"), Ok(()));
+        rig.settle();
+        assert_eq!(rig.store.lock().unwrap().len(), 2, "a paused history records nothing");
+        assert_eq!(rig.shared.lock().unwrap().written_text, vec!["ALPHA", "Alpha"]);
+        rig.shared.lock().unwrap().write_fails = true;
+        assert_eq!(write("x"), Err("clipboard busy".into()));
         rig.stop();
     }
 

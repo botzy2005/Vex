@@ -176,7 +176,7 @@ function score(query: string, name: string): number | null {
   return null;
 }
 
-export function createTestLauncher(getSettings: () => Settings, hub: { api: HubApi; harness: HubHarness }): { api: Partial<Backend>; harness: LauncherHarness } {
+export function createTestLauncher(getSettings: () => Settings, hub: { api: HubApi; harness: HubHarness }): { api: Partial<Backend>; harness: LauncherHarness; clipboardAi: { answer(): number; on(cb: (e: AiEvent) => void): Promise<Unsub> } } {
   let apps = [...DEFAULT_APPS];
   let files = [...DEFAULT_FILES];
   let loading = { apps: false, files: false };
@@ -185,12 +185,29 @@ export function createTestLauncher(getSettings: () => Settings, hub: { api: HubA
   let aiInfo: LauncherAiInfo = { provider: 'Ollama', model: 'qwen3.5:2b', ready: true, problem: null };
   let aiScript: { chunks?: string[]; error?: string; delayMs?: number } = { chunks: ['A ', 'short ', 'answer.'], delayMs: 20 };
   let nextRequest = 1000;
+  /** Play the scripted answer to one group of listeners. */
+  const answer = (subs: Set<(e: AiEvent) => void>): number => {
+    if (!aiInfo.ready) throw new Error(aiInfo.problem ?? 'AI is not set up.');
+    const requestId = nextRequest++;
+    const emit = (e: Partial<AiEvent> & Pick<AiEvent, 'kind'>) => subs.forEach((cb) => cb({ requestId, conversationId: 'launcher', ...e }));
+    void (async () => {
+      for (const c of aiScript.chunks ?? []) {
+        await new Promise((r) => setTimeout(r, aiScript.delayMs ?? 20));
+        emit({ kind: 'delta', text: c });
+      }
+      await new Promise((r) => setTimeout(r, aiScript.delayMs ?? 20));
+      if (aiScript.error) emit({ kind: 'error', message: aiScript.error, errorKind: 'provider' });
+      else emit({ kind: 'done' });
+    })();
+    return requestId;
+  };
   const runs: LauncherHarness['runs'] = [];
   const searches: string[] = [];
   const aiSends: LauncherHarness['aiSends'] = [];
   const iconRequests: string[] = [];
   let hides = 0;
   const aiSubs = new Set<(e: AiEvent) => void>();
+  const clipAiSubs = new Set<(e: AiEvent) => void>();
   const openSubs = new Set<() => void>();
   const closeSubs = new Set<() => void>();
   const indexSubs = new Set<() => void>();
@@ -435,19 +452,7 @@ export function createTestLauncher(getSettings: () => Settings, hub: { api: HubA
     async launcherAiSend(kind, text, language) {
       aiSends.push({ kind, text, language });
       if (!getSettings().launcher.ai) throw new Error('AI commands are switched off in Launcher settings.');
-      if (!aiInfo.ready) throw new Error(aiInfo.problem ?? 'AI is not set up.');
-      const requestId = nextRequest++;
-      const emit = (e: Partial<AiEvent> & Pick<AiEvent, 'kind'>) => aiSubs.forEach((cb) => cb({ requestId, conversationId: 'launcher', ...e }));
-      void (async () => {
-        for (const c of aiScript.chunks ?? []) {
-          await new Promise((r) => setTimeout(r, aiScript.delayMs ?? 20));
-          emit({ kind: 'delta', text: c });
-        }
-        await new Promise((r) => setTimeout(r, aiScript.delayMs ?? 20));
-        if (aiScript.error) emit({ kind: 'error', message: aiScript.error, errorKind: 'provider' });
-        else emit({ kind: 'done' });
-      })();
-      return requestId;
+      return answer(aiSubs);
     },
     onLauncherAi: (cb) => sub(aiSubs, cb),
     onLauncherOpen: (cb) => sub(openSubs, cb),
@@ -493,5 +498,5 @@ export function createTestLauncher(getSettings: () => Settings, hub: { api: HubA
       }
     },
   };
-  return { api, harness };
+  return { api, harness, clipboardAi: { answer: () => answer(clipAiSubs), on: (cb: (e: AiEvent) => void) => sub(clipAiSubs, cb) } };
 }

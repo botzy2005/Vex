@@ -8,6 +8,7 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
 use vex_core::clipboard::{run_loop, ClipboardSource, FileStorage, ItemView, Msg, Status, Store};
+use vex_core::clipboard::transform::{apply, previews, Offer, Transform};
 use vex_core::settings::Clipboard;
 
 pub struct ClipboardHandle {
@@ -50,6 +51,26 @@ impl ClipboardHandle {
             .map_err(|_| "The clipboard service has stopped.".to_string())?;
         rx.recv_timeout(Duration::from_secs(5))
             .map_err(|_| "The clipboard service did not respond in time.".to_string())?
+    }
+    /// What an entry can be used as. Made off the store's lock: a long text takes a moment.
+    pub fn transforms(&self, id: u64) -> Result<Vec<Offer>, String> {
+        Ok(previews(&self.text(id)?))
+    }
+    fn text(&self, id: u64) -> Result<String, String> {
+        self.store.lock().unwrap().text_of(id).ok_or_else(|| "That entry is no longer in the history.".to_string())
+    }
+    pub fn text_for_ai(&self, id: u64) -> Result<String, String> {
+        self.store.lock().unwrap().text_for_ai(id)
+    }
+    pub fn copy_as(&self, id: u64, t: Transform) -> Result<(), String> {
+        let out = apply(t, &self.text(id)?).ok_or("That does not apply to this entry.")?;
+        self.write(out)
+    }
+    /// Put a text on the clipboard and wait for the verdict.
+    pub fn write(&self, text: String) -> Result<(), String> {
+        let (r, rx) = mpsc::channel();
+        self.tx.send(Msg::Write(text, r)).map_err(|_| "The clipboard service has stopped.".to_string())?;
+        rx.recv_timeout(Duration::from_secs(5)).map_err(|_| "The clipboard service did not respond in time.".to_string())?
     }
     /// Put an entry back on the clipboard and wait for the verdict.
     pub fn copy(&self, id: u64) -> Result<(), String> {

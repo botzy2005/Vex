@@ -1,6 +1,7 @@
 //! The history: capture-ordered items with de-duplication, pinning, search and limits.
 
 use super::image::{self, RawImage};
+use super::sensitive::looks_sensitive;
 use crate::settings::Clipboard;
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::Serialize;
@@ -9,6 +10,8 @@ use serde::Serialize;
 pub const MAX_IMAGE_BYTES: usize = 64 * 1024 * 1024;
 /// Longer text is not recorded (copying it back would need the whole of it, and it would bloat memory).
 pub const MAX_TEXT_CHARS: usize = 200_000;
+/// The longest entry that can be sent to an AI provider in one go.
+pub const MAX_AI_CHARS: usize = 7_000;
 const PREVIEW_CHARS: usize = 240;
 const PREVIEW_LINES: usize = 6;
 
@@ -301,6 +304,29 @@ impl Store {
         self.items.iter().find(|i| i.id == id).map(|i| i.content.clone())
     }
 
+    /// The text of an entry; images have none.
+    pub fn text_of(&self, id: u64) -> Option<String> {
+        match self.content_of(id)? {
+            Content::Text(t) => Some(t),
+            Content::Image(_) => None,
+        }
+    }
+
+    /// The text of an entry the user asked to send to their AI provider, or the reason it is not sent.
+    pub fn text_for_ai(&self, id: u64) -> Result<String, String> {
+        if !self.cfg.enabled || !self.cfg.ai {
+            return Err("AI for clipboard entries is switched off in Clipboard settings.".into());
+        }
+        let text = self.text_of(id).ok_or("That entry is no longer in the history.")?;
+        if looks_sensitive(&text) {
+            return Err("This looks like a password, key or card number, so it was not sent.".into());
+        }
+        if text.trim().is_empty() || text.chars().count() > MAX_AI_CHARS {
+            return Err(format!("AI can only take up to {MAX_AI_CHARS} characters at a time."));
+        }
+        Ok(text)
+    }
+
     /// Pinned first, then everything else; newest first inside each. An empty query lists everything;
     /// otherwise only text entries containing it (case-insensitive) are returned.
     pub fn list(&self, query: &str) -> Vec<ItemView> {
@@ -417,6 +443,28 @@ mod tests {
         assert!(s.is_empty());
         assert!(s.status(true).note.is_some());
         assert!(matches!(s.add_text("x".repeat(MAX_TEXT_CHARS), 3), AddOutcome::Added(_)));
+    }
+
+    #[test]
+    fn ai_gets_one_text_entry_only_when_switched_on_and_never_a_secret() {
+        let ai = Clipboard { ai: true, skip_sensitive: false, ..cfg() };
+        let mut s = Store::new(ai.clone());
+        // Built here rather than written out, so secret scanners do not mistake the made-up key for a real one.
+        let fake_key = ["sk-", "proj-", &"abcDEF0123456789".repeat(3)].concat();
+        for (i, t) in ["hello", fake_key.as_str(), &"x ".repeat(MAX_AI_CHARS)].iter().enumerate() {
+            s.add_text(t.to_string(), i as u64);
+        }
+        let (h, d) = img(3, 4, 4);
+        s.add_image(h, d, 9);
+        let ids: Vec<u64> = s.items().iter().map(|i| i.id).collect();
+        assert_eq!(s.text_for_ai(ids[0]).as_deref(), Ok("hello"));
+        assert!(s.text_for_ai(ids[1]).unwrap_err().contains("not sent"));
+        assert!(s.text_for_ai(ids[2]).unwrap_err().contains("at a time"));
+        assert!(s.text_for_ai(ids[3]).is_err(), "images are never sent");
+        assert!(s.text_for_ai(999).is_err());
+        s.set_config(Clipboard { ai: false, ..ai });
+        assert!(s.text_for_ai(ids[0]).unwrap_err().contains("switched off"));
+        assert!(!Clipboard::default().ai, "off until the user turns it on");
     }
 
     #[test]

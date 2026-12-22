@@ -62,7 +62,8 @@
     "maxItems": 50,
     "images": true,
     "persist": false,
-    "skipSensitive": true
+    "skipSensitive": true,
+    "ai": false
   },
   "screenshot": {
     "format": "png",

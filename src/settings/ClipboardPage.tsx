@@ -17,7 +17,7 @@ export function ClipboardPage({ s, update }: { s: Settings; update(p: SettingsPa
   return (
     <section>
       <p className="section-note" data-testid="clip-privacy">
-        Clipboard history stays on this PC. It is never sent to an AI provider and the assistant cannot see it. Anything you copy while it is recording is kept here, so leave it off if you do not want that.
+        Clipboard history stays on this PC. The assistant cannot see it, and nothing goes to an AI provider unless you turn on AI actions below and press Send on an entry. Anything you copy while it is recording is kept here, so leave it off if you do not want that.
       </p>
       <Row label="Keep a clipboard history" hint="Records text and images you copy, so you can find and reuse them from the island.">
         <Toggle label="Keep a clipboard history" testId="clip-enabled" checked={c.enabled} onChange={(v) => set({ enabled: v })} />
@@ -40,6 +40,9 @@ export function ClipboardPage({ s, update }: { s: Settings; update(p: SettingsPa
       </Row>
       <Row label="Keep history after VEX restarts" hint="Off: the history lives in memory and is gone when VEX closes. On: it is saved in VEX's data folder, not encrypted. Turning this off deletes the saved files.">
         <Toggle label="Keep history after VEX restarts" testId="clip-persist" checked={c.persist} onChange={(v) => set({ persist: v })} />
+      </Row>
+      <Row label="AI actions on an entry" hint="Adds Summarise, Improve writing, Translate and Explain to an entry's menu. Pressing Send gives that one text to the AI provider chosen in Assistant. Text that looks like a password or key is never sent.">
+        <Toggle label="AI actions on an entry" testId="clip-ai" checked={c.ai} onChange={(v) => set({ ai: v })} />
       </Row>
       <Row label="Clear history" hint={`${status.count} saved, ${status.pinned} pinned.`}>
         <button className="reset" style={{ margin: 0 }} data-testid="clip-clear-all" disabled={status.count === 0} onClick={() => void backend.clipboardClear(false)}>Clear all, including pinned</button>

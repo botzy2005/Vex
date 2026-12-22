@@ -466,6 +466,27 @@ async fn clipboard_copy(handle: State<'_, clipboard::ClipboardHandle>, id: u64) 
     handle.copy(id)
 }
 
+/// What a text entry can be used as, each with a short preview.
+#[tauri::command]
+async fn clipboard_transforms(handle: State<'_, clipboard::ClipboardHandle>, id: u64) -> Result<Vec<vex_core::clipboard::transform::Offer>, String> {
+    handle.transforms(id)
+}
+
+/// Copy a text entry in another form (a fixed list, all local).
+#[tauri::command]
+async fn clipboard_copy_as(handle: State<'_, clipboard::ClipboardHandle>, id: u64, transform: vex_core::clipboard::transform::Transform) -> Result<(), String> {
+    handle.copy_as(id, transform)
+}
+
+/// Put an AI answer about an entry on the clipboard.
+#[tauri::command]
+async fn clipboard_write(handle: State<'_, clipboard::ClipboardHandle>, text: String) -> Result<(), String> {
+    if text.is_empty() || text.chars().count() > vex_core::clipboard::store::MAX_TEXT_CHARS {
+        return Err("There is nothing to copy, or it is too long.".into());
+    }
+    handle.write(text)
+}
+
 #[tauri::command]
 async fn clipboard_pin(handle: State<'_, clipboard::ClipboardHandle>, id: u64, pinned: bool) -> Result<(), String> {
     handle.pin(id, pinned)
@@ -759,6 +780,10 @@ pub fn run() {
             clipboard_status,
             clipboard_list,
             clipboard_copy,
+            clipboard_transforms,
+            clipboard_copy_as,
+            clipboard_write,
+            ai::clipboard_ai_send,
             clipboard_pin,
             clipboard_delete,
             clipboard_clear,

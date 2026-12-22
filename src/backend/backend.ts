@@ -16,6 +16,8 @@ import type {
   NotificationsView,
   ClipboardItem,
   ClipboardStatus,
+  ClipOffer,
+  ClipTransform,
   CaptureMode,
   ShotSource,
   ShotView,
@@ -167,7 +169,7 @@ export interface Backend {
   notificationOpen(id: number): Promise<void>;
 
   /**
-   * Local clipboard history (never sent anywhere, never given to the assistant). The change event
+   * Local clipboard history (the assistant cannot read it; only `clipboardAiSend` sends one entry, when the user asks). The change event
    * carries only the status; ask for the list when it is shown.
    */
   clipboardStatus(): Promise<ClipboardStatus>;
@@ -176,6 +178,14 @@ export interface Backend {
   clipboardList(query: string): Promise<ClipboardItem[]>;
   /** Put an entry back on the clipboard. Rejects with a readable reason. */
   clipboardCopy(id: number): Promise<void>;
+  /** The other forms a text entry can be copied in, made locally, with a short preview of each. */
+  clipboardTransforms(id: number): Promise<ClipOffer[]>;
+  clipboardCopyAs(id: number, transform: ClipTransform): Promise<void>;
+  /** Copy an AI answer about an entry. */
+  clipboardWrite(text: string): Promise<void>;
+  /** Send this one entry to the assistant's provider (needs `clipboard.ai`). The answer streams through `onClipboardAi`. */
+  clipboardAiSend(id: number, kind: LauncherAiKind, language: string | null): Promise<number>;
+  onClipboardAi(cb: (e: AiEvent) => void): Promise<Unsub>;
   clipboardPin(id: number, pinned: boolean): Promise<void>;
   clipboardDelete(id: number): Promise<void>;
   /** Remove entries; `keepPinned` leaves the pinned ones. */
