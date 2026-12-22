@@ -1020,7 +1020,8 @@ def main():
         def clip_off_by_default():
             to_clip_settings()
             assert sget("clip-enabled").get_attribute("aria-checked") == "false"
-            expect(sget("clip-privacy")).to_contain_text("never sent to an AI provider")
+            expect(sget("clip-privacy")).to_contain_text("nothing goes to an AI provider unless you turn on AI actions")
+            assert sget("clip-ai").get_attribute("aria-checked") == "false"
             expect(sget("clip-settings-status")).to_contain_text("off")
             clip_copy(kind="text", text="copied while off")
             open_clip_tab()

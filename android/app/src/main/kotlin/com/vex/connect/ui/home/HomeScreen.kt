@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.QrCodeScanner
@@ -82,7 +81,7 @@ fun HomeScreen(factory: AppViewModelFactory, contentPadding: PaddingValues, onPa
                     Text(
                         when (state.connection) {
                             is ConnectionState.NotPaired -> "Pair this phone with VEX on your PC. Pairing only works on the same Wi-Fi network."
-                            is ConnectionState.Connected -> "Linked over your local network. Nothing is sent or received yet: file transfer arrives in a later version."
+                            is ConnectionState.Connected -> "Linked over your local network. Send files from the Transfers tab, or share them to VEX Connect from any app."
                             is ConnectionState.Connecting -> "Looking for your PC on this network."
                             is ConnectionState.Offline -> "Open VEX on your PC, turn VEX Connect on, and make sure both are on the same Wi-Fi."
                         },
@@ -117,8 +116,6 @@ fun HomeScreen(factory: AppViewModelFactory, contentPadding: PaddingValues, onPa
         item {
             VexCard {
                 Column {
-                    Feature(Icons.Rounded.Folder, "Files", "Send and receive over Wi-Fi")
-                    Divider()
                     Feature(Icons.Rounded.ContentPaste, "Clipboard", "Share copied text, only when you choose")
                     Divider()
                     Feature(Icons.Rounded.NotificationsActive, "Notifications", "See phone alerts on your PC, per app")

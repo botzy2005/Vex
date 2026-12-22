@@ -25,6 +25,10 @@ export interface ChatHook {
   error: ChatError | null;
   history: ConversationSummary[];
   send(text: string, context: ContextPayload | null): Promise<boolean>;
+  /** Ask for a new answer to the last message (after an error, or because the answer was no good). */
+  again(): Promise<void>;
+  /** The last answer is being replaced: it is hidden while the new one arrives. */
+  replacing: boolean;
   stop(): void;
   newChat(): void;
   open(id: string): Promise<void>;
@@ -46,6 +50,7 @@ export function useChat(backend: Backend, assistant: AssistantHook): ChatHook {
   const [phase, setPhase] = useState<ChatHook['phase']>('idle');
   const [error, setError] = useState<ChatError | null>(null);
   const [history, setHistory] = useState<ConversationSummary[]>([]);
+  const [replacing, setReplacing] = useState(false);
   const [startedAt, setStartedAt] = useState<number | null>(null);
 
   // Streamed text is collected here and shown at most once per frame: a fast model can send
@@ -66,6 +71,23 @@ export function useChat(backend: Backend, assistant: AssistantHook): ChatHook {
   };
 
   const requestId = useRef<number | null>(null);
+  // A request can fail (or answer) before the call that started it has returned its number. Those events wait here;
+  // dropping them would leave the chat waiting for ever.
+  const early = useRef<AiEvent[] | null>(null);
+  const handle = useRef<(e: AiEvent) => void>(() => {});
+  const begin = useCallback(async (call: () => Promise<{ conversationId: string; requestId: number }>, started: (conversationId: string) => void) => {
+    early.current = [];
+    try {
+      const r = await call();
+      requestId.current = r.requestId;
+      started(r.conversationId);
+      const waiting = early.current ?? [];
+      early.current = null;
+      return { id: r.conversationId, replay: () => waiting.forEach((e) => handle.current(e)) };
+    } finally {
+      early.current = null;
+    }
+  }, []);
   const convRef = useRef<string | null>(null);
   convRef.current = conversationId;
   const setFace = useRef(assistant.set);
@@ -112,33 +134,38 @@ export function useChat(backend: Backend, assistant: AssistantHook): ChatHook {
   useEffect(() => {
     let off: (() => void) | undefined;
     let dead = false;
+    handle.current = (e: AiEvent) => {
+      if (early.current) {
+        early.current.push(e);
+        return;
+      }
+      if (e.requestId !== requestId.current) return;
+      if (e.kind === 'thinking') {
+        setPhase((p) => (p === 'streaming' ? p : 'thinking'));
+        return;
+      }
+      if (e.kind === 'delta') {
+        setPhase('streaming');
+        pending.current += e.text ?? '';
+        if (raf.current === null) raf.current = requestAnimationFrame(flush);
+        return;
+      }
+      // finished in some way: the stored conversation is the source of truth
+      dropPending();
+      requestId.current = null;
+      setStreaming(null);
+      setPhase('idle');
+      setStartedAt(null);
+      void load(e.conversationId).then(refreshHistory).finally(() => setReplacing(false));
+      if (e.kind === 'error') {
+        setError({ message: e.message ?? 'The request failed.', kind: e.errorKind ?? null });
+        setFace.current('error', e.message ?? 'The request failed.');
+      } else {
+        setFace.current('idle');
+      }
+    };
     backend
-      .onAiEvent((e: AiEvent) => {
-        if (e.requestId !== requestId.current) return;
-        if (e.kind === 'thinking') {
-          setPhase((p) => (p === 'streaming' ? p : 'thinking'));
-          return;
-        }
-        if (e.kind === 'delta') {
-          setPhase('streaming');
-          pending.current += e.text ?? '';
-          if (raf.current === null) raf.current = requestAnimationFrame(flush);
-          return;
-        }
-        // finished in some way: the stored conversation is the source of truth
-        dropPending();
-        requestId.current = null;
-        setStreaming(null);
-        setPhase('idle');
-        setStartedAt(null);
-        void load(e.conversationId).then(refreshHistory);
-        if (e.kind === 'error') {
-          setError({ message: e.message ?? 'The request failed.', kind: e.errorKind ?? null });
-          setFace.current('error', e.message ?? 'The request failed.');
-        } else {
-          setFace.current('idle');
-        }
-      })
+      .onAiEvent((e) => handle.current(e))
       .then((u) => (dead ? u() : (off = u)));
     return () => {
       dead = true;
@@ -150,15 +177,16 @@ export function useChat(backend: Backend, assistant: AssistantHook): ChatHook {
     async (text: string, context: ContextPayload | null) => {
       setError(null);
       try {
-        const r = await backend.aiSend({ conversationId: convRef.current, text, context });
-        requestId.current = r.requestId;
-        setConversationId(r.conversationId);
-        dropPending();
-        setPhase('waiting');
-        setStartedAt(Date.now());
-        setStreaming(null);
-        setFace.current('thinking');
-        await load(r.conversationId); // shows the stored user message immediately
+        const r = await begin(() => backend.aiSend({ conversationId: convRef.current, text, context }), (id) => {
+          setConversationId(id);
+          dropPending();
+          setPhase('waiting');
+          setStartedAt(Date.now());
+          setStreaming(null);
+          setFace.current('thinking');
+        });
+        r.replay();
+        await load(r.id); // shows the stored user message immediately
         void refreshHistory();
         return true;
       } catch (e) {
@@ -168,8 +196,27 @@ export function useChat(backend: Backend, assistant: AssistantHook): ChatHook {
         return false;
       }
     },
-    [backend, load, refreshHistory],
+    [backend, load, refreshHistory, begin],
   );
+
+  const again = useCallback(async () => {
+    if (requestId.current !== null || !convRef.current) return;
+    setError(null);
+    try {
+      const id = convRef.current;
+      const r = await begin(() => backend.aiAgain(id), () => {
+        dropPending();
+        setReplacing(true);
+        setPhase('waiting');
+        setStartedAt(Date.now());
+        setStreaming(null);
+        setFace.current('thinking');
+      });
+      r.replay();
+    } catch (e) {
+      setError({ message: e instanceof Error ? e.message : String(e), kind: 'config' });
+    }
+  }, [backend, begin]);
 
   const stop = useCallback(() => void backend.aiCancel(), [backend]);
 
@@ -212,5 +259,5 @@ export function useChat(backend: Backend, assistant: AssistantHook): ChatHook {
     await refreshHistory();
   }, [backend, refreshHistory]);
 
-  return { conversationId, title, messages, streaming, phase, startedAt, error, history, send, stop, newChat, open, remove, clearAll, dismissError: () => setError(null) };
+  return { conversationId, title, messages, streaming, phase, startedAt, error, history, send, again, replacing, stop, newChat, open, remove, clearAll, dismissError: () => setError(null) };
 }

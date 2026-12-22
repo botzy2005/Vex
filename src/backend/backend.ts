@@ -148,6 +148,8 @@ export interface Backend {
    */
   aiSend(args: { conversationId: string | null; text: string; context: ContextPayload | null }): Promise<SendResult>;
   /** Stop the answer that is currently streaming. */
+  /** A new answer to the last message of a chat. The old answer stays saved until the new one arrives. */
+  aiAgain(conversationId: string): Promise<{ conversationId: string; requestId: number }>;
   aiCancel(): Promise<void>;
   onAiEvent(cb: (e: AiEvent) => void): Promise<Unsub>;
 

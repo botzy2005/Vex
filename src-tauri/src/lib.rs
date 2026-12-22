@@ -821,6 +821,7 @@ pub fn run() {
             screenshot::screenshot_reveal,
             screenshot::screenshot_open_editor,
             ai::ai_send,
+            ai::ai_again,
             ai::ai_cancel,
             ai::ai_metrics,
             ai::ai_metrics_clear,

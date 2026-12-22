@@ -51,6 +51,9 @@ pub struct Conversation {
     pub created_ms: u64,
     pub updated_ms: u64,
     pub messages: Vec<StoredMessage>,
+    /// A single question from the launcher or clipboard: never listed, never written to disk.
+    #[serde(skip)]
+    pub temporary: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -132,7 +135,7 @@ impl ChatStore {
         let mut tmp = self.path.clone().into_os_string();
         tmp.push(".tmp");
         let tmp = PathBuf::from(tmp);
-        let json = serde_json::to_string(&FileData { version: 1, conversations: self.data.conversations.clone() }).map_err(io::Error::other)?;
+        let json = serde_json::to_string(&FileData { version: 1, conversations: self.data.conversations.iter().filter(|c| !c.temporary).cloned().collect() }).map_err(io::Error::other)?;
         fs::write(&tmp, json)?;
         fs::rename(&tmp, &self.path)
     }
@@ -143,6 +146,7 @@ impl ChatStore {
             .data
             .conversations
             .iter()
+            .filter(|c| !c.temporary)
             .map(|c| Summary { id: c.id.clone(), title: c.title.clone(), updated_ms: c.updated_ms, message_count: c.messages.len() })
             .collect();
         v.sort_by_key(|s| std::cmp::Reverse(s.updated_ms));
@@ -154,11 +158,20 @@ impl ChatStore {
     }
 
     pub fn create(&mut self, now_ms: u64) -> String {
+        self.add(now_ms, false)
+    }
+
+    /// A conversation for one question, kept in memory only until it is deleted. It takes no saved chat's place.
+    pub fn create_temporary(&mut self, now_ms: u64) -> String {
+        self.add(now_ms, true)
+    }
+
+    fn add(&mut self, now_ms: u64, temporary: bool) -> String {
         loop {
             self.counter += 1;
             let id = format!("c{now_ms:x}-{:x}", self.counter);
             if self.get(&id).is_none() {
-                self.data.conversations.push(Conversation { id: id.clone(), title: "New chat".into(), created_ms: now_ms, updated_ms: now_ms, messages: vec![] });
+                self.data.conversations.push(Conversation { id: id.clone(), title: "New chat".into(), created_ms: now_ms, updated_ms: now_ms, messages: vec![], temporary });
                 self.enforce_limits();
                 return id;
             }
@@ -180,6 +193,15 @@ impl ChatStore {
         Ok(())
     }
 
+    /// Put a new answer in place of the last one (there is none when the last try failed).
+    pub fn replace_answer(&mut self, id: &str, msg: StoredMessage) -> Result<(), ChatError> {
+        let c = self.data.conversations.iter_mut().find(|c| c.id == id).ok_or(ChatError::NotFound)?;
+        while c.messages.last().is_some_and(|m| m.role == Role::Assistant) {
+            c.messages.pop();
+        }
+        self.append(id, msg)
+    }
+
     pub fn delete(&mut self, id: &str) -> bool {
         let before = self.data.conversations.len();
         self.data.conversations.retain(|c| c.id != id);
@@ -191,10 +213,15 @@ impl ChatStore {
     }
 
     fn enforce_limits(&mut self) {
-        if self.data.conversations.len() > MAX_CONVERSATIONS {
+        let saved = self.data.conversations.iter().filter(|c| !c.temporary).count();
+        if saved > MAX_CONVERSATIONS {
             self.data.conversations.sort_by_key(|c| c.updated_ms);
-            let extra = self.data.conversations.len() - MAX_CONVERSATIONS;
-            self.data.conversations.drain(..extra);
+            let mut extra = saved - MAX_CONVERSATIONS;
+            self.data.conversations.retain(|c| {
+                let drop = !c.temporary && extra > 0;
+                extra -= usize::from(drop);
+                !drop
+            });
         }
     }
 
@@ -295,6 +322,36 @@ mod tests {
             s.append(&id, StoredMessage::user("m", 10_001 + i as u64, None)).unwrap();
         }
         assert_eq!(s.get(&id).unwrap().messages.len(), MAX_MESSAGES);
+    }
+
+    #[test]
+    fn a_single_question_never_reaches_the_disk_or_takes_a_chats_place() {
+        let (d, mut s) = store();
+        for i in 0..MAX_CONVERSATIONS as u64 {
+            let id = s.create(i);
+            s.append(&id, StoredMessage::user("x", i, None)).unwrap();
+        }
+        let oldest = s.summaries().last().unwrap().id.clone();
+        let t = s.create_temporary(5_000);
+        s.append(&t, StoredMessage::user("private question", 5_001, None)).unwrap();
+        s.save().unwrap();
+        assert!(s.get(&oldest).is_some(), "the oldest chat is still there");
+        assert_eq!(s.turns(&t).len(), 1);
+        assert!(s.summaries().iter().all(|c| c.id != t));
+        assert!(!fs::read_to_string(d.path().join("chats.json")).unwrap().contains("private question"));
+        s.create(6_000);
+        assert!(s.get(&t).is_some() && s.get(&oldest).is_none(), "a new chat still drops the oldest one, not the question being answered");
+    }
+
+    #[test]
+    fn a_new_answer_takes_the_place_of_the_last_one() {
+        let (_d, mut s) = store();
+        let id = s.create(1);
+        s.append(&id, StoredMessage::user("q", 2, None)).unwrap();
+        s.replace_answer(&id, StoredMessage::assistant("first", 3, true)).unwrap();
+        s.replace_answer(&id, StoredMessage::assistant("second", 4, false)).unwrap();
+        let m: Vec<_> = s.get(&id).unwrap().messages.iter().map(|m| m.content.as_str()).collect();
+        assert_eq!(m, ["q", "second"]);
     }
 
     #[test]

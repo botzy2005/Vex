@@ -113,6 +113,9 @@ export const PaletteIcon = (p: SVGProps<SVGSVGElement>) => (
 export const IslandIcon = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base(p)} {...line}><rect x="3" y="4" width="18" height="16" rx="3" /><rect x="8" y="6.5" width="8" height="3" rx="1.5" /></svg>
 );
+export const RepeatIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)} {...line}><path d="M20 12a8 8 0 1 1-2.6-5.9M20 3.5V8h-4.5" /></svg>
+);
 export const SearchIcon = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base(p)} {...line}><circle cx="11" cy="11" r="6.5" /><path d="m20 20-4.2-4.2" /></svg>
 );

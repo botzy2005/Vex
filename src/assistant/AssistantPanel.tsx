@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import type { AssistantHook } from '../backend/hooks';
 import type { AiProvider, ChatMessage, ContextPayload, Settings } from '../shared/types';
-import { CheckIcon, ClipboardIcon, ClockIcon, PlusIcon, SendIcon, StopIcon, TrashIcon } from '../island/icons';
+import { CheckIcon, ClipboardIcon, ClockIcon, PlusIcon, RepeatIcon, SendIcon, StopIcon, TrashIcon } from '../island/icons';
 import { PanelHeader } from '../island/PanelHeader';
 import { AssistantFace } from './AssistantFace';
 import { detectContextRequest, type ContextWants } from './context';
@@ -39,7 +39,7 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
-function Bubble({ m }: { m: ChatMessage }) {
+function Bubble({ m, onAgain }: { m: ChatMessage; onAgain?: (() => void) | undefined }) {
   return (
     <div className="msg" data-role={m.role} data-testid={`msg-${m.role}`}>
       {m.role === 'user' ? <div className="bubble">{m.content}</div> : <Markdown text={m.content} />}
@@ -48,6 +48,11 @@ function Bubble({ m }: { m: ChatMessage }) {
         {m.partial && m.role === 'assistant' && <span data-testid="partial-note">stopped early</span>}
         <time title={new Date(m.tsMs).toLocaleString()}>{timeLabel(m.tsMs)}</time>
         {m.role === 'assistant' && m.content && <CopyButton text={m.content} />}
+        {onAgain && (
+          <button type="button" className="msg-copy" aria-label="Answer again" title="Answer again" data-testid="again" onClick={onAgain}>
+            <RepeatIcon width={12} height={12} />
+          </button>
+        )}
       </div>
     </div>
   );
@@ -93,6 +98,7 @@ export function AssistantPanel({
 }) {
   const [text, setText] = useState('');
   const [showHistory, setShowHistory] = useState(false);
+  const [find, setFind] = useState('');
   const [confirmClear, setConfirmClear] = useState(false);
   const [attach, setAttach] = useState<ContextWants>({ song: false, lyrics: false });
   const scroller = useRef<HTMLDivElement>(null);
@@ -101,6 +107,12 @@ export function AssistantPanel({
 
   const busy = chat.phase !== 'idle';
   const model = ai.models[ai.provider] ?? '';
+  const shown = chat.replacing && chat.messages.at(-1)?.role === 'assistant' ? chat.messages.slice(0, -1) : chat.messages;
+  const again = () => {
+    stick.current = true;
+    void chat.again();
+  };
+  const found = find.trim() ? chat.history.filter((h) => h.title.toLowerCase().includes(find.trim().toLowerCase())) : chat.history;
   const empty = chat.messages.length === 0 && chat.streaming === null && chat.phase === 'idle';
 
   // keep the newest text in view unless the reader scrolled up
@@ -158,7 +170,7 @@ export function AssistantPanel({
         meta={<ProviderMenu ai={ai} busy={busy} onPick={onProviderChange} onOpenSettings={onOpenSettings} />}
         actions={
           <>
-            <button type="button" className="vx-icon-btn" data-size="sm" aria-label="Chat history" data-tip="Chat history" data-tip-align="end" aria-pressed={showHistory} data-active={showHistory || undefined} data-testid="btn-history" onClick={() => { setShowHistory((v) => !v); setConfirmClear(false); }}>
+            <button type="button" className="vx-icon-btn" data-size="sm" aria-label="Chat history" data-tip="Chat history" data-tip-align="end" aria-pressed={showHistory} data-active={showHistory || undefined} data-testid="btn-history" onClick={() => { setShowHistory((v) => !v); setConfirmClear(false); setFind(''); }}>
               <ClockIcon width={15} height={15} />
             </button>
             <button type="button" className="vx-icon-btn" data-size="sm" aria-label="New chat" data-tip="New chat" data-tip-align="end" disabled={busy} data-testid="btn-new-chat" onClick={() => { chat.newChat(); setShowHistory(false); }}>
@@ -171,8 +183,12 @@ export function AssistantPanel({
       {showHistory ? (
         <div className="history" data-testid="history-panel">
           {chat.history.length === 0 && <div className="empty-note">No saved chats yet.</div>}
+          {chat.history.length > 5 && (
+            <input type="text" className="history-find" aria-label="Search chats" placeholder="Search chats" data-testid="history-find" value={find} onChange={(e) => setFind(e.target.value)} onFocus={() => onFocusChange(true)} onBlur={() => onFocusChange(false)} />
+          )}
+          {find.trim() && found.length === 0 && <div className="empty-note" data-testid="history-none">No chat with that name.</div>}
           <ul>
-            {chat.history.map((h) => (
+            {found.map((h) => (
               <li key={h.id} data-active={h.id === chat.conversationId}>
                 <button type="button" className="h-open" disabled={busy} onClick={() => { void chat.open(h.id); setShowHistory(false); }} data-testid="history-item">
                   <span className="h-title">{h.title}</span>
@@ -215,7 +231,7 @@ export function AssistantPanel({
               {!model && !needsSetup && <div className="setup-hint" data-testid="setup-hint">Pick a provider and model in <button type="button" className="link-btn" onClick={onOpenSettings}>Settings</button> to start chatting.</div>}
             </div>
           )}
-          {chat.messages.map((m, i) => <Bubble key={`${m.tsMs}-${i}`} m={m} />)}
+          {shown.map((m, i) => <Bubble key={`${m.tsMs}-${i}`} m={m} onAgain={!busy && m.role === 'assistant' && i === shown.length - 1 ? again : undefined} />)}
           {(chat.phase === 'waiting' || chat.phase === 'thinking') && <WaitNote phase={chat.phase} startedAt={chat.startedAt} />}
           {chat.streaming !== null && (
             <div className="msg streaming" data-role="assistant" data-testid="msg-streaming">
@@ -226,6 +242,7 @@ export function AssistantPanel({
             <div className="chat-error" role="alert" data-testid="chat-error">
               <span>{chat.error.message}</span>
               <span className="chat-error-actions">
+                {chat.error.kind !== 'config' && chat.messages.length > 0 && <button type="button" className="link-btn" data-testid="try-again" onClick={again}>Try again</button>}
                 {needsSetup && <button type="button" className="link-btn" onClick={onOpenSettings}>Open Settings</button>}
                 <button type="button" className="link-btn" onClick={chat.dismissError}>Dismiss</button>
               </span>

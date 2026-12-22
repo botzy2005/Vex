@@ -258,6 +258,48 @@ export function createTestBackend(): Backend {
     }
   };
   const emitAi = (e: AiEvent) => aiSubs.forEach((cb) => cb(e));
+  const answer = (convId: string, again: boolean) => {
+      const requestId = nextRequest++;
+      const flag = { cancelled: false };
+      activeCancel = flag;
+            const sc = script;
+      void (async () => {
+        let reply = '';
+        const finish = (kind: AiEvent['kind'], extra: Partial<AiEvent> = {}) => {
+          const cur = loadChats();
+          const c = cur.find((x) => x.id === convId);
+          if (c && reply) {
+            if (again) while (c.messages.at(-1)?.role === 'assistant') c.messages.pop();
+            c.messages.push({ role: 'assistant', content: reply, tsMs: Date.now(), partial: kind !== 'done' });
+            c.updatedMs = Date.now();
+            saveChats(cur);
+          }
+          activeCancel = null;
+          emitAi({ requestId, conversationId: convId, kind, ...extra });
+        };
+        if (sc.silentMs) await new Promise((r) => setTimeout(r, sc.silentMs));
+        if (flag.cancelled) return finish('cancelled');
+        if (sc.thinkingMs) {
+          const end = Date.now() + sc.thinkingMs;
+          let chars = 0;
+          while (Date.now() < end && !flag.cancelled) {
+            await new Promise((r) => setTimeout(r, 40));
+            chars += 120;
+            emitAi({ requestId, conversationId: convId, kind: 'thinking', thinkingChars: chars });
+          }
+        }
+        for (const chunk of sc.chunks ?? []) {
+          await new Promise((r) => setTimeout(r, sc.delayMs ?? 30));
+          if (flag.cancelled) return finish('cancelled');
+          reply += chunk;
+          emitAi({ requestId, conversationId: convId, kind: 'delta', text: chunk });
+        }
+        if (flag.cancelled) return finish('cancelled');
+        if (sc.error) return finish('error', { message: sc.error.message, errorKind: sc.error.kind ?? 'provider' });
+        finish('done');
+      })();
+      return { conversationId: convId, requestId };
+  };
   let opened = 0;
   let startup: StartupState = 'off';
   let startupError: string | null = null;
@@ -890,46 +932,14 @@ export function createTestBackend(): Backend {
       conv.updatedMs = Date.now();
       saveChats(chats);
 
-      const requestId = nextRequest++;
-      const flag = { cancelled: false };
-      activeCancel = flag;
-      const convId = conv.id;
-      const sc = script;
-      void (async () => {
-        let reply = '';
-        const finish = (kind: AiEvent['kind'], extra: Partial<AiEvent> = {}) => {
-          const cur = loadChats();
-          const c = cur.find((x) => x.id === convId);
-          if (c && reply) {
-            c.messages.push({ role: 'assistant', content: reply, tsMs: Date.now(), partial: kind !== 'done' });
-            c.updatedMs = Date.now();
-            saveChats(cur);
-          }
-          activeCancel = null;
-          emitAi({ requestId, conversationId: convId, kind, ...extra });
-        };
-        if (sc.silentMs) await new Promise((r) => setTimeout(r, sc.silentMs));
-        if (flag.cancelled) return finish('cancelled');
-        if (sc.thinkingMs) {
-          const end = Date.now() + sc.thinkingMs;
-          let chars = 0;
-          while (Date.now() < end && !flag.cancelled) {
-            await new Promise((r) => setTimeout(r, 40));
-            chars += 120;
-            emitAi({ requestId, conversationId: convId, kind: 'thinking', thinkingChars: chars });
-          }
-        }
-        for (const chunk of sc.chunks ?? []) {
-          await new Promise((r) => setTimeout(r, sc.delayMs ?? 30));
-          if (flag.cancelled) return finish('cancelled');
-          reply += chunk;
-          emitAi({ requestId, conversationId: convId, kind: 'delta', text: chunk });
-        }
-        if (flag.cancelled) return finish('cancelled');
-        if (sc.error) return finish('error', { message: sc.error.message, errorKind: sc.error.kind ?? 'provider' });
-        finish('done');
-      })();
-      return { conversationId: convId, requestId };
+      return answer(conv.id, false);
+    },
+    async aiAgain(conversationId) {
+      if (activeCancel) throw new Error('VEX is still answering. Wait for it to finish or press Stop.');
+      const last = loadChats().find((c) => c.id === conversationId)?.messages.filter((m) => m.role === 'user').at(-1);
+      if (!last) throw new Error('There is no message to answer again.');
+      aiSends.push({ conversationId, text: last.content, context: null, provider: settings.ai.provider, model: settings.ai.models[settings.ai.provider] ?? '' });
+      return answer(conversationId, true);
     },
     async aiCancel() {
       if (activeCancel) activeCancel.cancelled = true;

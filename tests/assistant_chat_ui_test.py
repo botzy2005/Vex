@@ -91,6 +91,41 @@ with sync_playwright() as p:
         expect(btn).to_have_attribute("aria-label", "Copied")
     check("answers have a copy button that copies the reply's text", copy_answer)
 
+    def answer_again():
+        n = T("msg-user").count()
+        expect(T("again")).to_have_count(1)
+        H("setAiScript({chunks:['A better ', 'answer'], delayMs:150})")
+        T("msg-assistant").last.hover(); T("again").click()
+        expect(T("msg-assistant").filter(has_text="Hello there")).to_have_count(0)
+        expect(T("msg-assistant").last).to_contain_text("A better answer")
+        assert T("msg-user").count() == n, "the question is not repeated"
+        assert H("aiSends")[-1]["text"] == "multi\nline?"
+    check("an answer can be asked for again and the new one takes its place", answer_again)
+
+    def try_again():
+        H("setAiScript({chunks:[], error:{message:'The network is down.', kind:'network'}})")
+        say("are you there?")
+        expect(T("chat-error")).to_contain_text("network is down")
+        H("setAiScript({chunks:['Yes'], delayMs:20})")
+        T("try-again").click()
+        expect(T("msg-assistant").last).to_contain_text("Yes")
+        expect(T("chat-error")).to_have_count(0)
+        expect(T("msg-user").filter(has_text="are you there?")).to_have_count(1)
+    check("after an error the same message can be sent again with one click", try_again)
+
+    def find_chat():
+        for w in ("apples", "pears", "plums", "figs", "dates"):
+            T("btn-new-chat").click(); say(f"about {w}"); expect(T("again")).to_have_count(1)
+        T("btn-history").click()
+        assert T("history-item").count() >= 6
+        T("history-find").fill("PLUM")
+        expect(T("history-item")).to_have_count(1)
+        T("history-find").fill("zzz")
+        expect(T("history-none")).to_be_visible()
+        T("history-find").fill("plum"); T("history-item").click()
+        expect(T("chat-title")).to_have_text("about plums")
+    check("a long history can be searched", find_chat)
+
     def provider_picker():
         chip = T("model-chip")
         expect(chip).to_contain_text("Ollama"); expect(chip).to_contain_text("llama3.2:latest")

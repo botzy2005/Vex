@@ -51,6 +51,7 @@ export function createTauriBackend(): Backend {
     onMediaTiming: (cb) => sub('media-timing', cb),
     lyricsFetch: (track) => invoke('lyrics_fetch', { track }),
     aiSend: ({ conversationId, text, context }) => invoke('ai_send', { conversationId, text, context }),
+    aiAgain: (conversationId) => invoke('ai_again', { conversationId }),
     aiCancel: () => invoke('ai_cancel'),
     onAiEvent: (cb) => sub('ai-event', cb),
     aiKeyStatus: (provider) => invoke('ai_key_status', { provider }),

@@ -121,6 +121,14 @@ pub struct TestResult {
     pub local: bool,
 }
 
+/// What to ask the model.
+enum Ask<'a> {
+    /// A new message, in an existing chat, a new one, or (temporary) one that is never saved.
+    New { conversation_id: Option<String>, text: &'a str, context: Option<ContextPayload>, temporary: bool },
+    /// The last message of a chat once more. The answer it has now stays until the new one arrives.
+    Again { conversation_id: &'a str },
+}
+
 /// Everything needed to run one request, produced by `prepare`.
 pub struct Prepared {
     pub conversation_id: String,
@@ -128,6 +136,7 @@ pub struct Prepared {
     cancel: Arc<AtomicBool>,
     abandoned: Arc<AtomicBool>,
     partial: Arc<Mutex<String>>,
+    replace: bool,
     provider: AiProvider,
     endpoint: String,
     model: String,
@@ -149,6 +158,7 @@ struct ActiveReq {
     abandoned: Arc<AtomicBool>,
     partial: Arc<Mutex<String>>,
     conversation_id: String,
+    replace: bool,
 }
 
 // Deliberately minimal: a Prepared request holds the API key.
@@ -292,13 +302,18 @@ impl AiService {
         text: &str,
         context: Option<ContextPayload>,
     ) -> Result<Prepared, String> {
+        self.prepare_ask(cfg, Ask::New { conversation_id, text, context, temporary: false })
+    }
+
+    fn prepare_ask(&self, cfg: &Ai, ask: Ask) -> Result<Prepared, String> {
         let received = Instant::now();
-        let text = text.trim();
-        if text.is_empty() {
-            return Err("Type a message first.".into());
-        }
-        if text.chars().count() > MAX_MESSAGE_CHARS {
-            return Err("That message is too long.".into());
+        if let Ask::New { text, .. } = &ask {
+            if text.trim().is_empty() {
+                return Err("Type a message first.".into());
+            }
+            if text.trim().chars().count() > MAX_MESSAGE_CHARS {
+                return Err("That message is too long.".into());
+            }
         }
         let provider = cfg.provider;
         let model = cfg.model_for(provider).unwrap_or("").to_string();
@@ -314,16 +329,34 @@ impl AiService {
             return Err("VEX is still answering. Wait for it to finish or press Stop.".into());
         }
 
-        let ctx_cap = ai::context_cap(provider, cfg.ollama_num_ctx);
-        let ctx = context.map(|c| (c.label.chars().take(60).collect::<String>(), c.text.chars().take(ctx_cap).collect::<String>()));
         let mut chats = self.chats.lock().map_err(|_| "busy")?;
-        let conv_id = match conversation_id {
-            Some(id) if chats.get(&id).is_some() => id,
-            _ => chats.create(now_ms()),
+        let replace = matches!(ask, Ask::Again { .. });
+        let conv_id = match ask {
+            Ask::New { conversation_id, text, context, temporary } => {
+                let ctx_cap = ai::context_cap(provider, cfg.ollama_num_ctx);
+                let ctx = context.map(|c| (c.label.chars().take(60).collect::<String>(), c.text.chars().take(ctx_cap).collect::<String>()));
+                let id = match conversation_id {
+                    Some(id) if chats.get(&id).is_some() => id,
+                    _ if temporary => chats.create_temporary(now_ms()),
+                    _ => chats.create(now_ms()),
+                };
+                chats.append(&id, StoredMessage::user(text.trim(), now_ms(), ctx)).map_err(|_| "conversation not found")?;
+                if !temporary {
+                    let _ = chats.save();
+                }
+                id
+            }
+            Ask::Again { conversation_id } => conversation_id.to_string(),
         };
-        chats.append(&conv_id, StoredMessage::user(text, now_ms(), ctx)).map_err(|_| "conversation not found")?;
-        let _ = chats.save();
-        let all_turns = chats.turns(&conv_id);
+        let mut all_turns = chats.turns(&conv_id);
+        if replace {
+            while all_turns.last().is_some_and(|t| t.role == ai::Role::Assistant) {
+                all_turns.pop();
+            }
+        }
+        if all_turns.is_empty() {
+            return Err("There is no message to answer again.".into());
+        }
         let (max_turns, max_chars) = ai::history_budget(provider, cfg.ollama_num_ctx);
         let turns = ai::select_history(&all_turns, max_turns, max_chars);
         let history_trimmed = turns.len() < all_turns.len();
@@ -337,7 +370,7 @@ impl AiService {
         let cancel = Arc::new(AtomicBool::new(false));
         let abandoned = Arc::new(AtomicBool::new(false));
         let partial = Arc::new(Mutex::new(String::new()));
-        *active = Some(ActiveReq { id: request_id, cancel: cancel.clone(), abandoned: abandoned.clone(), partial: partial.clone(), conversation_id: conv_id.clone() });
+        *active = Some(ActiveReq { id: request_id, cancel: cancel.clone(), abandoned: abandoned.clone(), partial: partial.clone(), conversation_id: conv_id.clone(), replace });
         let context_chars = cfg.system_prompt.chars().count() + turns.iter().map(|t| t.content.chars().count()).sum::<usize>();
         Ok(Prepared {
             conversation_id: conv_id,
@@ -345,6 +378,7 @@ impl AiService {
             cancel,
             abandoned,
             partial,
+            replace,
             provider,
             endpoint: base,
             model,
@@ -445,8 +479,7 @@ impl AiService {
         if !run.text.is_empty() {
             if let Ok(mut chats) = self.chats.lock() {
                 let partial = run.cancelled || run.error.is_some();
-                let _ = chats.append(&cid, StoredMessage::assistant(&run.text, now_ms(), partial));
-                let _ = chats.save();
+                store_answer(&mut chats, &cid, StoredMessage::assistant(&run.text, now_ms(), partial), prep.replace);
             }
         }
         if let Ok(mut a) = self.active.lock() {
@@ -495,8 +528,7 @@ impl AiService {
         let partial = r.partial.lock().map(|p| p.clone()).unwrap_or_default();
         if !partial.is_empty() {
             if let Ok(mut chats) = self.chats.lock() {
-                let _ = chats.append(&r.conversation_id, StoredMessage::assistant(&partial, now_ms(), true));
-                let _ = chats.save();
+                store_answer(&mut chats, &r.conversation_id, StoredMessage::assistant(&partial, now_ms(), true), r.replace);
             }
         }
     }
@@ -536,6 +568,13 @@ impl AiService {
 
 // ---------------------------------------------------------------- Tauri commands
 
+fn store_answer(chats: &mut ChatStore, id: &str, answer: StoredMessage, replace: bool) {
+    let _ = if replace { chats.replace_answer(id, answer) } else { chats.append(id, answer) };
+    if chats.get(id).is_some_and(|c| !c.temporary) {
+        let _ = chats.save();
+    }
+}
+
 fn settings_ai(app: &AppHandle) -> Result<Ai, String> {
     let state = app.state::<crate::AppState>();
     let s = state.settings.lock().map_err(|_| "settings unavailable")?;
@@ -553,6 +592,19 @@ pub async fn ai_send(
     let cfg = settings_ai(&app)?;
     let svc = service.inner().clone();
     let prep = svc.prepare(&cfg, conversation_id, &text, context)?;
+    run_chat(app, svc, prep)
+}
+
+/// Ask for a new answer to the last message of a chat.
+#[tauri::command]
+pub async fn ai_again(app: AppHandle, service: State<'_, Arc<AiService>>, conversation_id: String) -> Result<SendResult, String> {
+    let cfg = settings_ai(&app)?;
+    let svc = service.inner().clone();
+    let prep = svc.prepare_ask(&cfg, Ask::Again { conversation_id: &conversation_id })?;
+    run_chat(app, svc, prep)
+}
+
+fn run_chat(app: AppHandle, svc: Arc<AiService>, prep: Prepared) -> Result<SendResult, String> {
     let result = SendResult { conversation_id: prep.conversation_id.clone(), request_id: prep.request_id };
     let svc_for_worker = svc.clone();
     let spawned = std::thread::Builder::new().name("vex-ai".into()).spawn(move || {
@@ -930,6 +982,31 @@ mod tests {
         assert!(h.svc.chat_list().is_empty(), "a refused message must not create a conversation");
         assert!(h.svc.set_key(AiProvider::Ollama, "x").is_err());
         assert!(h.svc.set_key(AiProvider::OpenAi, "has space").is_err());
+    }
+
+    #[test]
+    fn asking_again_sends_the_same_question_and_keeps_the_old_answer_until_a_new_one_comes() {
+        let n = std::sync::atomic::AtomicUsize::new(0);
+        let (port, seen) = serve(Arc::new(move |_: &Req| match n.fetch_add(1, Ordering::SeqCst) {
+            0 => reply(200, &[(0, &ndjson("first", false)), (0, &ndjson("", true))]),
+            1 => reply(500, &[(0, "{\"error\":\"overloaded\"}")]),
+            _ => reply(200, &[(0, &ndjson("second", false)), (0, &ndjson("", true))]),
+        }));
+        let h = harness();
+        let c = cfg(AiProvider::Ollama, port, "llama3.2");
+        let events = chat(&h, &c, None, "why is the sky blue?", None).unwrap();
+        let id = events[0].1.conversation_id.clone();
+        let again = || {
+            let p = h.svc.prepare_ask(&c, Ask::Again { conversation_id: &id }).unwrap();
+            h.svc.execute(p, &mut |_| {});
+            h.svc.chat_get(&id).unwrap().messages.iter().map(|m| m.content.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(again(), ["why is the sky blue?", "first"], "the try failed: nothing is lost");
+        assert_eq!(again(), ["why is the sky blue?", "second"]);
+        let bodies: Vec<_> = seen.lock().unwrap().iter().map(|r| r.body.clone()).collect();
+        assert_eq!(bodies[0], bodies[2], "the old answer is not sent along");
+        assert!(h.svc.prepare_ask(&c, Ask::Again { conversation_id: "gone" }).is_err());
+        assert!(chat(&h, &c, Some(id), "and now?", None).is_ok(), "a refused try leaves the chat usable");
     }
 
     #[test]
@@ -1400,7 +1477,7 @@ pub async fn clipboard_ai_send(
 /// One question outside the chat: the answer streams through `event` and the temporary conversation is deleted.
 fn one_shot(app: AppHandle, svc: Arc<AiService>, prompt: &str, event: &'static str) -> Result<u64, String> {
     let cfg = settings_ai(&app)?;
-    let prep = svc.prepare(&cfg, None, prompt, None)?;
+    let prep = svc.prepare_ask(&cfg, Ask::New { conversation_id: None, text: prompt, context: None, temporary: true })?;
     let (request_id, conversation_id) = (prep.request_id, prep.conversation_id.clone());
     let worker = svc.clone();
     let worker_conversation = conversation_id.clone();
