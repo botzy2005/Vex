@@ -2,9 +2,12 @@
 //! folder (written atomically, recovered if corrupt) and are only ever sent to
 //! the chosen AI provider as the *current* conversation's recent turns.
 
-use crate::ai::{ChatTurn, Role};
+use crate::{
+    ai::{ChatTurn, Role},
+    jsonfile,
+};
 use serde::{Deserialize, Serialize};
-use std::{fs, io, path::PathBuf};
+use std::{io, path::PathBuf};
 
 pub const MAX_CONVERSATIONS: usize = 100;
 pub const MAX_MESSAGES: usize = 400;
@@ -110,37 +113,26 @@ fn make_title(text: &str) -> String {
 
 impl ChatStore {
     pub fn load(path: PathBuf) -> Self {
-        let mut recovered = false;
-        let data = match fs::read_to_string(&path) {
-            Ok(text) => match serde_json::from_str::<FileData>(&text) {
-                Ok(d) => d,
-                Err(_) => {
-                    recovered = true;
-                    let mut aside = path.clone().into_os_string();
-                    aside.push(".corrupt");
-                    let _ = fs::rename(&path, PathBuf::from(aside));
-                    FileData::default()
-                }
-            },
-            Err(e) if e.kind() == io::ErrorKind::NotFound => FileData::default(),
-            Err(_) => {
-                recovered = true;
-                FileData::default()
-            }
-        };
+        let (data, recovered) = jsonfile::load::<FileData>(&path);
+        let data = data.unwrap_or_default();
         Self { path, data, counter: 0, recovered_from_corrupt: recovered }
     }
 
     pub fn save(&self) -> io::Result<()> {
-        if let Some(dir) = self.path.parent() {
-            fs::create_dir_all(dir)?;
-        }
-        let mut tmp = self.path.clone().into_os_string();
-        tmp.push(".tmp");
-        let tmp = PathBuf::from(tmp);
-        let json = serde_json::to_string(&FileData { version: 1, conversations: self.data.conversations.iter().filter(|c| !c.temporary).cloned().collect() }).map_err(io::Error::other)?;
-        fs::write(&tmp, json)?;
-        fs::rename(&tmp, &self.path)
+        // No copy of the version before: a deleted chat has to be gone.
+        let kept = self.data.conversations.iter().filter(|c| !c.temporary).cloned().collect();
+        jsonfile::save_without_copy(&self.path, &FileData { version: 1, conversations: kept })
+    }
+
+    /// Everything that is kept on disk, for a backup.
+    pub fn kept(&self) -> Vec<Conversation> {
+        self.data.conversations.iter().filter(|c| !c.temporary).cloned().collect()
+    }
+
+    /// Put chats from a backup in place of the ones here. Single questions from the launcher are not chats and stay.
+    pub fn replace(&mut self, chats: Vec<Conversation>) {
+        self.data.conversations.retain(|c| c.temporary);
+        self.data.conversations.extend(chats);
     }
 
     /// Most recently updated first.
@@ -262,6 +254,7 @@ impl ChatStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     fn store() -> (tempfile::TempDir, ChatStore) {
         let d = tempfile::tempdir().unwrap();

@@ -164,12 +164,17 @@ pub fn read_data(dir: &Path, cat: &Catalog, kind: &str) -> Result<Value, String>
     Ok(jsonfile::load::<Value>(&data_path(dir, kind)).0.unwrap_or(Value::Null))
 }
 
-pub fn write_data(dir: &Path, cat: &Catalog, kind: &str, value: &Value) -> Result<(), String> {
+pub fn check_data(cat: &Catalog, kind: &str, value: &Value) -> Result<(), String> {
     known(cat, kind)?;
     let size = serde_json::to_vec(value).map_err(|e| e.to_string())?.len();
     if size > MAX_DATA_BYTES {
         return Err(format!("That is too much data for one widget (limit {} KB).", MAX_DATA_BYTES / 1024));
     }
+    Ok(())
+}
+
+pub fn write_data(dir: &Path, cat: &Catalog, kind: &str, value: &Value) -> Result<(), String> {
+    check_data(cat, kind, value)?;
     jsonfile::save(&data_path(dir, kind), value).map_err(|_| "Could not save the widget's data.".to_string())
 }
 

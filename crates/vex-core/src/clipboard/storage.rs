@@ -3,6 +3,7 @@
 //! one folder so turning persistence off is a single delete. The files are NOT encrypted.
 
 use super::store::{Content, ImageData, Item};
+use crate::jsonfile;
 use serde::{Deserialize, Serialize};
 use std::{fs, io, path::PathBuf};
 
@@ -54,8 +55,7 @@ impl FileStorage {
 
 impl Storage for FileStorage {
     fn load(&mut self) -> Vec<Item> {
-        let Ok(text) = fs::read_to_string(self.index()) else { return vec![] };
-        let Ok(index) = serde_json::from_str::<Index>(&text) else { return vec![] };
+        let Some(index) = jsonfile::load::<Index>(&self.index()).0 else { return vec![] };
         index
             .items
             .into_iter()
@@ -103,9 +103,7 @@ impl Storage for FileStorage {
                 let _ = fs::remove_file(e.path());
             }
         }
-        let tmp = self.dir.join("index.json.tmp");
-        fs::write(&tmp, serde_json::to_string(&Index { version: 1, items: rows }).map_err(io::Error::other)?)?;
-        fs::rename(&tmp, self.index())
+        jsonfile::save_without_copy(&self.index(), &Index { version: 1, items: rows })
     }
 
     fn clear(&mut self) {

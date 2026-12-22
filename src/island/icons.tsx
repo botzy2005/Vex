@@ -132,3 +132,6 @@ export const CodeIcon = (p: SVGProps<SVGSVGElement>) => (
 export const InfoIcon = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base(p)} {...line}><circle cx="12" cy="12" r="9" /><path d="M12 11v5.5M12 7.6v.1" /></svg>
 );
+export const ArchiveIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)} {...line}><rect x="3.5" y="4.5" width="17" height="4.5" rx="1.2" /><path d="M5 9v9a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 18V9M10 13h4" /></svg>
+);

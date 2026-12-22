@@ -292,6 +292,21 @@ impl LauncherHandle {
         sys::launch_app(&entry.ok_or("this app is no longer installed")?)
     }
 
+    pub fn export_pins(&self) -> Vec<Remembered> {
+        self.inner.state.lock().unwrap().pins.clone()
+    }
+
+    pub fn import_pins(&self, app: &AppHandle, pins: Vec<Remembered>) -> Result<(), String> {
+        {
+            let mut s = self.inner.state.lock().unwrap();
+            s.pins = pins;
+            s.sanitize();
+        }
+        self.save_state();
+        let _ = app.emit("launcher-index", ());
+        Ok(())
+    }
+
     fn save_state(&self) {
         let state = self.inner.state.lock().unwrap().clone();
         if let Err(e) = store::save(&self.inner.state_path, &state) {

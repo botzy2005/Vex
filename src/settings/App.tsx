@@ -1,8 +1,11 @@
-import { type JSX, type SVGProps, useEffect, useLayoutEffect, useState } from 'react';
-import { BellIcon, CameraIcon, ClipboardIcon, CodeIcon, InfoIcon, LensIcon, IslandIcon, MusicIcon, PaletteIcon, PhoneIcon, PlayIcon, PowerIcon, SearchIcon, SparkIcon } from '../island/icons';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { CrossIcon, SearchIcon } from '../island/icons';
 import { AssistantFace } from '../assistant/AssistantFace';
-import { useBackend, useResolvedTheme, useSettings, useWindowMaterial } from '../backend/hooks';
+import { useBackend, useNotices, useResolvedTheme, useSettings, useWindowMaterial } from '../backend/hooks';
 import type { AiTestResult, AssistantState, MonitorInfo, Settings, SettingsPatch } from '../shared/types';
+import { asPage, GROUPS, type Page, PAGES } from './pages';
+import { findSettings, type Setting } from './settingsIndex';
+import { DataPage } from './DataPage';
 import { GeneralPage } from './GeneralPage';
 import { DeveloperPage } from './DeveloperPage';
 import { ClipboardPage } from './ClipboardPage';
@@ -14,43 +17,6 @@ import { RoutinesPage } from './RoutinesPage';
 import { ConnectPage } from './ConnectPage';
 import { NotificationsPage } from './NotificationsPage';
 import { CommitText, HotkeyInput, Row, Segmented, Select, Slider, Toggle } from './controls';
-
-type Page = 'appearance' | 'island' | 'music' | 'assistant' | 'notifications' | 'clipboard' | 'screenshot' | 'lens' | 'launcher' | 'routines' | 'connect' | 'general' | 'developer' | 'about';
-type PageMeta = { id: Page; label: string; title: string; desc: string; icon: (p: SVGProps<SVGSVGElement>) => JSX.Element };
-/** The sidebar, in three groups. Each page gets one title and a one-line description in its header. */
-const GROUPS: Array<{ label: string; pages: PageMeta[] }> = [
-  {
-    label: 'Island',
-    pages: [
-      { id: 'appearance', label: 'Appearance', title: 'Appearance', desc: 'Theme, accent colour, shape and motion of the island and VEX windows.', icon: PaletteIcon },
-      { id: 'island', label: 'Island', title: 'Island', desc: 'Where the island sits, when it hides, and how it opens.', icon: IslandIcon },
-      { id: 'music', label: 'Music & lyrics', title: 'Music & lyrics', desc: 'What the island shows while something plays, and how lyrics are found and highlighted.', icon: MusicIcon },
-    ],
-  },
-  {
-    label: 'Features',
-    pages: [
-      { id: 'assistant', label: 'Assistant', title: 'Assistant', desc: 'The AI provider and model the assistant uses, and what it may see.', icon: SparkIcon },
-      { id: 'notifications', label: 'Notifications', title: 'Notifications', desc: 'Windows notifications on the island.', icon: BellIcon },
-      { id: 'clipboard', label: 'Clipboard', title: 'Clipboard', desc: 'History of what you copy, kept only on this PC.', icon: ClipboardIcon },
-      { id: 'screenshot', label: 'Screenshot', title: 'Screenshot', desc: 'Capture shortcut, where captures are saved, and what happens after.', icon: CameraIcon },
-      { id: 'lens', label: 'Lens', title: 'Lens', desc: 'Read, translate, identify and ask about a part of the screen.', icon: LensIcon },
-      { id: 'launcher', label: 'Launcher', title: 'Launcher', desc: 'The quick launcher: its shortcut and what it searches.', icon: SearchIcon },
-      { id: 'routines', label: 'Routines', title: 'Routines', desc: 'Open everything for a task at once, or let VEX do something when something happens.', icon: PlayIcon },
-      { id: 'connect', label: 'Phone', title: 'Phone (VEX Connect)', desc: 'Send files between this PC and your phone over your local network.', icon: PhoneIcon },
-    ],
-  },
-  {
-    label: 'System',
-    pages: [
-      { id: 'general', label: 'General', title: 'General', desc: 'Starting with Windows, and where VEX keeps your data.', icon: PowerIcon },
-      { id: 'developer', label: 'Developer', title: 'Developer', desc: 'Measurements and logs for checking how VEX performs on this PC.', icon: CodeIcon },
-      { id: 'about', label: 'About', title: 'About VEX', desc: 'Version and project information.', icon: InfoIcon },
-    ],
-  },
-];
-const PAGES = GROUPS.flatMap((g) => g.pages);
-const asPage = (id: string | null): Page | undefined => PAGES.find((p) => p.id === id)?.id;
 
 const KEEP_ALIVE_OPTIONS = [
   { value: '5m', label: '5 minutes' },
@@ -69,6 +35,11 @@ type Update = (p: SettingsPatch) => Promise<void>;
 
 export function SettingsApp() {
   const { settings, update, warnings } = useSettings();
+  const { notices, dismiss } = useNotices();
+  const [query, setQuery] = useState('');
+  const [target, setTarget] = useState<Setting | null>(null);
+  const main = useRef<HTMLElement>(null);
+  const box = useRef<HTMLInputElement>(null);
   const theme = useResolvedTheme(settings?.appearance.theme);
   const [page, setPage] = useState<Page>(() => asPage(new URLSearchParams(window.location.search).get('page')) ?? 'appearance');
   const backend = useBackend();
@@ -84,18 +55,57 @@ export function SettingsApp() {
   useWindowMaterial(settings?.appearance.windowMaterial, theme);
   const meta = PAGES.find((p) => p.id === page) ?? PAGES[0];
 
+  const open = (p: Page) => {
+    setPage(p);
+    main.current?.scrollTo({ top: 0 });
+  };
+  const go = (s: Setting) => {
+    open(s.page);
+    setTarget(s);
+  };
+  // Some pages finish loading a moment after they open, so look for the row until it is there.
+  useEffect(() => {
+    if (!target) return;
+    let tries = 0;
+    const id = window.setInterval(() => {
+      const row = [...(main.current?.querySelectorAll<HTMLElement>('.row') ?? [])].find((r) => r.dataset.row === target.label);
+      if (row) {
+        row.scrollIntoView({ block: 'center' });
+        row.classList.add('found');
+        window.setTimeout(() => row.classList.remove('found'), 1800);
+      }
+      if (row || ++tries > 12) {
+        window.clearInterval(id);
+        setTarget(null);
+      }
+    }, 60);
+    return () => window.clearInterval(id);
+  }, [target]);
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        box.current?.focus();
+        box.current?.select();
+      }
+    };
+    window.addEventListener('keydown', on);
+    return () => window.removeEventListener('keydown', on);
+  }, []);
+
   if (!settings) return null;
 
   return (
     <div className="settings" data-testid="settings">
       <aside>
         <h1 className="brand"><span className="brand-mark" aria-hidden /> VEX</h1>
-        <nav aria-label="Settings sections">
+        <SettingsSearch box={box} query={query} setQuery={setQuery} go={go} />
+        <nav aria-label="Settings sections" hidden={query.trim() !== ''}>
           {GROUPS.map((g) => (
             <div className="nav-group" key={g.label} role="group" aria-label={g.label}>
               <div className="nav-label">{g.label}</div>
               {g.pages.map((p) => (
-                <button key={p.id} data-active={page === p.id} aria-current={page === p.id ? 'page' : undefined} data-testid={`page-${p.id}`} onClick={() => setPage(p.id)}>
+                <button key={p.id} data-active={page === p.id} aria-current={page === p.id ? 'page' : undefined} data-testid={`page-${p.id}`} onClick={() => open(p.id)}>
                   <p.icon width={16} height={16} />
                   <span>{p.label}</span>
                 </button>
@@ -104,12 +114,18 @@ export function SettingsApp() {
           ))}
         </nav>
       </aside>
-      <main>
+      <main ref={main}>
         <header className="page-head" data-testid="page-head">
           <h2>{meta.title}</h2>
           <p className="page-desc">{meta.desc}</p>
         </header>
         {warnings.map((w) => <div key={w} className="warning" role="alert" data-testid="warning">{w}</div>)}
+        {notices.map((n) => (
+          <div key={n.id} className="warning" role="alert" data-testid="notice">
+            <span>{n.text}</span>
+            <button type="button" aria-label="Dismiss" title="Dismiss" onClick={() => dismiss(n.id)}><CrossIcon width={14} height={14} /></button>
+          </div>
+        ))}
         {page === 'appearance' && <AppearancePage s={settings} update={update} />}
         {page === 'island' && <IslandPage s={settings} update={update} />}
         {page === 'music' && <MusicPage s={settings} update={update} />}
@@ -122,9 +138,48 @@ export function SettingsApp() {
         {page === 'connect' && <ConnectPage s={settings} update={update} />}
         {page === 'notifications' && <NotificationsPage s={settings} update={update} />}
         {page === 'general' && <GeneralPage />}
+        {page === 'data' && <DataPage />}
         {page === 'developer' && <DeveloperPage s={settings} />}
         {page === 'about' && <AboutPage />}
       </main>
+    </div>
+  );
+}
+
+/** Finds a setting by its name or by what someone might call it, and goes to it. */
+function SettingsSearch({ box, query, setQuery, go }: { box: React.RefObject<HTMLInputElement | null>; query: string; setQuery(q: string): void; go(s: Setting): void }) {
+  const [at, setAt] = useState(0);
+  const title = (p: Page) => PAGES.find((x) => x.id === p)?.label ?? '';
+  const hits = findSettings(query, title);
+  useEffect(() => setAt(0), [query]);
+  const pick = (s: Setting | undefined) => s && go(s);
+  return (
+    <div className="find">
+      <label className="find-box">
+        <SearchIcon width={14} height={14} />
+        <input
+          ref={box} type="text" role="combobox" aria-expanded={hits.length > 0} aria-controls="find-list" aria-label="Find a setting" aria-activedescendant={hits[at] ? `find-${at}` : undefined}
+          placeholder="Find a setting" spellCheck={false} value={query} data-testid="find" onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault();
+              if (hits.length) setAt((i) => (i + (e.key === 'ArrowDown' ? 1 : hits.length - 1)) % hits.length);
+            } else if (e.key === 'Enter') pick(hits[at]);
+            else if (e.key === 'Escape') setQuery('');
+          }}
+        />
+      </label>
+      {query.trim() !== '' && (
+        <div id="find-list" role="listbox" aria-label="Settings found" className="find-list" data-testid="find-list">
+          {hits.map((s, i) => (
+            <div key={`${s.page} ${s.label}`} id={`find-${i}`} role="option" aria-selected={i === at} className="find-hit" onMouseMove={() => setAt(i)} onClick={() => pick(s)}>
+              <span>{s.label}</span>
+              <em>{title(s.page)}</em>
+            </div>
+          ))}
+          {hits.length === 0 && <p className="empty-note">No setting is called that.</p>}
+        </div>
+      )}
     </div>
   );
 }
@@ -194,7 +249,9 @@ function MusicPage({ s, update }: { s: Settings; update: Update }) {
       <Row label="Lyrics highlight" hint="Sweep: when the lyrics include word timing, the words light up as they are sung. Line: each line lights up as a whole. Lyrics that only have line timing always light up a whole line at a time.">
         <Segmented<Settings['music']['lyricsStyle']> label="Lyrics highlight" testId="lyrics-style" value={m.lyricsStyle} onChange={(v) => set({ lyricsStyle: v })} options={[{ value: 'letters', label: 'Sweep' }, { value: 'line', label: 'Line' }]} />
       </Row>
-      <Row label="Word-by-word highlighting" hint="With the Line style, still follow word timing when the lyrics include it."><Toggle label="Word-by-word highlighting" testId="karaoke" checked={m.karaoke} onChange={(v) => set({ karaoke: v })} /></Row>
+      {m.lyricsStyle === 'line' && (
+        <Row label="Word-by-word highlighting" hint="Still light up single words when the lyrics include word timing."><Toggle label="Word-by-word highlighting" testId="karaoke" checked={m.karaoke} onChange={(v) => set({ karaoke: v })} /></Row>
+      )}
       <Row label="Lyrics font" hint="Any font installed on this PC, with fallbacks separated by commas."><CommitText label="Lyrics font" testId="lyrics-font" width={260} value={m.lyricsFont} onCommit={(v) => set({ lyricsFont: v })} /></Row>
       <Row label="Lyrics size"><Slider label="Lyrics size" testId="lyrics-size" min={12} max={32} step={1} value={m.lyricsFontSize} format={(v) => `${v}px`} onChange={(v) => set({ lyricsFontSize: v })} /></Row>
       <Row label="Lyrics animation speed" hint="How quickly lines fade and scroll. It never changes when a line starts."><Slider label="Lyrics animation speed" testId="lyrics-speed" min={0.25} max={3} step={0.05} value={m.lyricsAnimationSpeed} format={(v) => `${v.toFixed(2)}×`} onChange={(v) => set({ lyricsAnimationSpeed: v })} /></Row>
@@ -411,16 +468,22 @@ function AboutPage() {
     <section>
       <Row label="Version"><span className="dim" data-testid="version">{version || '…'}</span></Row>
       <div className="section-note">
-        VEX is a free Dynamic Island for Windows: media controls with synced lyrics, Windows notifications, clipboard history, screenshots, widgets, a quick
-        launcher, an AI assistant (Ollama, OpenAI, Gemini, OpenRouter or Claude) and VEX Connect for sending files between this PC and your phone.
+        VEX is a free Dynamic Island for Windows. It shows what is playing with synced lyrics, your notifications, timers and file transfers, and brings a launcher that
+        searches everything, Lens for what is on the screen, clipboard history, screenshots, widgets, routines, an AI assistant of your choice, and VEX Connect for
+        sending files between this PC and your phone.
       </div>
       <h3>Privacy</h3>
       <p className="dim">
-        Settings are stored locally in your user profile and API keys in Windows Credential Manager. VEX uses the network only for optional things you turn on
-        or start yourself: the lyrics lookup on LRCLIB (song title, artist, album and length), the messages you send to the AI provider you choose (a local
-        Ollama keeps them on this PC), and VEX Connect on your own local network with phones you have paired. Web searches from the launcher open in your
-        browser.
+        Everything VEX keeps is on this PC, and keys are in Windows Credential Manager. There is no account and no tracking. VEX uses the network only for what you
+        turn on or start yourself:
       </p>
+      <ul className="dim plain">
+        <li>Lyrics: the song’s title, artist, album and length go to LRCLIB.</li>
+        <li>Assistant and Lens: what you ask, and the picture when you allow it, go to the AI provider you chose. A local Ollama keeps them on this PC.</li>
+        <li>Lens, Find on the web: the picture goes to Google Cloud Vision, with your own key.</li>
+        <li>VEX Connect: encrypted, on your own network, only with phones you have paired.</li>
+        <li>Web searches open in your browser.</li>
+      </ul>
       <h3>Independent</h3>
       <p className="dim">VEX is an independent project. It is not affiliated with Notchify, Fenn or any other app, and uses none of their code, names or artwork.</p>
     </section>

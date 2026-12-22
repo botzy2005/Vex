@@ -5,6 +5,7 @@
 mod ai;
 mod clipboard;
 mod connect;
+mod data;
 mod hub;
 #[cfg(windows)]
 mod display_windows;
@@ -31,6 +32,7 @@ mod procs_windows;
 mod sysmon;
 #[cfg(windows)]
 mod sysmon_windows;
+mod welcome;
 mod volume;
 #[cfg(windows)]
 mod volume_windows;
@@ -69,7 +71,7 @@ const SETTINGS: &str = "settings";
 
 pub struct AppState {
     pub(crate) settings: Mutex<Settings>,
-    store: SettingsStore,
+    saver: data::Saver,
     /// Logical size the UI last asked the island window to have.
     island_size: Mutex<(f64, f64)>,
     /// Offset (logical px) the island is being dragged to. Only while a drag is in progress; the saved
@@ -96,7 +98,6 @@ struct MonitorInfo {
 #[derive(Serialize)]
 struct UpdateResult {
     settings: Settings,
-    warnings: Vec<String>,
 }
 
 fn monitor_rects(app: &AppHandle) -> (Vec<MonitorRect>, usize) {
@@ -241,21 +242,21 @@ fn get_settings(state: State<AppState>) -> Settings {
 }
 
 #[tauri::command]
-fn update_settings(
-    app: AppHandle,
-    state: State<AppState>,
-    patch: Value,
-) -> Result<UpdateResult, String> {
-    let (next, old_shortcuts, old_notifications, old_clipboard, old_history, old_launcher) = {
+fn update_settings(app: AppHandle, state: State<AppState>, patch: Value) -> Result<UpdateResult, String> {
+    let next = state.settings.lock().unwrap().with_patch(&patch).map_err(|e| e.to_string())?;
+    apply_settings(&app, next.clone());
+    Ok(UpdateResult { settings: next })
+}
+
+/// Make these the settings in effect: save them, tell every service that something changed for it, and tell the windows.
+pub(crate) fn apply_settings(app: &AppHandle, next: Settings) {
+    let state = app.state::<AppState>();
+    let (old_shortcuts, old_notifications, old_clipboard, old_history, old_launcher) = {
         let current = state.settings.lock().unwrap();
-        let next = current.with_patch(&patch).map_err(|e| e.to_string())?;
-        (next, (current.island.hotkey.clone(), current.screenshot.hotkey.clone(), current.screenshot.hotkey_mode, current.launcher.hotkey.clone(), current.launcher.enabled, current.lens.hotkey.clone(), current.lens.enabled), current.notifications.clone(), current.clipboard.clone(), current.screenshot.history, current.launcher.clone())
+        ((current.island.hotkey.clone(), current.screenshot.hotkey.clone(), current.screenshot.hotkey_mode, current.launcher.hotkey.clone(), current.launcher.enabled, current.lens.hotkey.clone(), current.lens.enabled), current.notifications.clone(), current.clipboard.clone(), current.screenshot.history, current.launcher.clone())
     };
 
-    let mut warnings = Vec::new();
-    if let Err(e) = state.store.save(&next) {
-        warnings.push(format!("Settings could not be saved to disk: {e}"));
-    }
+    state.saver.save(next.clone());
     *state.settings.lock().unwrap() = next.clone();
 
     if next.notifications != old_notifications {
@@ -273,25 +274,21 @@ fn update_settings(
     if next.launcher != old_launcher {
         let handle = app.state::<launcher::LauncherHandle>();
         if next.launcher.apps && !old_launcher.apps {
-            handle.refresh_apps(&app);
+            handle.refresh_apps(app);
         }
         if next.launcher.files && (!old_launcher.files || next.launcher.file_folders != old_launcher.file_folders) {
-            handle.refresh_files(&app, &next.launcher);
+            handle.refresh_files(app, &next.launcher);
         }
     }
     if (next.island.hotkey.clone(), next.screenshot.hotkey.clone(), next.screenshot.hotkey_mode, next.launcher.hotkey.clone(), next.launcher.enabled, next.lens.hotkey.clone(), next.lens.enabled) != old_shortcuts {
-        warnings.extend(register_hotkeys(&app, &next));
+        data::shortcut_problems(app, register_hotkeys(app, &next));
     }
     if next.island.visibility != Visibility::Auto && std::mem::replace(&mut *state.island_hidden.lock().unwrap(), false) {
         // Switching to Always Visible while hidden brings the island back at once.
         let _ = app.emit("island-reveal", ());
     }
-    apply_island_geometry(&app);
+    apply_island_geometry(app);
     let _ = app.emit("settings-changed", &next);
-    Ok(UpdateResult {
-        settings: next,
-        warnings,
-    })
 }
 
 #[tauri::command]
@@ -646,16 +643,18 @@ pub fn run() {
             let dir = app.path().app_config_dir()?;
             let store = SettingsStore::new(dir.join("settings.json"));
             let loaded = store.load();
-            if loaded.recovered_from_corrupt {
-                eprintln!("vex: settings.json was unreadable; moved aside and defaults restored");
-            }
+            let new_here = welcome::is_new(loaded.first_run, &dir);
             let startup_settings = loaded.settings.clone();
             let shot_history = loaded.settings.screenshot.history;
             let notif_cfg = loaded.settings.notifications.clone();
             let clip_cfg = loaded.settings.clipboard.clone();
+            app.manage(data::Notices::default());
+            app.manage(data::Opened::default());
+            let told = app.handle().clone();
+            let saver = data::Saver::start(store, data::REST, move |failed| data::notice(&told, "save", failed.map(|e| format!("Your settings could not be saved: {e}"))));
             app.manage(AppState {
                 settings: Mutex::new(loaded.settings),
-                store,
+                saver,
                 island_size: Mutex::new((260.0, 60.0)),
                 island_drag: Mutex::new(None),
                 island_hidden: Mutex::new(false),
@@ -671,9 +670,6 @@ pub fn run() {
             app.manage(clipboard::start(app.handle().clone(), clip_cfg, dir.join("clipboard")));
 
             let chats = vex_core::chat::ChatStore::load(dir.join("chats.json"));
-            if chats.recovered_from_corrupt {
-                eprintln!("vex: chats.json was unreadable; it was moved aside");
-            }
             app.manage(std::sync::Arc::new(ai::AiService::production(chats)));
 
             app.manage(lens::Lens::default());
@@ -694,8 +690,17 @@ pub fn run() {
 
             app.manage(routines::Routines::start(app.handle(), dir.clone()));
 
-            for w in register_hotkeys(app.handle(), &startup_settings) {
-                eprintln!("vex: {w}");
+            data::shortcut_problems(app.handle(), register_hotkeys(app.handle(), &startup_settings));
+            data::report_start(app.handle());
+            if new_here {
+                let app = app.handle().clone();
+                std::thread::spawn(move || {
+                    // The island first: the introduction points at it.
+                    std::thread::sleep(std::time::Duration::from_millis(900));
+                    if let Err(e) = welcome::open(&app) {
+                        eprintln!("vex: the introduction could not be shown: {e}");
+                    }
+                });
             }
 
             // Tray menu: the island has no taskbar button, so this is the
@@ -791,6 +796,11 @@ pub fn run() {
                     apply_island_geometry(window.app_handle());
                 }
             }
+            if window.label() == welcome::WELCOME {
+                if let tauri::WindowEvent::Destroyed = event {
+                    welcome::seen(window.app_handle());
+                }
+            }
             // Nothing of what was looked at outlives the Lens window.
             if window.label() == lens::LENS {
                 if let tauri::WindowEvent::Destroyed = event {
@@ -816,6 +826,15 @@ pub fn run() {
             startup::startup_set,
             startup::app_info,
             startup::app_open_data_dir,
+            welcome::welcome_open,
+            welcome::welcome_done,
+            data::notices_get,
+            data::notice_dismiss,
+            data::backup_save,
+            data::backup_open,
+            data::backup_restore,
+            data::backup_undo_info,
+            data::backup_undo,
             quit_app,
             media_get_state,
             sysmon_sample,
@@ -949,8 +968,13 @@ pub fn run() {
             ai::launcher_ai_info,
             ai::launcher_ai_send,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running VEX");
+        .build(tauri::generate_context!())
+        .expect("error while running VEX")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                app.state::<AppState>().saver.finish();
+            }
+        });
 }
 
 #[cfg(test)]

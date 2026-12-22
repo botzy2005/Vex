@@ -1,7 +1,7 @@
 //! The capture history. The latest capture is always available (the island offers to edit, copy or
 //! save it); how many earlier ones are kept, and where, follows the user's preference.
 
-use crate::settings::ShotHistory;
+use crate::{jsonfile, settings::ShotHistory};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::{Deserialize, Serialize};
 use std::{fs, io, path::PathBuf};
@@ -83,8 +83,7 @@ impl History {
             self.wipe_disk();
             return;
         }
-        let Ok(text) = fs::read_to_string(self.index_path()) else { return };
-        let Ok(index) = serde_json::from_str::<Index>(&text) else { return };
+        let Some(index) = jsonfile::load::<Index>(&self.index_path()).0 else { return };
         for r in index.items {
             if self.png_path(r.id).is_file() {
                 self.next_id = self.next_id.max(r.id + 1);
@@ -101,10 +100,7 @@ impl History {
     fn save_index(&self) -> io::Result<()> {
         fs::create_dir_all(&self.dir)?;
         let rows = self.items.iter().map(|s| Row { id: s.view.id, ts_ms: s.view.ts_ms, width: s.view.width, height: s.view.height, bytes: s.view.bytes, thumb: s.view.thumb.clone() }).collect();
-        let json = serde_json::to_string(&Index { version: 1, items: rows }).map_err(io::Error::other)?;
-        let tmp = self.dir.join("index.json.tmp");
-        fs::write(&tmp, json)?;
-        fs::rename(&tmp, self.index_path())
+        jsonfile::save_without_copy(&self.index_path(), &Index { version: 1, items: rows })
     }
 
     fn forget_file(&self, id: u64) {

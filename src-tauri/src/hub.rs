@@ -72,15 +72,9 @@ impl HubHandle {
     pub fn start(app: &AppHandle, dir: PathBuf) -> Self {
         let catalog = Catalog::builtin();
         let layout_path = dir.join("hub.json");
-        let (layout, recovered) = hub::load_layout(&layout_path, &catalog);
-        if recovered {
-            eprintln!("vex: hub.json was unreadable; it was moved aside and the default layout restored");
-        }
+        let (layout, _) = hub::load_layout(&layout_path, &catalog);
         let timers_path = dir.join("timers.json");
-        let (loaded, recovered) = jsonfile::load::<Timers>(&timers_path);
-        if recovered {
-            eprintln!("vex: timers.json was unreadable; it was moved aside");
-        }
+        let (loaded, _) = jsonfile::load::<Timers>(&timers_path);
         let mut timers = loaded.unwrap_or_default();
         timers.sanitize();
         let handle = Self {
@@ -154,6 +148,52 @@ impl HubHandle {
     /// (kind, title) of every widget.
     pub fn widgets(&self) -> Vec<(String, String)> {
         self.inner.catalog.widgets.iter().map(|w| (w.id.clone(), w.title.clone())).collect()
+    }
+
+    pub fn catalog(&self) -> &Catalog {
+        &self.inner.catalog
+    }
+
+    /// The layout and every widget's document, for a backup.
+    pub fn export(&self) -> Result<vex_core::backup::Widgets, String> {
+        let _guard = lock(&self.inner.data);
+        let mut data = BTreeMap::new();
+        for w in &self.inner.catalog.widgets {
+            let v = hub::read_data(&self.inner.data_dir, &self.inner.catalog, &w.id)?;
+            if !v.is_null() {
+                data.insert(w.id.clone(), v);
+            }
+        }
+        Ok(vex_core::backup::Widgets { layout: lock(&self.inner.layout).clone(), data })
+    }
+
+    /// Put a backup's widgets in place. An open Hub is closed first: its widgets hold what is on screen and save it
+    /// when they go, which must happen before, not after.
+    pub fn import(&self, app: &AppHandle, w: vex_core::backup::Widgets) -> Result<(), String> {
+        if let Some(open) = app.get_webview_window(HUB) {
+            let _ = open.close();
+            let mut left = 40;
+            while app.get_webview_window(HUB).is_some() && left > 0 {
+                std::thread::sleep(Duration::from_millis(50));
+                left -= 1;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        {
+            let _guard = lock(&self.inner.data);
+            for (kind, value) in &w.data {
+                hub::write_data(&self.inner.data_dir, &self.inner.catalog, kind, value)?;
+            }
+        }
+        self.set_layout(app, w.layout).map(|_| ())
+    }
+
+    fn set_layout(&self, app: &AppHandle, mut layout: Layout) -> Result<Layout, String> {
+        layout.sanitize(&self.inner.catalog);
+        jsonfile::save(&self.inner.layout_path, &layout).map_err(|_| "Could not save the dashboard layout.".to_string())?;
+        *lock(&self.inner.layout) = layout.clone();
+        let _ = app.emit("hub-changed", &layout);
+        Ok(layout)
     }
 
     /// Show one line on the island for a moment (routines). It has its own place, so no widget's status is lost.
@@ -264,12 +304,8 @@ pub fn hub_layout(h: State<HubHandle>) -> Layout {
 }
 
 #[tauri::command]
-pub fn hub_save_layout(app: AppHandle, h: State<HubHandle>, mut layout: Layout) -> Result<Layout, String> {
-    layout.sanitize(&h.inner.catalog);
-    jsonfile::save(&h.inner.layout_path, &layout).map_err(|_| "Could not save the dashboard layout.".to_string())?;
-    *lock(&h.inner.layout) = layout.clone();
-    let _ = app.emit("hub-changed", &layout);
-    Ok(layout)
+pub fn hub_save_layout(app: AppHandle, h: State<HubHandle>, layout: Layout) -> Result<Layout, String> {
+    h.set_layout(&app, layout)
 }
 
 #[tauri::command]

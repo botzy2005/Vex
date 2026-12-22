@@ -56,8 +56,13 @@ with sync_playwright() as p:
         expect(T("startup-note")).to_contain_text("Only available on Windows")
     check("a failure is shown and the switch stays truthful; unsupported is disabled", failure_and_unsupported)
 
+    def introduction():
+        show(); T("open-welcome").click(); pg.wait_for_timeout(50)
+        assert H("data.calls")[-1] == {"do": "welcome"}
+    check("the introduction can be shown again", introduction)
+
     def data_and_version():
-        show()
+        T("page-data").click()
         expect(T("data-dir")).to_contain_text("com.vex.desktop")
         T("open-data").click(); pg.wait_for_timeout(50)
         assert H("dataDirOpens") == 1

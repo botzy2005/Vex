@@ -131,7 +131,8 @@ const PAGES: &[(&str, &str, &str)] = &[
     ("launcher", "Launcher", "search settings|search engine|index folders"),
     ("routines", "Routines", "automations|automation|workspaces|new routine"),
     ("connect", "Phone", "phone settings|android"),
-    ("general", "General", "start vex with windows|vex data folder"),
+    ("general", "General", "start vex with windows|introduction|welcome"),
+    ("data", "Data and backup", "backup|back up vex|restore|export settings|import settings|vex data folder"),
     ("about", "About VEX", "version|vex version"),
 ];
 

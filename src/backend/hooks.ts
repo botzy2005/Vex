@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { Backend, Unsub } from './backend';
 import { hasNull, mergeSettings } from '../shared/merge';
-import type { AssistantState, MediaState, Settings, SettingsPatch } from '../shared/types';
+import type { AssistantState, MediaState, Notice, Settings, SettingsPatch } from '../shared/types';
 
 export const BackendContext = createContext<Backend | null>(null);
 
@@ -44,7 +44,7 @@ export function useSettings() {
       try {
         const r = await backend.updateSettings(patch);
         setSettings(r.settings);
-        setWarnings(r.warnings);
+        setWarnings([]);
       } catch (e) {
         setWarnings([String(e)]);
         setSettings(await backend.getSettings());
@@ -54,6 +54,17 @@ export function useSettings() {
   );
 
   return { settings, update, warnings };
+}
+
+/** Problems worth telling (damaged files, taken shortcuts), and a way to take one away. */
+export function useNotices() {
+  const backend = useBackend();
+  const [notices, setNotices] = useState<Notice[]>([]);
+  useEffect(() => {
+    backend.notices().then(setNotices).catch(() => {});
+  }, [backend]);
+  useSubscription<Notice[]>((cb) => backend.onNotices(cb), setNotices);
+  return { notices, dismiss: (id: string) => void backend.noticeDismiss(id) };
 }
 
 export function useMedia(): MediaState {

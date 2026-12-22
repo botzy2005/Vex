@@ -34,7 +34,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn local_stamp() -> vex_core::screenshot::Stamp {
+pub(crate) fn local_stamp() -> vex_core::screenshot::Stamp {
     #[cfg(windows)]
     return crate::screenshot_windows::local_stamp();
     #[cfg(not(windows))]
@@ -66,10 +66,7 @@ fn look(needs: Needs, since: Instant) -> Now {
 impl Routines {
     pub fn start(app: &AppHandle, dir: PathBuf) -> Self {
         let path = dir.join("routines.json");
-        let (book, recovered) = jsonfile::load::<Book>(&path);
-        if recovered {
-            eprintln!("vex: routines.json was unreadable; it was moved aside");
-        }
+        let (book, _) = jsonfile::load::<Book>(&path);
         let me = Self { inner: Arc::new(Inner { path, book: Mutex::new(book.unwrap_or_default().repaired()), changed: Condvar::new() }) };
         let (watch, app) = (me.clone(), app.clone());
         if let Err(e) = std::thread::Builder::new().name("vex-routines".into()).spawn(move || watch.watch(&app)) {
@@ -107,6 +104,18 @@ impl Routines {
 
     pub fn entries(&self) -> Vec<RoutineEntry> {
         lock(&self.inner.book).routines.iter().map(|r| RoutineEntry { id: r.id.clone(), name: r.name.clone(), steps: r.steps.len() }).collect()
+    }
+
+    pub fn export(&self) -> Vec<Routine> {
+        lock(&self.inner.book).routines.clone()
+    }
+
+    /// Put a backup's routines in place of the ones here. The list of past runs stays.
+    pub fn import(&self, app: &AppHandle, routines: Vec<Routine>) -> Result<(), String> {
+        self.edit(app, |b| {
+            *b = Book { routines, log: std::mem::take(&mut b.log) }.repaired();
+            Ok(())
+        })
     }
 
     fn edit<T>(&self, app: &AppHandle, f: impl FnOnce(&mut Book) -> Result<T, String>) -> Result<T, String> {

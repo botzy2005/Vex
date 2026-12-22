@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useBackend } from '../backend/hooks';
-import type { AppInfo, StartupState } from '../shared/types';
+import type { StartupState } from '../shared/types';
 import { Row, Toggle } from './controls';
 
 const NOTE: Partial<Record<StartupState, string>> = {
@@ -11,7 +11,6 @@ const NOTE: Partial<Record<StartupState, string>> = {
 export function GeneralPage() {
   const backend = useBackend();
   const [startup, setStartup] = useState<StartupState | null>(null);
-  const [info, setInfo] = useState<AppInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const fail = (e: unknown) => setError(String(e instanceof Error ? e.message : e));
 
@@ -20,7 +19,6 @@ export function GeneralPage() {
   }, [backend]);
   useEffect(() => {
     read();
-    backend.appInfo().then(setInfo).catch(() => setInfo(null));
     // The user may have just changed it in Task Manager, so look again when this window comes back.
     window.addEventListener('focus', read);
     return () => window.removeEventListener('focus', read);
@@ -45,10 +43,9 @@ export function GeneralPage() {
       ) : (
         startup && NOTE[startup] && <div className="status-line" role="status" data-testid="startup-note">{NOTE[startup]}</div>
       )}
-      <Row label="Your data" hint="Settings, notes, timers, chats and saved history live in this folder on this PC. API keys are not in it; Windows Credential Manager keeps those.">
-        <button type="button" className="btn" data-testid="open-data" onClick={() => void backend.appOpenDataDir().catch(fail)}>Open folder</button>
+      <Row label="Introduction" hint="The short tour from the first start: how it looks, what is on, and the shortcuts.">
+        <button type="button" className="btn" data-testid="open-welcome" onClick={() => void backend.welcomeOpen().catch(fail)}>Show it again</button>
       </Row>
-      {info?.dataDir && <div className="status-line" data-testid="data-dir">{info.dataDir}</div>}
     </section>
   );
 }

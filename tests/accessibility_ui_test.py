@@ -38,7 +38,7 @@ with sync_playwright() as p:
         # settings pages
         ctx = b.new_context(viewport={"width": 1000, "height": 700}); ctx.add_init_script(seed(settings)); pg = ctx.new_page()
         pg.goto(BASE + "/settings.html"); pg.wait_for_selector('[data-testid="settings"]')
-        for page in ["appearance", "island", "music", "assistant", "notifications", "clipboard", "screenshot", "lens", "launcher", "routines", "connect", "general", "developer", "about"]:
+        for page in ["appearance", "island", "music", "assistant", "notifications", "clipboard", "screenshot", "lens", "launcher", "routines", "connect", "general", "data", "developer", "about"]:
             pg.locator(f'[data-testid="page-{page}"]').click(); pg.wait_for_timeout(250); run(pg, f"{theme}/settings/{page}")
             if page == "routines":
                 pg.locator('[data-testid="rt-new"]').click()
@@ -51,6 +51,8 @@ with sync_playwright() as p:
                 pg.evaluate("()=>{window.__harness.launcher.reset();window.__harness.launcher.emitOpen();}"); pg.wait_for_timeout(300)
                 run(pg, f"{theme}/launcher/empty"); pg.locator('[data-testid="lx-input"]').type("co", delay=5); pg.wait_for_timeout(500)
             run(pg, f"{theme}/{name}")
+        pg.goto(BASE + "/welcome.html"); pg.wait_for_selector('[data-testid="welcome"]'); pg.wait_for_timeout(2700); run(pg, f"{theme}/welcome/0")
+        for i in range(1, 5): pg.locator('[data-testid="wl-next"]').click(); pg.wait_for_timeout(500); run(pg, f"{theme}/welcome/{i}")
         # Lens: with an answer, then a QR code and the question whether the picture may be sent
         pg.goto(BASE + "/lens.html"); pg.wait_for_selector('[data-testid="lens-text"]')
         pg.locator('[data-testid="lens-identify"]').click(); pg.wait_for_selector('[data-testid="lens-answer"]'); pg.wait_for_timeout(400); run(pg, f"{theme}/lens/answer")
@@ -80,6 +82,6 @@ with sync_playwright() as p:
 
 for name in sorted(out):
     check(f"{name}: no serious or critical accessibility violations", lambda name=name: (_ for _ in ()).throw(AssertionError(json.dumps(out[name]))) if out[name] else None)
-check("audited every surface", lambda: None if len(out) == 60 else (_ for _ in ()).throw(AssertionError(len(out))))
+check("audited every surface", lambda: None if len(out) == 72 else (_ for _ in ()).throw(AssertionError(len(out))))
 print(f"{sum(results)}/{len(results)} accessibility checks passed")
 sys.exit(0 if all(results) else 1)

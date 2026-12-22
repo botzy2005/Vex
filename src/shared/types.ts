@@ -154,7 +154,20 @@ export type SettingsPatch = DeepPartial<Settings>;
 
 export interface UpdateResult {
   settings: Settings;
-  warnings: string[];
+}
+
+/** A problem the user should hear about (a damaged file, a shortcut another app has, settings that cannot be saved). */
+export interface Notice {
+  id: string;
+  text: string;
+}
+
+export type BackupPart = 'settings' | 'widgets' | 'routines' | 'launcher' | 'chats';
+
+/** What a backup file that was opened and checked holds. */
+export interface BackupContents {
+  createdMs: number;
+  parts: Array<{ part: BackupPart; detail: string; notes: string[] }>;
 }
 
 export interface MonitorInfo {

@@ -46,6 +46,7 @@ import type {
 } from '../shared/types';
 import type { Backend, Unsub } from './backend';
 import { createTestLens, type LensHarness } from './test_lens';
+import { createTestData, type DataHarness } from './test_data';
 import { createTestLauncher, type LauncherHarness } from './test_launcher';
 import { createTestConnect, type ConnectHarness } from './test_connect';
 import { chimeListeners } from '../shared/chime';
@@ -153,6 +154,7 @@ export interface Harness {
   setShotText(text: string): void;
   /** Quick Launcher stand-in (fixture apps and files, run log, scripted AI). */
   lens: LensHarness;
+  data: DataHarness;
   launcher: LauncherHarness;
   /** VEX Connect stand-in (play the phone: scan, answer the code, connect). */
   connect: ConnectHarness;
@@ -575,8 +577,10 @@ export function createTestBackend(): Backend {
   const connect = createTestConnect(() => settings);
 
   const lens = createTestLens(() => settings);
+  const data = createTestData();
   const harness: Harness = {
     lens: lens.harness,
+    data: data.harness,
     launcher: launcher.harness,
     connect: connect.harness,
     hub: hub.harness,
@@ -786,7 +790,7 @@ export function createTestBackend(): Backend {
     }
     reconfigureN();
     reconfigureClip();
-    return { settings, warnings: [] as string[] };
+    return { settings };
   }
   harness.patchSettings = async (p) => void (await applyPatch(p));
 
@@ -1170,6 +1174,7 @@ export function createTestBackend(): Backend {
       channel.postMessage(s);
     },
     onAssistantState: (cb) => sub(assistantSubs, cb),
+    ...data.backend,
     ...hub.api,
     ...connect.api,
     ...(lens.api as Pick<Backend, Extract<keyof Backend, `lens${string}` | `onLens${string}` | 'onAssistantOpen'>>),

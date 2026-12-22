@@ -1,8 +1,8 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { type CSSProperties, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
 export function Row({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return (
-    <div className="row">
+    <div className="row" data-row={label}>
       <div className="row-text">
         <div className="row-label">{label}</div>
         {hint && <div className="row-hint">{hint}</div>}
@@ -20,12 +20,15 @@ export function Toggle({ checked, onChange, label, testId, disabled }: { checked
   );
 }
 
+/** How much of the track lies before the thumb. */
+export const fill = (value: number, min: number, max: number) => ({ '--at': `${((Math.min(max, Math.max(min, value)) - min) / (max - min || 1)) * 100}%` }) as CSSProperties;
+
 export function Slider({
   value, min, max, step, onChange, format, label, testId, disabled,
 }: { disabled?: boolean; value: number; min: number; max: number; step: number; onChange(v: number): void; format?: (v: number) => string; label: string; testId?: string }) {
   return (
     <div className="slider">
-      <input type="range" aria-label={label} min={min} max={max} step={step} value={value} data-testid={testId} disabled={disabled} onChange={(e) => onChange(Number(e.target.value))} />
+      <input type="range" aria-label={label} min={min} max={max} step={step} value={value} data-testid={testId} disabled={disabled} style={fill(value, min, max)} onChange={(e) => onChange(Number(e.target.value))} />
       <span className="slider-val">{format ? format(value) : value}</span>
     </div>
   );

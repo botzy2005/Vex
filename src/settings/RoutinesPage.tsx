@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useBackend, useSubscription } from '../backend/hooks';
 import type { Routine, RoutineBook, RoutineChoices, RoutineStep } from '../shared/types';
-import { Row, Select, Toggle } from './controls';
+import { fill, Row, Select, Toggle } from './controls';
 import { blank, dayName, DAYS, describeStep, describeTrigger, fromClock, newStep, newTrigger, runResult, stepName, STEPS, toClock, TRIGGERS, type StepType } from './routines';
 
 const message = (e: unknown) => String(e instanceof Error ? e.message : e);
@@ -256,7 +256,7 @@ function Fields({ step: s, choices, onChange, onError }: { step: RoutineStep; ch
     case 'volume':
       return (
         <>
-          <input type="range" min={0} max={100} step={5} aria-label="Volume" data-testid="rt-volume" value={s.percent} onChange={(e) => onChange({ ...s, percent: Number(e.target.value) })} />
+          <input type="range" min={0} max={100} step={5} aria-label="Volume" data-testid="rt-volume" style={fill(s.percent, 0, 100)} value={s.percent} onChange={(e) => onChange({ ...s, percent: Number(e.target.value) })} />
           <span className="slider-val">{s.percent}%</span>
         </>
       );

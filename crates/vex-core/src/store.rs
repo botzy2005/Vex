@@ -1,7 +1,8 @@
-//! Settings persistence: atomic writes and recovery from a corrupt file.
+//! Settings persistence: safe writes (see `jsonfile`) and as much as can be saved of a damaged file.
 
-use crate::settings::Settings;
-use std::{fs, io, path::PathBuf};
+use crate::{jsonfile, settings::Settings};
+use serde_json::{json, Value};
+use std::{io, path::PathBuf};
 
 pub struct SettingsStore {
     path: PathBuf,
@@ -12,6 +13,31 @@ pub struct LoadOutcome {
     pub settings: Settings,
     /// True when an existing file could not be parsed and was moved aside.
     pub recovered_from_corrupt: bool,
+    /// There was no settings file: VEX runs here for the first time.
+    pub first_run: bool,
+}
+
+/// Settings from a file. One value this version does not know (a file from a newer VEX, or edited by hand) costs that
+/// value only, not everything else.
+pub fn parse(text: &str) -> Option<Settings> {
+    let mut s = match serde_json::from_str::<Settings>(text) {
+        Ok(s) => s,
+        Err(_) => {
+            let Ok(Value::Object(sections)) = serde_json::from_str::<Value>(text) else { return None };
+            let mut s = Settings::default();
+            for (section, values) in &sections {
+                let Value::Object(fields) = values else { continue };
+                for (name, value) in fields {
+                    if let Ok(next) = s.with_patch(&json!({ section.as_str(): { name.as_str(): value } })) {
+                        s = next;
+                    }
+                }
+            }
+            s
+        }
+    };
+    s.sanitize();
+    Some(s)
 }
 
 impl SettingsStore {
@@ -24,64 +50,51 @@ impl SettingsStore {
     }
 
     pub fn load(&self) -> LoadOutcome {
-        let text = match fs::read_to_string(&self.path) {
-            Ok(t) => t,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                return LoadOutcome {
-                    settings: Settings::default(),
-                    recovered_from_corrupt: false,
-                }
-            }
-            Err(_) => return self.recover(),
-        };
-        match serde_json::from_str::<Settings>(&text) {
-            Ok(mut s) => {
-                s.sanitize();
-                LoadOutcome {
-                    settings: s,
-                    recovered_from_corrupt: false,
-                }
-            }
-            Err(_) => self.recover(),
-        }
+        let (found, damaged) = jsonfile::load_with(&self.path, parse);
+        LoadOutcome { first_run: found.is_none() && !damaged, settings: found.unwrap_or_default(), recovered_from_corrupt: damaged }
     }
 
-    fn recover(&self) -> LoadOutcome {
-        let mut aside = self.path.clone().into_os_string();
-        aside.push(".corrupt");
-        let _ = fs::rename(&self.path, PathBuf::from(aside));
-        LoadOutcome {
-            settings: Settings::default(),
-            recovered_from_corrupt: true,
-        }
-    }
-
-    /// Write to a temp file then rename, so a crash mid-write can never leave
-    /// a half-written settings file behind.
     pub fn save(&self, settings: &Settings) -> io::Result<()> {
-        if let Some(dir) = self.path.parent() {
-            fs::create_dir_all(dir)?;
-        }
-        let mut tmp = self.path.clone().into_os_string();
-        tmp.push(".tmp");
-        let tmp = PathBuf::from(tmp);
-        let json = serde_json::to_string_pretty(settings).map_err(io::Error::other)?;
-        fs::write(&tmp, json)?;
-        fs::rename(&tmp, &self.path)
+        jsonfile::save(&self.path, settings)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use std::fs;
 
     #[test]
     fn missing_file_yields_defaults() {
         let dir = tempfile::tempdir().unwrap();
         let out = SettingsStore::new(dir.path().join("settings.json")).load();
         assert_eq!(out.settings, Settings::default());
-        assert!(!out.recovered_from_corrupt);
+        assert!(!out.recovered_from_corrupt && out.first_run);
+    }
+
+    #[test]
+    fn one_unknown_value_does_not_cost_the_others() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        fs::write(&path, r#"{"appearance":{"theme":"from-the-future","sizeScale":1.2},"island":{"offsetX":-40},"later":{"a":1}}"#).unwrap();
+        let out = SettingsStore::new(path.clone()).load();
+        assert_eq!((out.settings.appearance.theme, out.settings.island.offset_x), (Settings::default().appearance.theme, -40));
+        assert_eq!(out.settings.appearance.size_scale, 1.2);
+        assert!(!out.recovered_from_corrupt && !out.first_run && path.exists());
+    }
+
+    #[test]
+    fn a_damaged_file_falls_back_to_the_settings_before_the_last_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let store = SettingsStore::new(path.clone());
+        let one = Settings::default().with_patch(&json!({"island": {"offsetX": 10}})).unwrap();
+        store.save(&one).unwrap();
+        store.save(&one.with_patch(&json!({"island": {"offsetX": 20}})).unwrap()).unwrap();
+        fs::write(&path, [0u8; 9]).unwrap();
+        let out = store.load();
+        assert!(out.recovered_from_corrupt && !out.first_run);
+        assert_eq!(out.settings, one);
     }
 
     #[test]

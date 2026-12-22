@@ -2,9 +2,10 @@
 //! recovered (not crashed on) when the file is corrupt. Search history is never sent anywhere.
 
 use serde::{Deserialize, Serialize};
-use std::{fs, io, path::Path};
+use std::{io, path::Path};
 
 use super::AppKind;
+use crate::jsonfile;
 
 pub const MAX_PINS: usize = 30;
 pub const MAX_RECENTS: usize = 20;
@@ -120,33 +121,16 @@ impl LauncherState {
     }
 }
 
-/// Load the state. A missing file is an empty state; an unreadable one is moved aside.
+/// Load the state. A missing file is an empty state; a damaged one is moved aside.
 pub fn load(path: &Path) -> LauncherState {
-    match fs::read_to_string(path) {
-        Ok(text) => match serde_json::from_str::<LauncherState>(&text) {
-            Ok(mut s) => {
-                s.sanitize();
-                s
-            }
-            Err(_) => {
-                let mut aside = path.as_os_str().to_owned();
-                aside.push(".corrupt");
-                let _ = fs::rename(path, aside);
-                LauncherState::default()
-            }
-        },
-        Err(_) => LauncherState::default(),
-    }
+    let mut s = jsonfile::load::<LauncherState>(path).0.unwrap_or_default();
+    s.sanitize();
+    s
 }
 
+/// No copy of the version before, because "Clear history" has to clear it.
 pub fn save(path: &Path, state: &LauncherState) -> io::Result<()> {
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)?;
-    }
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
-    fs::write(&tmp, serde_json::to_vec_pretty(state).map_err(io::Error::other)?)?;
-    fs::rename(&tmp, path)
+    jsonfile::save_without_copy(path, state)
 }
 
 #[cfg(test)]

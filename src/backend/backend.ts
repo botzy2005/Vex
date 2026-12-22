@@ -47,6 +47,9 @@ import type {
   WidgetDef,
   TransportCommand,
   UpdateResult,
+  Notice,
+  BackupPart,
+  BackupContents,
   AppInfo,
   StartupState,
   SysSnapshot,
@@ -99,6 +102,23 @@ export interface Backend {
   appInfo(): Promise<AppInfo>;
   /** Show VEX's own data folder in Explorer. */
   appOpenDataDir(): Promise<void>;
+  /** Problems worth telling, until they are dismissed or solved. */
+  notices(): Promise<Notice[]>;
+  noticeDismiss(id: string): Promise<void>;
+  onNotices(cb: (n: Notice[]) => void): Promise<Unsub>;
+  /** Ask where and write a backup. Null when the user closed the dialog, else where it was saved. */
+  backupSave(parts: BackupPart[]): Promise<string | null>;
+  /** Ask for a file and check it. Nothing changes until `backupRestore`. */
+  backupOpen(): Promise<BackupContents | null>;
+  /** Restore parts of the opened backup; resolves with what did not work. What was here is kept for `backupUndo`. */
+  backupRestore(parts: BackupPart[]): Promise<string[]>;
+  /** When the last restore was, if it can still be undone. */
+  backupUndoInfo(): Promise<number | null>;
+  backupUndo(): Promise<string[]>;
+  /** The introduction from the first start. */
+  welcomeOpen(): Promise<void>;
+  /** Close it, optionally going on to a page of Settings. */
+  welcomeDone(page: string | null): Promise<void>;
   quit(): Promise<void>;
   onIslandToggle(cb: () => void): Promise<Unsub>;
 

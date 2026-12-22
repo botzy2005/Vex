@@ -5,6 +5,7 @@
 //! persistence, and the monitor/DPI placement math for the island window.
 
 pub mod ai;
+pub mod backup;
 pub mod chat;
 pub mod clipboard;
 pub mod connect;

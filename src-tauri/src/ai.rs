@@ -604,6 +604,16 @@ impl AiService {
         self.secrets.as_ref()
     }
 
+    pub fn chats_export(&self) -> Result<Vec<Conversation>, String> {
+        Ok(self.chats.lock().map_err(|_| "busy")?.kept())
+    }
+
+    pub fn chats_import(&self, chats: Vec<Conversation>) -> Result<(), String> {
+        let mut c = self.chats.lock().map_err(|_| "busy")?;
+        c.replace(chats);
+        c.save().map_err(|e| format!("The chats could not be saved: {e}"))
+    }
+
     pub fn chat_clear_all(&self) -> Result<(), String> {
         let mut c = self.chats.lock().map_err(|_| "busy")?;
         c.clear_all();

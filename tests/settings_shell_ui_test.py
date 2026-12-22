@@ -7,7 +7,7 @@ import sys
 from playwright.sync_api import sync_playwright, expect
 
 BASE = "http://localhost:1420"
-PAGES = ["appearance", "island", "music", "assistant", "notifications", "clipboard", "screenshot", "lens", "launcher", "routines", "connect", "general", "developer", "about"]
+PAGES = ["appearance", "island", "music", "assistant", "notifications", "clipboard", "screenshot", "lens", "launcher", "routines", "connect", "general", "data", "developer", "about"]
 results = []
 
 
@@ -47,6 +47,51 @@ with sync_playwright() as p:
         T("page-island").click(); pg.wait_for_timeout(200)
         assert T("page-island").get_attribute("aria-current") == "page" and T("page-appearance").get_attribute("aria-current") is None
     check("sidebar: three labelled groups, an icon per page, the current page marked", sidebar)
+
+    def every_setting_can_be_found():
+        """The search list has every setting a page can show, and nothing that no page shows."""
+        listed = pg.evaluate("async () => (await import('/src/settings/settingsIndex.ts')).SETTINGS.map(s => s.page + ' | ' + s.label)")
+        assert len(listed) == len(set(listed)), "a setting is listed twice"
+        shown = set()
+        def rows(page):
+            T(f"page-{page}").click(); pg.wait_for_timeout(120)
+            shown.update(f"{page} | {x}" for x in pg.eval_on_selector_all("main .row", "els => els.map(e => e.dataset.row)"))
+        for name in PAGES:
+            rows(name)
+        # rows that depend on another setting
+        for patch, page in [("{island:{visibility:'auto'}}", "island"), ("{music:{lyricsStyle:'line'}}", "music"), ("{ai:{provider:'openai'}}", "assistant"),
+                            ("{ai:{provider:'openai-compatible'}}", "assistant"), ("{lens:{webMatches:true}}", "lens")]:
+            pg.evaluate(f"() => window.__harness.patchSettings({patch})"); rows(page)
+        pg.evaluate("() => window.__harness.patchSettings({island:null, music:null, ai:null, lens:null})")
+        missing, gone = shown - set(listed), set(listed) - shown
+        assert not missing and not gone, f"not in the search list: {sorted(missing)}; not on any page: {sorted(gone)}"
+    check("search: knows every setting on every page", every_setting_can_be_found)
+
+    def find_and_go():
+        pg.keyboard.press("Control+f")
+        assert T("find").evaluate("e => e === document.activeElement")
+        T("find").fill("password copy")
+        assert "No setting" in T("find-list").inner_text()
+        T("find").fill("hotkey")
+        hits = pg.locator(".find-hit")
+        assert hits.count() >= 4, hits.count()
+        T("find").fill("opacity")
+        T("find").press("Enter")
+        row = pg.locator('.row[data-row="Glass opacity"]')
+        expect(row).to_have_class(re.compile("found")); expect(row).to_be_in_viewport()
+        T("find").fill("clear"); T("find").press("ArrowDown"); T("find").press("Enter")
+        expect(T("page-screenshot")).to_have_attribute("aria-current", "page")
+        T("find").press("Escape")
+        expect(T("page-screenshot")).to_be_visible()
+        assert T("find").input_value() == ""
+    check("search: finds by name or synonym, goes to the setting with the keyboard", find_and_go)
+
+    def notices():
+        pg.evaluate("() => window.__harness.data.setNotices([{id: 'damaged-a', text: 'Your notes could not be read.'}])")
+        expect(T("notice")).to_contain_text("Your notes could not be read.")
+        T("notice").get_by_role("button").click()
+        expect(T("notice")).to_have_count(0)
+    check("a damaged file is told on every page and can be dismissed", notices)
 
     def page_headers_and_cards():
         for name in PAGES:

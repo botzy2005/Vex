@@ -197,10 +197,7 @@ pub fn is_private_lan(ip: &IpAddr, allow_loopback: bool) -> bool {
 impl Engine {
     pub fn new(cfg: EngineConfig) -> Result<Arc<Self>, String> {
         let book_path = cfg.dir.join("connect-devices.json");
-        let (loaded, recovered) = jsonfile::load::<DeviceBook>(&book_path);
-        if recovered {
-            eprintln!("vex: connect-devices.json was unreadable; it was moved aside");
-        }
+        let (loaded, _) = jsonfile::load::<DeviceBook>(&book_path);
         let mut book = loaded.unwrap_or_default();
         book.sanitize();
 
