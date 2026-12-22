@@ -4,6 +4,31 @@ Everything below needs the real devices. None of it has been tested on hardware 
 count. Tick items off (and note anything odd) as you go. Builds: the `vex-windows-installer` artifact of the latest
 green Windows CI run, and the `vex-connect-debug-apk` artifact of the latest green Android run.
 
+## New since the redesign (none of this has been tried on a real PC yet)
+
+### Search (Alt+Space)
+- [ ] Typing finds apps, files, recent files, open windows, notes and clipboard entries; the preview on the right matches.
+- [ ] `lock`, `mute`, `volume 30`, `wifi settings` and `245 * 18` do what the row says.
+- [ ] `timer 10 min tea` starts a timer and it appears on the island; `note …` saves a note.
+- [ ] Ctrl+K lists the actions for a result. Running apps: End asks first and closes the right app.
+
+### Lens (Alt+L)
+- [ ] Alt+L dims the screen; drag an area, or press Enter for the whole screen. The Lens window opens beside the area.
+- [ ] With two displays, also at different scales: the area is the one you drew, and the window stays on that display.
+- [ ] Text is read correctly from a photo, a video frame and small text. A QR code shows its address before opening it.
+- [ ] With an online provider Lens asks before sending a picture. With Ollama and a vision model it answers without asking.
+- [ ] Closing the window forgets the picture. "Continue in the assistant" keeps the conversation.
+- [ ] Optional: a Google Cloud Vision key in Settings > Lens gives web matches.
+
+### Everyday
+- [ ] Starting VEX a second time brings up the running one.
+- [ ] General > Start with Windows works after a sign-out; if Task Manager has it disabled, the page says so.
+- [ ] Copy text from a screenshot; Use as and AI actions on a clipboard entry.
+- [ ] System monitor: graphics and disk load look like Task Manager's.
+- [ ] A routine opens its apps, and a trigger (a time, an app opening, plugging in) starts one once, not twice.
+- [ ] All windows open and look right (the pages now have a strict content policy).
+- [ ] Daylight: buttons and the accent are clear, also with a pale accent or album cover.
+
 ## Laptop (ASUS TUF F15, Windows)
 
 ### Stage 3b: lyrics timing
@@ -71,6 +96,7 @@ Details in docs/REDESIGN_STAGE3C.md. Open the lyrics tab: its footer says "word 
 - [ ] On/Off switch and label, pairing with the phone, Send files, Disconnect, Rename, Remove.
 
 ## Phone (OnePlus Nord CE 3 Lite)
+- [ ] The welcome screens describe pairing and file transfer; Home shows the connection in large type.
 - [ ] Install the latest debug APK; Daylight and Dark themes look right (the Daylight greys and status colours are
       slightly darker than before, for contrast).
 - [ ] Pairing, sending files both ways, and the transfers screen still work.
