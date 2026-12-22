@@ -115,9 +115,7 @@ private fun ScanStep(onCode: (String) -> Unit, onCancel: () -> Unit) {
         return
     }
 
-    VexCard {
-        Text("On your PC, open VEX Connect from the VEX tray menu, turn it on and choose Pair a new phone.", style = MaterialTheme.typography.bodyMedium)
-    }
+    Text("On your PC, open VEX Connect from the VEX tray menu, turn it on and choose Pair a new phone.", style = MaterialTheme.typography.bodyMedium)
     if (scanning && granted) {
         Box(Modifier.fillMaxWidth().height(320.dp).clip(RoundedCornerShape(20.dp))) {
             QrScanner(Modifier.fillMaxSize()) { text -> if (text.startsWith("vexlink:")) onCode(text) }

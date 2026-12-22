@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.vex.connect.core.designsystem.components.Divider
 import com.vex.connect.core.designsystem.components.EmptyState
 import com.vex.connect.core.designsystem.components.ScreenHeader
 import com.vex.connect.core.designsystem.components.SectionLabel
@@ -193,7 +194,7 @@ fun TransfersContent(
         item(key = "folder") {
             VexCard {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                    Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = VexTheme.extras.textDim)
                     Column(Modifier.weight(1f)) {
                         Text("Received files are saved to", style = MaterialTheme.typography.bodySmall, color = VexTheme.extras.textDim)
                         Text(
@@ -223,17 +224,15 @@ fun TransfersContent(
         }
         if (state.items.isEmpty()) {
             item(key = "empty") {
-                VexCard {
-                    EmptyState(
-                        icon = Icons.Rounded.SwapVert,
-                        title = if (state.historyEmpty) "No transfers yet" else "Nothing matches this filter",
-                        body = if (state.historyEmpty) {
-                            "Send files to your PC with the button above, or share them from the Gallery or Files app. Files from your PC arrive here and ask for your approval first."
-                        } else {
-                            "Choose All to see the whole history."
-                        },
-                    )
-                }
+                EmptyState(
+                    icon = Icons.Rounded.SwapVert,
+                    title = if (state.historyEmpty) "No transfers yet" else "Nothing matches this filter",
+                    body = if (state.historyEmpty) {
+                        "Send files to your PC with the button above, or share them from the Gallery or Files app. Files from your PC arrive here and ask for your approval first."
+                    } else {
+                        "Choose All to see the whole history."
+                    },
+                )
             }
         } else {
             items(state.items, key = { recordKey(it.id) }) { r -> HistoryRow(r, onRetry = { onRetry(r.id) }) }
@@ -255,7 +254,7 @@ fun TransfersContent(
 private fun SendCard(connected: List<PcChoice>, selected: PcChoice?, onSelect: (PcChoice) -> Unit, onPick: () -> Unit) {
     VexCard {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
-            Icon(Icons.Rounded.UploadFile, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Icon(Icons.Rounded.UploadFile, contentDescription = null, tint = VexTheme.extras.textDim)
             Column(Modifier.weight(1f)) {
                 Text("Send files to a PC", style = MaterialTheme.typography.titleSmall)
                 Text(
@@ -293,9 +292,13 @@ private fun OfferCard(offer: IncomingOffer, folderChosen: Boolean, onAccept: () 
         if (offer.files.size > 3) {
             Text("and ${offer.files.size - 3} more", style = MaterialTheme.typography.bodySmall, color = VexTheme.extras.textDim)
         }
-        Row(Modifier.fillMaxWidth().padding(top = Spacing.sm), horizontalArrangement = Arrangement.End) {
+        Row(
+            Modifier.fillMaxWidth().padding(top = Spacing.md),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.End),
+        ) {
             VexTextButton("Decline", onDecline)
-            VexTextButton(if (folderChosen) "Accept" else "Choose folder and accept", if (folderChosen) onAccept else onChooseFolder)
+            VexButton(if (folderChosen) "Accept" else "Choose folder and accept", if (folderChosen) onAccept else onChooseFolder)
         }
     }
 }
@@ -307,7 +310,7 @@ private fun ActiveCard(t: ActiveTransfer, onCancel: () -> Unit) {
             Icon(
                 if (t.direction == TransferDirection.Sent) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward,
                 contentDescription = t.direction.name,
-                tint = MaterialTheme.colorScheme.primary,
+                tint = VexTheme.extras.textDim,
             )
             Column(Modifier.weight(1f)) {
                 Text(activeTitle(t), style = MaterialTheme.typography.titleSmall)
@@ -325,12 +328,12 @@ private fun ActiveCard(t: ActiveTransfer, onCancel: () -> Unit) {
 
 @Composable
 private fun HistoryRow(r: TransferRecord, onRetry: () -> Unit) {
-    VexCard {
+    Column {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
             Icon(
                 if (r.direction == TransferDirection.Sent) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward,
                 contentDescription = r.direction.name,
-                tint = MaterialTheme.colorScheme.primary,
+                tint = VexTheme.extras.textDim,
             )
             Column(Modifier.weight(1f)) {
                 Text(r.fileName, style = MaterialTheme.typography.titleSmall, maxLines = 1)
@@ -349,5 +352,6 @@ private fun HistoryRow(r: TransferRecord, onRetry: () -> Unit) {
         if (canRetry(r)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { VexTextButton("Send again", onRetry) }
         }
+        Divider(Modifier.padding(top = Spacing.md))
     }
 }

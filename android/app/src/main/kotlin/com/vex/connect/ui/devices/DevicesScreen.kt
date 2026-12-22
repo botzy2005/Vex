@@ -125,7 +125,7 @@ fun DevicesContent(
         item {
             VexCard {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                    Icon(Icons.Rounded.PhoneAndroid, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Icon(Icons.Rounded.PhoneAndroid, contentDescription = null, tint = VexTheme.extras.textDim)
                     Column(Modifier.weight(1f)) {
                         Text(state.phoneName ?: Build.MODEL, style = MaterialTheme.typography.titleMedium)
                         Text(
@@ -141,13 +141,11 @@ fun DevicesContent(
         item { SectionLabel("Paired PCs") }
         if (state.rows.isEmpty()) {
             item {
-                VexCard {
-                    EmptyState(
-                        icon = Icons.Rounded.Computer,
-                        title = "No PCs paired",
-                        body = "Turn on VEX Connect in VEX on your PC (Settings, Phone), then scan the QR code it shows.",
-                    )
-                }
+                EmptyState(
+                    icon = Icons.Rounded.Computer,
+                    title = "No PCs paired",
+                    body = "Turn on VEX Connect in VEX on your PC (Settings, Phone), then scan the QR code it shows.",
+                )
             }
         } else {
             items(state.rows, key = { pairedKey(it.device.id) }) { row ->
@@ -173,7 +171,7 @@ fun DevicesContent(
             items(state.nearby, key = { nearbyKey(it.pc.id) }) { n ->
                 VexCard {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                        Icon(Icons.Rounded.Computer, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Icon(Icons.Rounded.Computer, contentDescription = null, tint = VexTheme.extras.textDim)
                         Column(Modifier.weight(1f)) {
                             Text(n.label, style = MaterialTheme.typography.titleSmall)
                             Text(
@@ -212,7 +210,7 @@ private fun DeviceCard(row: DeviceRowState, onRename: () -> Unit, onToggle: () -
     }
     VexCard {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
-            Icon(Icons.Rounded.Computer, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Icon(Icons.Rounded.Computer, contentDescription = null, tint = VexTheme.extras.textDim)
             Column(Modifier.weight(1f)) {
                 Text(row.device.name, style = MaterialTheme.typography.titleMedium)
                 Text(
