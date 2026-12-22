@@ -9,11 +9,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BatteryChargingFull
-import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Slideshow
 import androidx.compose.material3.AlertDialog
@@ -31,7 +28,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vex.connect.core.designsystem.components.Divider
-import com.vex.connect.core.designsystem.components.PlannedTag
 import com.vex.connect.core.designsystem.components.ScreenHeader
 import com.vex.connect.core.designsystem.components.SectionLabel
 import com.vex.connect.core.designsystem.components.SettingRow
@@ -105,18 +101,6 @@ fun SettingsScreen(factory: AppViewModelFactory, contentPadding: PaddingValues) 
                 )
             }
         }
-        item { SectionLabel("Planned settings") }
-        item {
-            VexCard {
-                Column {
-                    SettingRow(title = "Clipboard sync", subtitle = "Per-device, off by default", icon = Icons.Rounded.ContentPaste, trailing = { PlannedTag() })
-                    Divider()
-                    SettingRow(title = "Notification sync", subtitle = "Per-app filters; needs Android's notification access", icon = Icons.Rounded.NotificationsActive, trailing = { PlannedTag() })
-                    Divider()
-                    SettingRow(title = "Stay connected", subtitle = "Optional background service, off by default", icon = Icons.Rounded.BatteryChargingFull, trailing = { PlannedTag() })
-                }
-            }
-        }
         item { SectionLabel("Diagnostics") }
         item {
             val crashes = remember { (context.applicationContext as com.vex.connect.VexConnectApp).container.crashes }
@@ -151,7 +135,7 @@ fun SettingsScreen(factory: AppViewModelFactory, contentPadding: PaddingValues) 
         item { SectionLabel("About") }
         item {
             VexCard {
-                SettingRow(title = "VEX Connect", subtitle = "Version $version · Stage 2: discovery and pairing", icon = Icons.Rounded.Info)
+                SettingRow(title = "VEX Connect", subtitle = "Version $version", icon = Icons.Rounded.Info)
                 Divider()
                 SettingRow(
                     title = "Network access",
@@ -169,7 +153,7 @@ fun SettingsScreen(factory: AppViewModelFactory, contentPadding: PaddingValues) 
             text = {
                 Column {
                     Text(
-                        "This is the name your PC will show for this phone once pairing is available.",
+                        "This is the name your PC shows for this phone.",
                         style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
                         color = VexTheme.extras.textDim,
                     )
