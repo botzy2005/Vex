@@ -19,6 +19,7 @@ pub mod notifications;
 pub mod perf;
 pub mod placement;
 pub mod procs;
+pub mod routines;
 pub mod screenshot;
 pub mod secrets;
 pub mod settings;

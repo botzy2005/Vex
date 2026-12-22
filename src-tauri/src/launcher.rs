@@ -216,6 +216,33 @@ impl LauncherHandle {
         }
     }
 
+    /// The installed apps, and whether the list is still being made. Routines need it even with the launcher switched off.
+    pub fn apps(&self, app: &AppHandle) -> (Vec<AppEntry>, bool) {
+        let list = self.inner.apps.lock().unwrap().clone();
+        if list.is_empty() {
+            self.refresh_apps(app);
+        }
+        (list, self.inner.apps_refreshing.load(Ordering::SeqCst))
+    }
+
+    /// Open an installed app by its id. Only what VEX itself found installed can be opened this way.
+    pub fn open_app(&self, app: &AppHandle, id: &str) -> Result<(), String> {
+        let find = || self.inner.apps.lock().unwrap().iter().find(|a| a.id == id).cloned();
+        let mut entry = find();
+        if entry.is_none() {
+            // Right after signing in the list may not exist yet.
+            self.refresh_apps(app);
+            for _ in 0..100 {
+                std::thread::sleep(Duration::from_millis(200));
+                if !self.inner.apps_refreshing.load(Ordering::SeqCst) {
+                    break;
+                }
+            }
+            entry = find();
+        }
+        sys::launch_app(&entry.ok_or("this app is no longer installed")?)
+    }
+
     fn save_state(&self) {
         let state = self.inner.state.lock().unwrap().clone();
         if let Err(e) = store::save(&self.inner.state_path, &state) {
@@ -338,7 +365,24 @@ pub struct SearchResponse {
     pub files_loading: bool,
 }
 
-fn with_inputs<T>(h: &LauncherHandle, settings: &LauncherSettings, f: impl FnOnce(&Inputs) -> T) -> T {
+/// Open a file or folder with its usual program. Programs and scripts are not run.
+pub fn open_document(p: &Path) -> Result<(), String> {
+    if !p.exists() {
+        return Err("it no longer exists".into());
+    }
+    if p.is_file() && is_runnable(p) {
+        return Err("programs and scripts cannot be opened by a routine; add it as an app instead".into());
+    }
+    sys::open_path(p)
+}
+
+/// `url` has been checked to be a web address.
+pub fn open_link(url: &str) -> Result<(), String> {
+    sys::open_url(url)
+}
+
+fn with_inputs<T>(app: &AppHandle, h: &LauncherHandle, settings: &LauncherSettings, f: impl FnOnce(&Inputs) -> T) -> T {
+    let routines = app.try_state::<crate::routines::Routines>().map(|r| r.entries()).unwrap_or_default();
     let state = h.inner.state.lock().unwrap();
     let apps = h.inner.apps.lock().unwrap();
     let files = h.inner.files.lock().unwrap();
@@ -348,6 +392,7 @@ fn with_inputs<T>(h: &LauncherHandle, settings: &LauncherSettings, f: impl FnOnc
         apps: &apps,
         apps_ready: h.inner.apps_ready.load(Ordering::SeqCst),
         files: &files.entries,
+        routines: &routines,
     };
     f(&inputs)
 }
@@ -358,7 +403,7 @@ pub async fn launcher_search(app: AppHandle, handle: State<'_, LauncherHandle>, 
     if !s.enabled {
         return Ok(SearchResponse { rows: Vec::new(), apps_loading: false, files_loading: false });
     }
-    let rows = with_inputs(&handle, &s, |i| search::search(&query, i));
+    let rows = with_inputs(&app, &handle, &s, |i| search::search(&query, i));
     let apps_loading = s.apps && !handle.inner.apps_ready.load(Ordering::SeqCst);
     let files_loading = s.files && handle.inner.files.lock().unwrap().updated.is_none();
     Ok(SearchResponse { rows, apps_loading, files_loading })
@@ -394,7 +439,7 @@ pub async fn launcher_run(
     if !s.enabled {
         return Err("The launcher is switched off.".into());
     }
-    with_inputs(&handle, &s, |i| search::validate(&input, &target, i))?;
+    with_inputs(&app, &handle, &s, |i| search::validate(&input, &target, i))?;
 
     match target {
         Target::App { id } => {
@@ -437,6 +482,18 @@ pub async fn launcher_run(
                 return Ok(RunOutcome { message: Some("Programs and scripts are shown in Explorer, not run from here.".into()) });
             }
             sys::open_path(&p)?;
+            Ok(RunOutcome { message: None })
+        }
+        Target::Routine { id } => {
+            // The launcher closes at once; opening several apps takes a moment.
+            let r = app.state::<crate::routines::Routines>().inner().clone();
+            std::thread::spawn(move || {
+                if let Ok(run) = r.run(&app, &id, false) {
+                    if let Some(first) = run.problems.first() {
+                        app.state::<crate::hub::HubHandle>().say(&app, &run.name, Some(first.clone()), 8_000);
+                    }
+                }
+            });
             Ok(RunOutcome { message: None })
         }
         Target::Command { action } => run_action(&app, &s, action),

@@ -25,6 +25,8 @@ use vex_core::{
 };
 
 pub const HUB: &str = "hub";
+/// Whose line a routine's message is. Not a widget, so nothing else can publish under it.
+const SAID: &str = "routine";
 /// Longest the scheduler sleeps while a timer is running.
 const MAX_WAIT: Duration = Duration::from_secs(30);
 
@@ -149,6 +151,25 @@ impl HubHandle {
         }
     }
 
+    /// Show one line on the island for a moment (routines). It has its own place, so no widget's status is lost.
+    pub fn say(&self, app: &AppHandle, label: &str, detail: Option<String>, ms: u64) {
+        let Ok(status) = hub::clean_status(Status { label: label.into(), detail, priority: 3 }) else { return };
+        lock(&self.inner.statuses).insert(SAID.into(), status.clone());
+        let _ = app.emit("hub-status", self.status_list());
+        let (me, app) = (self.clone(), app.clone());
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(ms));
+            let gone = {
+                let mut s = lock(&me.inner.statuses);
+                // Something said since then stays for its own time.
+                s.get(SAID) == Some(&status) && s.remove(SAID).is_some()
+            };
+            if gone {
+                let _ = app.emit("hub-status", me.status_list());
+            }
+        });
+    }
+
     fn status_list(&self) -> Vec<StatusEntry> {
         lock(&self.inner.statuses).iter().map(|(k, s)| StatusEntry { kind: k.clone(), status: s.clone() }).collect()
     }
@@ -157,12 +178,12 @@ impl HubHandle {
     pub fn clear_statuses(&self, app: &AppHandle) {
         let had = {
             let mut s = lock(&self.inner.statuses);
-            let had = !s.is_empty();
-            s.clear();
-            had
+            let before = s.len();
+            s.retain(|k, _| k == SAID);
+            before != s.len()
         };
         if had {
-            let _ = app.emit("hub-status", Vec::<StatusEntry>::new());
+            let _ = app.emit("hub-status", self.status_list());
         }
     }
 }

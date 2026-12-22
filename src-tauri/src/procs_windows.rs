@@ -1,6 +1,6 @@
 //! Reads the process list and ends processes (Win32). What may be ended is decided in `vex_core::procs`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use vex_core::procs::RawProc;
 use windows::core::{BOOL, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
@@ -54,23 +54,52 @@ fn memory(h: HANDLE) -> u64 {
     }
 }
 
-pub fn read() -> Result<Vec<RawProc>, String> {
-    let mine = session(std::process::id());
+/// Every process once: its number and file name.
+fn each(mut f: impl FnMut(u32, String)) -> Result<(), String> {
     let snap = Owned(unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }.map_err(|e| format!("Windows did not list the running apps: {}", e.message()))?);
     let mut e = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
-    let mut out = Vec::with_capacity(400);
     let mut more = unsafe { Process32FirstW(snap.0, &mut e) }.is_ok();
     while more {
-        let mut p = RawProc { pid: e.th32ProcessID, exe: text(&e.szExeFile), ..Default::default() };
-        // Protected processes refuse even this; they stay in the list without numbers.
-        if let Ok(h) = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, p.pid) }.map(Owned) {
-            (p.started, p.cpu) = times(h.0).unwrap_or_default();
-            p.mem = memory(h.0);
-            p.own = mine.is_some() && session(p.pid) == mine;
-        }
-        out.push(p);
+        f(e.th32ProcessID, text(&e.szExeFile));
         more = unsafe { Process32NextW(snap.0, &mut e) }.is_ok();
     }
+    Ok(())
+}
+
+pub fn read() -> Result<Vec<RawProc>, String> {
+    let mine = session(std::process::id());
+    let mut out = Vec::with_capacity(400);
+    each(|pid, exe| {
+        let mut p = RawProc { pid, exe, ..Default::default() };
+        // Protected processes refuse even this; they stay in the list without numbers.
+        if let Ok(h) = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.map(Owned) {
+            (p.started, p.cpu) = times(h.0).unwrap_or_default();
+            p.mem = memory(h.0);
+            p.own = mine.is_some() && session(pid) == mine;
+        }
+        out.push(p);
+    })?;
+    Ok(out)
+}
+
+/// Lower-case file names of everything running. Cheap: no process is opened.
+pub fn names() -> Result<HashSet<String>, String> {
+    let mut out = HashSet::new();
+    each(|_, exe| {
+        out.insert(exe.to_lowercase());
+    })?;
+    Ok(out)
+}
+
+/// The same for the user's own session only.
+pub fn own_names() -> Result<HashSet<String>, String> {
+    let mine = session(std::process::id());
+    let mut out = HashSet::new();
+    each(|pid, exe| {
+        if mine.is_some() && session(pid) == mine {
+            out.insert(exe.to_lowercase());
+        }
+    })?;
     Ok(out)
 }
 
@@ -134,6 +163,8 @@ mod tests {
         let p = list.iter().find(|p| p.pid == me).expect("the test itself is running");
         assert!(p.own && p.started > 0 && p.mem > 100_000, "{p:?}");
         assert!(list.len() > 5);
+        let me = p.exe.to_lowercase();
+        assert!(names().unwrap().contains(&me) && own_names().unwrap().contains(&me));
     }
 
     #[test]

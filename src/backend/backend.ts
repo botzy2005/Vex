@@ -21,6 +21,10 @@ import type {
   CaptureMode,
   RecognizedText,
   RunningApp,
+  Routine,
+  RoutineBook,
+  RoutineChoices,
+  RoutineRun,
   ShotSource,
   ShotView,
   Settings,
@@ -108,6 +112,14 @@ export interface Backend {
   sysmonSample(): Promise<SysSnapshot>;
   /** Forget the previous reading so the next one does not average over a long pause. */
   sysmonReset(): Promise<void>;
+  routinesGet(): Promise<RoutineBook>;
+  onRoutines(cb: (b: RoutineBook) => void): Promise<Unsub>;
+  /** Add (empty id) or replace a routine. Rejects with what is wrong with it. */
+  routineSave(r: Routine): Promise<string>;
+  routineDelete(id: string): Promise<void>;
+  routineRun(id: string): Promise<RoutineRun>;
+  routinePickPath(folder: boolean): Promise<string | null>;
+  routineChoices(): Promise<RoutineChoices>;
   /** The biggest and busiest running apps, read once per call. */
   procsList(): Promise<RunningApp[]>;
   procsReset(): Promise<void>;

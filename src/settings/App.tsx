@@ -1,5 +1,5 @@
 import { useEffect, useState, type JSX, type SVGProps } from 'react';
-import { BellIcon, CameraIcon, ClipboardIcon, CodeIcon, InfoIcon, IslandIcon, MusicIcon, PaletteIcon, PhoneIcon, PowerIcon, SearchIcon, SparkIcon } from '../island/icons';
+import { BellIcon, CameraIcon, ClipboardIcon, CodeIcon, InfoIcon, IslandIcon, MusicIcon, PaletteIcon, PhoneIcon, PlayIcon, PowerIcon, SearchIcon, SparkIcon } from '../island/icons';
 import { AssistantFace } from '../assistant/AssistantFace';
 import { useBackend, useResolvedTheme, useSettings, useWindowMaterial } from '../backend/hooks';
 import type { AiTestResult, AssistantState, MonitorInfo, Settings, SettingsPatch } from '../shared/types';
@@ -9,11 +9,12 @@ import { ClipboardPage } from './ClipboardPage';
 import { AppearancePage } from './AppearancePage';
 import { ScreenshotPage } from './ScreenshotPage';
 import { LauncherPage } from './LauncherPage';
+import { RoutinesPage } from './RoutinesPage';
 import { ConnectPage } from './ConnectPage';
 import { NotificationsPage } from './NotificationsPage';
 import { CommitText, HotkeyInput, Row, Segmented, Select, Slider, Toggle } from './controls';
 
-type Page = 'appearance' | 'island' | 'music' | 'assistant' | 'notifications' | 'clipboard' | 'screenshot' | 'launcher' | 'connect' | 'general' | 'developer' | 'about';
+type Page = 'appearance' | 'island' | 'music' | 'assistant' | 'notifications' | 'clipboard' | 'screenshot' | 'launcher' | 'routines' | 'connect' | 'general' | 'developer' | 'about';
 type PageMeta = { id: Page; label: string; title: string; desc: string; icon: (p: SVGProps<SVGSVGElement>) => JSX.Element };
 /** The sidebar, in three groups. Each page gets one title and a one-line description in its header. */
 const GROUPS: Array<{ label: string; pages: PageMeta[] }> = [
@@ -33,6 +34,7 @@ const GROUPS: Array<{ label: string; pages: PageMeta[] }> = [
       { id: 'clipboard', label: 'Clipboard', title: 'Clipboard', desc: 'History of what you copy, kept only on this PC.', icon: ClipboardIcon },
       { id: 'screenshot', label: 'Screenshot', title: 'Screenshot', desc: 'Capture shortcut, where captures are saved, and what happens after.', icon: CameraIcon },
       { id: 'launcher', label: 'Launcher', title: 'Launcher', desc: 'The quick launcher: its shortcut and what it searches.', icon: SearchIcon },
+      { id: 'routines', label: 'Routines', title: 'Routines', desc: 'Open everything for a task at once, or let VEX do something when something happens.', icon: PlayIcon },
       { id: 'connect', label: 'Phone', title: 'Phone (VEX Connect)', desc: 'Send files between this PC and your phone over your local network.', icon: PhoneIcon },
     ],
   },
@@ -106,6 +108,7 @@ export function SettingsApp() {
         {page === 'clipboard' && <ClipboardPage s={settings} update={update} />}
         {page === 'screenshot' && <ScreenshotPage s={settings} update={update} />}
         {page === 'launcher' && <LauncherPage s={settings} update={update} />}
+        {page === 'routines' && <RoutinesPage />}
         {page === 'connect' && <ConnectPage s={settings} update={update} />}
         {page === 'notifications' && <NotificationsPage s={settings} update={update} />}
         {page === 'general' && <GeneralPage />}

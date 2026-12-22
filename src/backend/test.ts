@@ -30,6 +30,9 @@ import type {
   ClipOffer,
   ClipTransform,
   RunningApp,
+  Routine,
+  RoutineBook,
+  RoutineRun,
   LauncherAiKind,
   CaptureMode,
   ShotSource,
@@ -74,6 +77,7 @@ export interface Harness {
   /** Simulate the shell revealing the island (shortcut / tray "Show VEX"). */
   emitIslandReveal(): void;
   /** System Monitor stand-in: set the next readings, see how often it was polled. */
+  routines: { set(b: Partial<RoutineBook>): void; readonly book: RoutineBook; failNextRun(problem: string | null): void };
   procs: { set(apps: RunningApp[]): void; readonly ends: string[]; readonly reads: number; failEnd(msg: string | null): void };
   sysmon: { set(v: Partial<SysSnapshot>): void; readonly samples: number; readonly resets: number; failNext(msg: string | null): void };
   /** Simulate Windows changing the volume from outside (keys, another app, a device switch). */
@@ -182,6 +186,14 @@ export function createTestBackend(): Backend {
     app('blender.exe', 'Blender', 1, 41.5, 150),
     app('svchost.exe', 'Host Process for Windows Services', 82, 0.4, 120, false),
   ];
+  // A stand-in for `vex_core::routines`: it keeps the list and refuses the few mistakes the page tests make.
+  let book: RoutineBook = { routines: [], log: [] };
+  let routineProblem: string | null = null;
+  const routineSubs = new Set<(b: RoutineBook) => void>();
+  const putBook = (b: RoutineBook) => {
+    book = b;
+    routineSubs.forEach((cb) => cb(book));
+  };
   const procEnds: string[] = [];
   let procReads = 0;
   let procFail: string | null = null;
@@ -540,6 +552,11 @@ export function createTestBackend(): Backend {
     lyricsCalls,
     emitAssistant: (s) => assistantSubs.forEach((cb) => cb(s)),
     emitIslandToggle: () => toggleSubs.forEach((cb) => cb()),
+    routines: {
+      set: (b) => putBook({ ...book, ...b }),
+      get book() { return book; },
+      failNextRun: (m) => void (routineProblem = m),
+    },
     procs: {
       set: (a) => void (procs = a),
       ends: procEnds,
@@ -745,6 +762,32 @@ export function createTestBackend(): Backend {
       return { ...sysSnap };
     },
     sysmonReset: async () => void (sys.resets += 1),
+    routinesGet: async () => book,
+    onRoutines: (cb) => sub(routineSubs, cb),
+    async routineSave(r: Routine) {
+      if (!r.name.trim()) throw new Error('Give the routine a name.');
+      if (r.steps.length === 0) throw new Error('Add at least one step.');
+      if (r.steps.some((s) => s.type === 'openLink' && !/^https?:\/\/[^/\s]+/i.test(s.url))) throw new Error('A link must start with https:// or http://.');
+      if (r.steps.some((s) => s.type === 'openApp' && !s.id)) throw new Error('Choose an app to open.');
+      const id = r.id || `r${book.routines.length + 1}`;
+      const next = { ...r, id, name: r.name.trim() };
+      putBook({ ...book, routines: r.id ? book.routines.map((o) => (o.id === id ? next : o)) : [...book.routines, next] });
+      return id;
+    },
+    async routineDelete(id) {
+      putBook({ ...book, routines: book.routines.filter((r) => r.id !== id) });
+    },
+    async routineRun(id) {
+      const r = book.routines.find((o) => o.id === id);
+      if (!r) throw new Error('That routine no longer exists.');
+      const problems = routineProblem ? [routineProblem] : [];
+      routineProblem = null;
+      const run: RoutineRun = { name: r.name, atMs: Date.now(), automatic: false, done: r.steps.length - problems.length, problems };
+      putBook({ ...book, log: [run, ...book.log] });
+      return run;
+    },
+    routinePickPath: async (folder) => (folder ? 'D:\\Study' : 'D:\\Study\\Plan.docx'),
+    routineChoices: async () => ({ apps: [{ id: 'notion', name: 'Notion', kind: 'desktop' }, { id: 'code', name: 'Visual Studio Code', kind: 'desktop' }], running: ['chrome.exe', 'spotify.exe'], loading: false }),
     procsList: async () => {
       procReads += 1;
       return procs.map((p) => ({ ...p }));

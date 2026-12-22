@@ -35,15 +35,9 @@ fn network() -> (u64, u64) {
     (rx, tx)
 }
 
-pub fn read() -> Result<Raw, String> {
-    let at_ms = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
-    let (mut idle, mut kernel, mut user) = (FILETIME::default(), FILETIME::default(), FILETIME::default());
-    unsafe { GetSystemTimes(Some(&mut idle), Some(&mut kernel), Some(&mut user)) }.map_err(|e| format!("CPU times: {e}"))?;
-    let mut mem = MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
-    unsafe { GlobalMemoryStatusEx(&mut mem) }.map_err(|e| format!("Memory: {e}"))?;
-
+fn battery() -> Option<Battery> {
     let mut ps = SYSTEM_POWER_STATUS::default();
-    let battery = if unsafe { GetSystemPowerStatus(&mut ps) }.is_ok() && ps.BatteryLifePercent <= 100 && ps.BatteryFlag != 128 && ps.BatteryFlag != 255 {
+    if unsafe { GetSystemPowerStatus(&mut ps) }.is_ok() && ps.BatteryLifePercent <= 100 && ps.BatteryFlag != 128 && ps.BatteryFlag != 255 {
         Some(Battery {
             percent: ps.BatteryLifePercent,
             charging: ps.BatteryFlag & 8 != 0,
@@ -52,7 +46,31 @@ pub fn read() -> Result<Raw, String> {
         })
     } else {
         None
+    }
+}
+
+/// (on mains power, battery %) for routines. A PC without a battery is always plugged in and has no level.
+pub fn power() -> (Option<bool>, Option<u8>) {
+    let mut ps = SYSTEM_POWER_STATUS::default();
+    if unsafe { GetSystemPowerStatus(&mut ps) }.is_err() {
+        return (None, None);
+    }
+    let plugged = match ps.ACLineStatus {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
     };
+    (plugged, battery().map(|b| b.percent))
+}
+
+pub fn read() -> Result<Raw, String> {
+    let at_ms = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+    let (mut idle, mut kernel, mut user) = (FILETIME::default(), FILETIME::default(), FILETIME::default());
+    unsafe { GetSystemTimes(Some(&mut idle), Some(&mut kernel), Some(&mut user)) }.map_err(|e| format!("CPU times: {e}"))?;
+    let mut mem = MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+    unsafe { GlobalMemoryStatusEx(&mut mem) }.map_err(|e| format!("Memory: {e}"))?;
+
+    let battery = battery();
 
     let (net_in, net_out) = network();
     Ok(Raw {

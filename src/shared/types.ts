@@ -231,6 +231,51 @@ export interface SysSnapshot {
   error?: string | null;
 }
 
+export type RoutineTrigger =
+  | { type: 'time'; minute: number }
+  | { type: 'appOpened' | 'appClosed'; exe: string }
+  | { type: 'pluggedIn' | 'unplugged' | 'vexStarted' }
+  | { type: 'batteryBelow'; percent: number };
+export type RoutineStep =
+  | { type: 'openApp'; id: string; name: string }
+  | { type: 'openPath'; path: string }
+  | { type: 'openLink'; url: string }
+  | { type: 'timer'; minutes: number; label: string }
+  | { type: 'volume'; percent: number }
+  | { type: 'pauseMedia' | 'playMedia' }
+  | { type: 'message'; text: string };
+export interface Routine {
+  /** Empty for one that has not been saved yet. */
+  id: string;
+  name: string;
+  enabled: boolean;
+  /** null: runs only when the user starts it. */
+  trigger: RoutineTrigger | null;
+  /** Monday first. */
+  days: boolean[];
+  /** Minutes after midnight in which it may start by itself; null: any time. */
+  hours: { from: number; to: number } | null;
+  steps: RoutineStep[];
+}
+export interface RoutineRun {
+  name: string;
+  atMs: number;
+  automatic: boolean;
+  done: number;
+  problems: string[];
+}
+export interface RoutineBook {
+  routines: Routine[];
+  /** Newest first. */
+  log: RoutineRun[];
+}
+export interface RoutineChoices {
+  apps: Array<{ id: string; name: string; kind: string }>;
+  /** File names of programs running now. */
+  running: string[];
+  loading: boolean;
+}
+
 /** All running processes of one program, added up. */
 export interface RunningApp {
   exe: string;
@@ -537,7 +582,8 @@ export type LauncherAction =
 export type LauncherTarget =
   | { type: 'app'; id: string }
   | { type: 'file'; path: string }
-  | { type: 'command'; action: LauncherAction };
+  | { type: 'command'; action: LauncherAction }
+  | { type: 'routine'; id: string };
 
 export type LauncherCategory = 'app' | 'file' | 'folder' | 'command' | 'web' | 'ai';
 export type LauncherFileKind = 'folder' | 'document' | 'image' | 'video' | 'audio' | 'archive' | 'code' | 'other';

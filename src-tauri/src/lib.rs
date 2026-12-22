@@ -24,6 +24,7 @@ mod media;
 #[cfg(windows)]
 mod loads_windows;
 mod procs;
+mod routines;
 #[cfg(windows)]
 mod procs_windows;
 mod sysmon;
@@ -659,6 +660,8 @@ pub fn run() {
                 eprintln!("vex: could not create the launcher window: {e}");
             }
 
+            app.manage(routines::Routines::start(app.handle(), dir.clone()));
+
             for w in register_hotkeys(app.handle(), &startup_settings) {
                 eprintln!("vex: {w}");
             }
@@ -771,6 +774,12 @@ pub fn run() {
             procs::procs_list,
             procs::procs_reset,
             procs::procs_end,
+            routines::routines_get,
+            routines::routine_save,
+            routines::routine_delete,
+            routines::routine_run,
+            routines::routine_pick_path,
+            routines::routine_choices,
             volume_get,
             volume_set,
             volume_step,

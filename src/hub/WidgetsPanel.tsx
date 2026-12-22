@@ -32,7 +32,7 @@ export function WidgetsPanel() {
   const pinned = layout?.widgets.filter((w) => w.pinned) ?? [];
   const title = (kind: string) => catalog.find((d) => d.id === kind)?.title ?? kind;
   const live = [...timers].filter((t) => t.state !== 'idle').sort((a, b) => remainingMs(a, now) - remainingMs(b, now));
-  const ordered = [...statuses].sort((a, b) => b.priority - a.priority);
+  const ordered = statuses.filter((s) => s.kind !== 'routine').sort((a, b) => b.priority - a.priority);
 
   return (
     <div className="wt" data-testid="widgets-tab">

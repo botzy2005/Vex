@@ -26,6 +26,16 @@ pub enum Target {
     App { id: String },
     File { path: String },
     Command { action: Action },
+    /// One of the user's own routines.
+    Routine { id: String },
+}
+
+/// What the launcher needs to know about a routine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RoutineEntry {
+    pub id: String,
+    pub name: String,
+    pub steps: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,6 +75,7 @@ pub struct Inputs<'a> {
     /// False until the first app discovery has finished (so empty results are not "uninstalled").
     pub apps_ready: bool,
     pub files: &'a [FileEntry],
+    pub routines: &'a [RoutineEntry],
 }
 
 impl Inputs<'_> {
@@ -93,6 +104,22 @@ fn app_row(section: &'static str, id: &str, name: &str, kind: AppKind, pinned: b
         reason: missing.then(|| "This app is no longer installed. Remove it from the list.".to_string()),
         pinned,
         app_kind: Some(kind),
+        file_kind: None,
+    }
+}
+
+fn routine_row(r: &RoutineEntry) -> Row {
+    Row {
+        key: format!("routine:{}", r.id),
+        section: "Routines",
+        category: Category::Command,
+        title: r.name.clone(),
+        subtitle: format!("Routine, {} step{}", r.steps, if r.steps == 1 { "" } else { "s" }),
+        target: Target::Routine { id: r.id.clone() },
+        available: true,
+        reason: None,
+        pinned: false,
+        app_kind: None,
         file_kind: None,
     }
 }
@@ -243,7 +270,7 @@ pub fn search(query: &str, i: &Inputs) -> Vec<Row> {
         found_files = files::search(i.files, &q, None, limit).into_iter().map(file_row).collect();
     }
 
-    let mut main: Vec<Row> = Vec::new();
+    let mut main: Vec<Row> = rank::rank(i.routines, &q, |r| r.name.as_str(), |_| 0, 3).into_iter().map(|r| routine_row(&r.item)).collect();
     if commands_first {
         main.extend(commands.into_iter().filter(|r| r.category == Category::Command));
         main.extend(apps);
@@ -308,6 +335,13 @@ pub fn validate(input: &str, target: &Target, i: &Inputs) -> Result<(), String> 
                 Err("That file is not in the launcher's index.".into())
             }
         }
+        Target::Routine { id } => {
+            if i.routines.iter().any(|r| &r.id == id) {
+                Ok(())
+            } else {
+                Err("That routine no longer exists.".into())
+            }
+        }
         Target::Command { action } => {
             let q = clean(input);
             match action {
@@ -368,6 +402,7 @@ mod tests {
         state: LauncherState,
         apps: Vec<AppEntry>,
         files: Vec<FileEntry>,
+        routines: Vec<RoutineEntry>,
     }
 
     impl Fixture {
@@ -377,16 +412,27 @@ mod tests {
                 state: LauncherState::default(),
                 apps: vec![app("a1", "Visual Studio Code"), app("a2", "Notepad"), app("a3", "Calculator"), app("a4", "Chrome")],
                 files: vec![file("budget.xlsx", FileKind::Document), file("Projects", FileKind::Folder), file("holiday.png", FileKind::Image)],
+                routines: vec![RoutineEntry { id: "r1".into(), name: "Study".into(), steps: 3 }],
             }
         }
 
         fn inputs(&self) -> Inputs<'_> {
-            Inputs { settings: &self.settings, state: &self.state, apps: &self.apps, apps_ready: true, files: &self.files }
+            Inputs { settings: &self.settings, state: &self.state, apps: &self.apps, apps_ready: true, files: &self.files, routines: &self.routines }
         }
 
         fn run(&self, q: &str) -> Vec<Row> {
             search(q, &self.inputs())
         }
+    }
+
+    #[test]
+    fn a_routine_is_found_by_name_and_only_a_real_one_runs() {
+        let f = Fixture::new();
+        let rows = f.run("stu");
+        assert_eq!((rows[0].section, rows[0].title.as_str(), rows[0].subtitle.as_str()), ("Routines", "Study", "Routine, 3 steps"));
+        assert!(validate("stu", &rows[0].target, &f.inputs()).is_ok());
+        assert!(validate("stu", &Target::Routine { id: "r9".into() }, &f.inputs()).is_err());
+        assert!(f.run("chrome").iter().all(|r| r.section != "Routines"));
     }
 
     #[test]
