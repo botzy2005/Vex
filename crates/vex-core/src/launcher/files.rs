@@ -137,14 +137,35 @@ pub fn scan(roots: &[PathBuf], limits: ScanLimits) -> ScanReport {
 
 /// Filter by name (and optionally kind), best match first; ties go to the most recently modified.
 pub fn search<'a>(index: &'a [FileEntry], query: &str, kind: Option<FileKind>, limit: usize) -> Vec<&'a FileEntry> {
+    ranked(index, query, kind, &[], limit).into_iter().map(|(_, e)| e).collect()
+}
+
+/// Whether a file is of this kind and has one of these name endings (none given: any).
+pub fn fits(e: &FileEntry, kind: Option<FileKind>, ext: &[&str]) -> bool {
+    kind.is_none_or(|k| e.kind == k) && (ext.is_empty() || e.kind != FileKind::Folder && e.name.rsplit_once('.').is_some_and(|(_, x)| ext.iter().any(|w| x.eq_ignore_ascii_case(w))))
+}
+
+/// Files of a kind: by how well the name fits, or the newest first. Without text, all of that kind.
+pub fn pick<'a>(index: &'a [FileEntry], text: &str, kind: Option<FileKind>, ext: &[&str], newest: bool, limit: usize) -> Vec<&'a FileEntry> {
+    if !newest && !text.is_empty() {
+        return ranked(index, text, kind, ext, limit).into_iter().map(|(_, e)| e).collect();
+    }
+    let mut out: Vec<&FileEntry> = index.iter().filter(|e| fits(e, kind, ext) && (text.is_empty() || rank::score(text, &e.name).is_some())).collect();
+    out.sort_by_key(|e| std::cmp::Reverse(e.modified));
+    out.truncate(limit);
+    out
+}
+
+pub fn ranked<'a>(index: &'a [FileEntry], query: &str, kind: Option<FileKind>, ext: &[&str], limit: usize) -> Vec<(u32, &'a FileEntry)> {
+    let q = rank::Query::new(query);
     let mut scored: Vec<(u32, &FileEntry)> = index
         .iter()
-        .filter(|e| kind.is_none_or(|k| e.kind == k))
-        .filter_map(|e| rank::score(query, &e.name).map(|s| (s, e)))
+        .filter(|e| fits(e, kind, ext))
+        .filter_map(|e| q.score(&e.name).map(|s| (s, e)))
         .collect();
     scored.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.modified.cmp(&a.1.modified)).then_with(|| a.1.name.to_lowercase().cmp(&b.1.name.to_lowercase())));
     scored.truncate(limit);
-    scored.into_iter().map(|(_, e)| e).collect()
+    scored
 }
 
 /// The folder that contains a path, for "open containing folder". `None` for a root.

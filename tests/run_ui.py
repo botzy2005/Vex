@@ -60,7 +60,9 @@ def main():
     globals()["PORT"] = a.port
     suites = sorted({*ROOT.glob("tests/*ui_test.py"), ROOT / "tests/lyrics_layout_test.py"}, key=lambda p: (SLOW_FIRST.index(p.stem) if p.stem in SLOW_FIRST else 99, p.stem))
     if a.only:
-        suites = [s for s in suites if any(w in s.stem for w in a.only)]
+        # A whole name picks that suite alone ("ui_test"); part of one picks every suite with it.
+        names = {s.stem for s in suites}
+        suites = [s for s in suites if any(w == s.stem if w in names else w in s.stem for w in a.only)]
     server = None
     if not answers():
         server = subprocess.Popen(["node", "node_modules/vite/bin/vite.js", "--port", str(PORT)], cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

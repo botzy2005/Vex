@@ -74,6 +74,7 @@ export interface Harness {
   patchSettings: (patch: SettingsPatch) => Promise<void>;
   emitAssistant(state: AssistantState): void;
   emitIslandToggle(): void;
+  emitSettingsPage(page: string): void;
   /** Simulate the shell revealing the island (shortcut / tray "Show VEX"). */
   emitIslandReveal(): void;
   /** System Monitor stand-in: set the next readings, see how often it was polled. */
@@ -173,6 +174,7 @@ export function createTestBackend(): Backend {
   }
 
   const settingsSubs = new Set<(s: Settings) => void>();
+  const settingsPageSubs = new Set<(page: string) => void>();
   const mediaSubs = new Set<(s: MediaState) => void>();
   const assistantSubs = new Set<(s: AssistantState) => void>();
   const toggleSubs = new Set<() => void>();
@@ -559,7 +561,15 @@ export function createTestBackend(): Backend {
   });
 
   const hub = createTestHub();
-  const launcher = createTestLauncher(() => settings, hub);
+  const launcher = createTestLauncher(
+    () => settings,
+    hub,
+    {
+      list: () => (settings.clipboard.enabled ? [...clipItems].reverse().map((i) => ({ id: i.id, tsMs: i.tsMs, text: i.kind === 'text' ? i.text : `Image, ${i.width} × ${i.height}`, image: i.thumb ?? null })) : null),
+      copy: (id) => backend.clipboardCopy(id),
+    },
+    (theme) => void backend.updateSettings({ appearance: { theme } }),
+  );
   const connect = createTestConnect(() => settings);
 
   const harness: Harness = {
@@ -593,6 +603,7 @@ export function createTestBackend(): Backend {
     },
     lyricsCalls,
     emitAssistant: (s) => assistantSubs.forEach((cb) => cb(s)),
+    emitSettingsPage: (page) => settingsPageSubs.forEach((cb) => cb(page)),
     emitIslandToggle: () => toggleSubs.forEach((cb) => cb()),
     routines: {
       set: (b) => putBook({ ...book, ...b }),
@@ -775,11 +786,12 @@ export function createTestBackend(): Backend {
   }
   harness.patchSettings = async (p) => void (await applyPatch(p));
 
-  return {
+  const backend: Backend = {
     kind: 'test',
     getSettings: async () => settings,
     updateSettings: (patch: SettingsPatch) => applyPatch(patch),
     onSettingsChanged: (cb) => sub(settingsSubs, cb),
+    onSettingsPage: (cb) => sub(settingsPageSubs, cb),
     listMonitors: async () => [
       { index: 0, name: 'Test display 1', x: 0, y: 0, width: 1920, height: 1080, scale: 1, primary: true },
       { index: 1, name: 'Test display 2', x: 1920, y: 0, width: 2560, height: 1440, scale: 1.25, primary: false },
@@ -1152,6 +1164,7 @@ export function createTestBackend(): Backend {
     onAssistantState: (cb) => sub(assistantSubs, cb),
     ...hub.api,
     ...connect.api,
-    ...(launcher.api as Pick<Backend, 'launcherSearch' | 'launcherRun' | 'launcherHide' | 'launcherState' | 'launcherSetPin' | 'launcherRecordSearch' | 'launcherClearHistory' | 'launcherRefresh' | 'launcherAppIcon' | 'launcherAiInfo' | 'launcherAiSend' | 'onLauncherAi' | 'onLauncherOpen' | 'onLauncherClose' | 'onLauncherIndex'>),
+    ...(launcher.api as Pick<Backend, 'launcherSearch' | 'launcherPreview' | 'launcherRun' | 'launcherHide' | 'launcherState' | 'launcherSetPin' | 'launcherRecordSearch' | 'launcherClearHistory' | 'launcherRefresh' | 'launcherAppIcon' | 'launcherAiInfo' | 'launcherAiSend' | 'onLauncherAi' | 'onLauncherOpen' | 'onLauncherClose' | 'onLauncherIndex'>),
   };
+  return backend;
 }

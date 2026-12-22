@@ -31,6 +31,8 @@ import type {
   SettingsPatch,
   LauncherAiInfo,
   LauncherAiKind,
+  LauncherFilter,
+  LauncherPreview,
   LauncherRunOutcome,
   LauncherSearchResult,
   LauncherTarget,
@@ -248,7 +250,11 @@ export interface Backend {
    * call on every debounced keystroke. Nothing typed here leaves the PC except through an explicit
    * web search or AI command.
    */
-  launcherSearch(query: string): Promise<LauncherSearchResult>;
+  launcherSearch(query: string, filter?: LauncherFilter): Promise<LauncherSearchResult>;
+  /** What is inside a listed row (never leaves this PC). */
+  launcherPreview(target: LauncherTarget): Promise<LauncherPreview>;
+  /** Settings was asked to show one of its pages. */
+  onSettingsPage(cb: (page: string) => void): Promise<Unsub>;
   /** Run a row. `input` is the text that produced it; the native side re-checks the pair. Rejects with a readable reason. */
   launcherRun(input: string, target: LauncherTarget, reveal?: boolean): Promise<LauncherRunOutcome>;
   launcherHide(): Promise<void>;

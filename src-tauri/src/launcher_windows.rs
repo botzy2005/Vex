@@ -18,16 +18,20 @@ use std::{
 };
 use vex_core::{
     clipboard::RawImage,
-    launcher::{AppEntry, AppKind},
+    launcher::{files::{kind_of, FileEntry}, AppEntry, AppKind},
 };
 use windows::{
-    core::PCWSTR,
+    core::{Interface, PCWSTR},
     Win32::{
+        Foundation::SIZE,
         Graphics::Gdi::{DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HGDIOBJ},
         Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES,
-        System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED},
+        System::Com::{CoCreateInstance, CoInitializeEx, IPersistFile, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, STGM_READ},
+        System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN, THREAD_MODE_BACKGROUND_END},
         UI::{
-            Shell::{SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON},
+            Shell::{
+                IShellItemImageFactory, IShellLinkW, SHCreateItemFromParsingName, SHGetFileInfoW, ShellLink, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY, SIIGBF_THUMBNAILONLY,
+            },
             WindowsAndMessaging::{DestroyIcon, GetIconInfo, ICONINFO},
         },
     },
@@ -187,9 +191,10 @@ pub fn reveal(p: &Path) -> Result<(), String> {
     Command::new("explorer.exe").arg(format!("/select,{}", p.display())).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
+/// `https`, and plain `http` only for a link the user wrote into a routine (checked by `vex_core::routines`).
 pub fn open_url(url: &str) -> Result<(), String> {
-    if !url.starts_with("https://") {
-        return Err("Only https links are opened.".into());
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        return Err("Only web links are opened.".into());
     }
     explorer(url)
 }
@@ -198,15 +203,132 @@ pub fn open_windows_settings() -> Result<(), String> {
     explorer("ms-settings:")
 }
 
+/// `id` is looked up in the fixed list; the address comes from there.
+pub fn open_settings_page(id: &str) -> Result<(), String> {
+    explorer(vex_core::launcher::catalog::windows_uri(id).ok_or("That settings page does not exist.")?)
+}
+
+pub fn lock() -> Result<(), String> {
+    // SAFETY: no arguments.
+    unsafe { windows::Win32::System::Shutdown::LockWorkStation() }.map_err(|e| format!("Windows did not lock: {}", e.message()))
+}
+
+// ---------------------------------------------------------------- recent documents
+
+/// Documents opened lately, newest first, from the shortcuts Windows keeps for its own Recent list.
+pub fn recent_files() -> Vec<FileEntry> {
+    let Some(dir) = std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("Microsoft\\Windows\\Recent")) else { return Vec::new() };
+    let mut links: Vec<(u64, PathBuf)> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk")))
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs(), e.path())))
+        .collect();
+    links.sort_by_key(|l| std::cmp::Reverse(l.0));
+    let mut out: Vec<FileEntry> = Vec::new();
+    for (at, link) in links.into_iter().take(80) {
+        let Some(path) = link_target(&link) else { continue };
+        // Only what is on this PC: asking whether a network file exists can hang for a long time.
+        if path.as_bytes().get(1) != Some(&b':') || out.iter().any(|f| f.path.eq_ignore_ascii_case(&path)) {
+            continue;
+        }
+        let p = Path::new(&path);
+        let (Ok(meta), Some(name)) = (p.metadata(), p.file_name()) else { continue };
+        let name = name.to_string_lossy().into_owned();
+        if !meta.is_dir() {
+            out.push(FileEntry { kind: kind_of(&name, false), path, name, modified: at });
+        }
+        if out.len() >= 40 {
+            break;
+        }
+    }
+    out
+}
+
+fn link_target(link: &Path) -> Option<String> {
+    let wide = wide(link.as_os_str());
+    let mut buf = [0u16; 1024];
+    // SAFETY: COM is initialised on this thread; the strings are NUL-terminated and outlive the calls.
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let shell: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
+        shell.cast::<IPersistFile>().ok()?.Load(PCWSTR(wide.as_ptr()), STGM_READ).ok()?;
+        shell.GetPath(&mut buf, std::ptr::null_mut(), 0).ok()?;
+    }
+    let n = buf.iter().position(|c| *c == 0)?;
+    (n > 0).then(|| String::from_utf16_lossy(&buf[..n]))
+}
+
+fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
+    s.encode_wide().chain(std::iter::once(0)).collect()
+}
+
+/// The calling thread gives way to everything else, disk included, until the guard is dropped.
+pub struct Quietly(());
+impl Quietly {
+    pub fn begin() -> Self {
+        // SAFETY: applies to the current thread only.
+        let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) };
+        Self(())
+    }
+}
+impl Drop for Quietly {
+    fn drop(&mut self) {
+        // SAFETY: as above.
+        let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END) };
+    }
+}
+
 // ---------------------------------------------------------------- icons
 
-/// The shell's large icon for a shortcut, as a small PNG data URL. Store apps have no icon here
-/// (their tile art lives in the package), so they get the page's lettered tile.
-pub fn app_icon(app: &AppEntry) -> Option<String> {
-    if app.kind != AppKind::Desktop {
+/// What the shell draws for something: its icon, or a thumbnail of what is inside (pictures, videos, PDFs).
+pub fn shell_image(name: &std::ffi::OsStr, edge: i32, thumbnail: bool) -> Option<RawImage> {
+    let name = wide(name);
+    let flags = if thumbnail { SIIGBF_THUMBNAILONLY | SIIGBF_BIGGERSIZEOK } else { SIIGBF_ICONONLY };
+    // SAFETY: COM is initialised on this thread, the name is NUL-terminated, and the bitmap is released below.
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let item: IShellItemImageFactory = SHCreateItemFromParsingName(PCWSTR(name.as_ptr()), None).ok()?;
+        let bmp = item.GetImage(SIZE { cx: edge, cy: edge }, flags).ok()?;
+        let image = bitmap_rgba(bmp);
+        let _ = DeleteObject(HGDIOBJ(bmp.0));
+        image
+    }
+}
+
+/// A 32-bit bitmap from the shell: BGRA with the colours already multiplied by the transparency.
+unsafe fn bitmap_rgba(bmp: windows::Win32::Graphics::Gdi::HBITMAP) -> Option<RawImage> {
+    let mut bm = BITMAP::default();
+    let n = GetObjectW(HGDIOBJ(bmp.0), std::mem::size_of::<BITMAP>() as i32, Some(&mut bm as *mut BITMAP as *mut c_void));
+    if n == 0 || bm.bmWidth <= 0 || bm.bmHeight <= 0 || bm.bmWidth > 2048 || bm.bmHeight > 2048 {
         return None;
     }
-    let img = icon_rgba(Path::new(&app.id))?;
+    let screen = GetDC(None);
+    if screen.is_invalid() {
+        return None;
+    }
+    let px = read_bits(screen, bmp, bm.bmWidth, bm.bmHeight);
+    ReleaseDC(None, screen);
+    let mut px = px?;
+    let opaque = bm.bmBitsPixel < 32 || px.chunks_exact(4).all(|p| p[3] == 0);
+    for p in px.chunks_exact_mut(4) {
+        p.swap(0, 2);
+        match p[3] {
+            _ if opaque => p[3] = 255,
+            0 | 255 => {}
+            a => p[..3].iter_mut().for_each(|c| *c = (u32::from(*c) * 255 / u32::from(a)).min(255) as u8),
+        }
+    }
+    Some(RawImage { width: bm.bmWidth as u32, height: bm.bmHeight as u32, rgba: px })
+}
+
+/// An app's icon as a small PNG data URL.
+pub fn app_icon(app: &AppEntry) -> Option<String> {
+    let img = match app.kind {
+        AppKind::Desktop => icon_rgba(Path::new(&app.id)),
+        AppKind::Store => shell_image(app.id.as_ref(), 48, false),
+    }?;
     let png = vex_core::clipboard::image::encode_png(&img).ok()?;
     Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
 }
@@ -231,7 +353,7 @@ fn read_bits(hdc: windows::Win32::Graphics::Gdi::HDC, bmp: windows::Win32::Graph
 }
 
 fn icon_rgba(path: &Path) -> Option<RawImage> {
-    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let wide = wide(path.as_os_str());
     // SAFETY: plain Win32 calls with valid, NUL-terminated and correctly sized arguments; every GDI
     // object and the icon handle created here is released before returning.
     unsafe {
@@ -295,6 +417,31 @@ mod tests {
     }
 
     #[test]
+    fn a_shortcut_leads_to_its_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, link) = (dir.path().join("plan.txt"), dir.path().join("plan.txt.lnk"));
+        fs::write(&file, "x").unwrap();
+        let (f, l) = (wide(file.as_os_str()), wide(link.as_os_str()));
+        // SAFETY: as in `link_target`.
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let shell: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).unwrap();
+            shell.SetPath(PCWSTR(f.as_ptr())).unwrap();
+            shell.cast::<IPersistFile>().unwrap().Save(PCWSTR(l.as_ptr()), true).unwrap();
+        }
+        assert!(Path::new(&link_target(&link).unwrap()).ends_with("plan.txt"));
+        assert_eq!(link_target(&file), None);
+    }
+
+    #[test]
+    fn the_shell_draws_an_icon() {
+        let exe = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("explorer.exe");
+        let img = shell_image(exe.as_os_str(), 48, false).unwrap();
+        assert!(img.width > 0 && img.rgba.chunks_exact(4).any(|p| p[3] != 0));
+        assert!(shell_image("C:\\no such file.xyz".as_ref(), 48, true).is_none());
+    }
+
+    #[test]
     fn uninstallers_and_readmes_are_skipped() {
         assert!(skip_name("Uninstall Foo"));
         assert!(skip_name("Readme"));
@@ -302,8 +449,7 @@ mod tests {
     }
 
     #[test]
-    fn only_https_urls_open() {
-        assert!(open_url("http://example.com").is_err());
+    fn only_web_urls_open() {
         assert!(open_url("file:///c:/windows/system32/cmd.exe").is_err());
     }
 }

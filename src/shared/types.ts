@@ -119,6 +119,11 @@ export interface Settings {
     commands: boolean;
     web: boolean;
     webEngine: WebEngine;
+    /** `https://…%s…`, used when `webEngine` is `custom`. */
+    customEngine: string;
+    windowsSettings: boolean;
+    clipboard: boolean;
+    preview: boolean;
     ai: boolean;
     /** 3..=12 rows. */
     maxResults: number;
@@ -128,7 +133,7 @@ export interface Settings {
   };
 }
 
-export type WebEngine = 'duckduckgo' | 'google' | 'bing';
+export type WebEngine = 'duckduckgo' | 'google' | 'bing' | 'brave' | 'startpage' | 'ecosia' | 'custom';
 
 export type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K] };
 /** RFC 7386 merge patch: `null` resets a field to its default. */
@@ -573,6 +578,8 @@ export type LauncherAction =
   | { type: 'openVexSettings' }
   | { type: 'openWindowsSettings' }
   | { type: 'webSearch'; query: string }
+  | { type: 'siteSearch'; site: string; query: string }
+  | { type: 'control'; what: LauncherControl }
   | { type: 'timer'; seconds: number; label: string }
   | { type: 'note'; text: string }
   | { type: 'ai'; kind: LauncherAiKind; text: string; language: string | null }
@@ -583,14 +590,28 @@ export type LauncherTarget =
   | { type: 'app'; id: string }
   | { type: 'file'; path: string }
   | { type: 'command'; action: LauncherAction }
-  | { type: 'routine'; id: string };
+  | { type: 'routine'; id: string }
+  | { type: 'clip'; id: number };
 
-export type LauncherCategory = 'app' | 'file' | 'folder' | 'command' | 'web' | 'ai';
+/** A VEX action, a system control or a settings page. Mirrors vex_core::launcher::catalog::Control. */
+export type LauncherControl =
+  | { do: 'screenshot'; mode: 'region' | 'screen' | 'window' }
+  | { do: 'theme'; theme: 'dark' | 'light' | 'system' }
+  | { do: 'openWidget'; widget: string }
+  | { do: 'vexPage'; page: string }
+  | { do: 'windowsPage'; id: string }
+  | { do: 'volume'; percent: number }
+  | { do: 'mute'; on: boolean }
+  | { do: 'showIsland' | 'openHub' | 'openConnect' | 'playPause' | 'play' | 'pause' | 'nextTrack' | 'previousTrack' | 'lock' };
+
+export type LauncherFilter = 'all' | 'apps' | 'files' | 'settings' | 'clipboard' | 'actions';
+export type LauncherCategory = 'app' | 'file' | 'folder' | 'command' | 'web' | 'ai' | 'setting' | 'clip';
 export type LauncherFileKind = 'folder' | 'document' | 'image' | 'video' | 'audio' | 'archive' | 'code' | 'other';
 
 export interface LauncherRow {
   key: string;
-  section: 'Pinned' | 'Recent' | 'Applications' | 'Commands' | 'Files' | 'Folders' | 'Web' | 'AI';
+  /** Group heading. */
+  section: string;
   category: LauncherCategory;
   title: string;
   subtitle: string;
@@ -608,6 +629,17 @@ export interface LauncherSearchResult {
   appsLoading: boolean;
   /** The file index has not been built yet. */
   filesLoading: boolean;
+}
+
+/** What is inside the selected row. */
+export interface LauncherPreview {
+  /** A data URL. */
+  image: string | null;
+  text: string | null;
+  path: string | null;
+  bytes: number | null;
+  /** Unix milliseconds. */
+  modified: number | null;
 }
 
 export interface LauncherRunOutcome {

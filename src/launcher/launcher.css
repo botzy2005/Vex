@@ -13,7 +13,7 @@ body { font-family: var(--font); color: var(--vex-text); -webkit-font-smoothing:
 }
 
 .lx-panel {
-  width: 100%; max-height: 100%; display: flex; flex-direction: column; overflow: hidden;
+  position: relative; width: 100%; max-height: 100%; display: flex; flex-direction: column; overflow: hidden;
   background: var(--lx-panel); border: 1px solid var(--vex-line); border-radius: var(--r-xl);
   box-shadow: var(--shadow-3), var(--shadow-edge);
   opacity: 0; transform: translateY(-8px) scale(0.985); pointer-events: none; will-change: opacity, transform;
@@ -37,11 +37,23 @@ body { font-family: var(--font); color: var(--vex-text); -webkit-font-smoothing:
 }
 .lx-search input::placeholder { color: var(--vex-text-faint); }
 .lx-search:focus-within { color: var(--vex-text-dim); }
+/* ---------- filters: plain words, the chosen one raised ---------- */
+.lx-filters { flex: none; display: flex; gap: 2px; padding: 0 14px 10px; margin-top: -4px; }
+.lx-filters button {
+  font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); height: 26px; padding: 0 11px; border: 0; border-radius: var(--r-pill); background: transparent; color: var(--vex-text-dim); cursor: pointer;
+  transition: background var(--d-micro) var(--ease-std), color var(--d-micro) var(--ease-std);
+}
+.lx-filters button:hover { color: var(--vex-text); }
+.lx-filters button[aria-selected='true'] { background: var(--lx-select); color: var(--vex-text); }
+
 /* a hairline inset from the edges separates the field from the results */
 .lx-rule { flex: none; height: 1px; margin: 0 14px; background: var(--vex-line); }
 
 /* ---------- results ---------- */
-.lx-list { overflow-y: auto; padding: 4px 8px 8px; max-height: 392px; min-height: 0; scrollbar-width: thin; scrollbar-color: var(--vex-line-strong) transparent; }
+/* One height for every list of results, so nothing moves while typing. */
+.lx-body { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; }
+.lx-body[data-full='true'] { height: 386px; }
+.lx-list { overflow-y: auto; padding: 4px 8px 8px; max-height: 386px; min-height: 0; scrollbar-width: thin; scrollbar-color: var(--vex-line-strong) transparent; }
 .lx-section { padding: 12px 12px 4px; font-size: var(--fs-sm); font-weight: var(--fw-semi); color: var(--vex-text-dim); }
 .lx-row { display: flex; align-items: center; gap: 12px; height: 46px; padding: 0 10px; border-radius: var(--r-md); cursor: default; position: relative; }
 .lx-row[data-selected='true'] { background: var(--lx-select); }
@@ -66,11 +78,45 @@ body { font-family: var(--font); color: var(--vex-text); -webkit-font-smoothing:
 .lx-kind { text-transform: none; font-variant-numeric: tabular-nums; }
 .lx-pinmark { flex: none; color: var(--vex-text-dim); display: grid; }
 .lx-act { flex: none; border: 0; background: transparent; color: var(--vex-text-dim); width: 28px; height: 28px; border-radius: var(--r-sm); display: none; place-items: center; cursor: pointer; }
-.lx-act-text { width: auto; padding: 0 10px; font: inherit; font-size: var(--fs-sm); }
 .lx-row[data-selected='true'] .lx-act, .lx-row:hover .lx-act { display: grid; }
 .lx-row[data-selected='true'] .lx-pinmark, .lx-row:hover .lx-pinmark { display: none; }
 .lx-act:hover { background: var(--lx-hover); color: var(--vex-text); }
 .lx-act:focus-visible, .lx-btn:focus-visible, .lx-try:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* ---------- detail: what is inside the selected row ---------- */
+.lx-detail { display: none; }
+@media (min-width: 740px) {
+  .lx-body[data-detail='true'] { grid-template-columns: minmax(0, 1fr) 284px; }
+  .lx-body[data-detail='true'] .lx-detail { display: flex; }
+  .lx-body[data-detail='true'] .lx-row[data-selected='true'] .lx-kind { display: none; }
+}
+.lx-detail { flex-direction: column; gap: 10px; min-height: 0; min-width: 0; padding: 16px; margin: 8px 8px 8px 0; border-radius: var(--r-lg); background: var(--lx-hover); overflow: hidden; }
+.lx-inside { flex: 1; min-height: 0; display: grid; place-items: center; border-radius: var(--r-md); overflow: hidden; background: var(--lx-panel); }
+.lx-inside img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.lx-inside pre {
+  width: 100%; height: 100%; box-sizing: border-box; margin: 0; padding: 12px; overflow: hidden; place-self: stretch; font-family: var(--font-mono); font-size: var(--fs-xs); line-height: 1.55; color: var(--vex-text-dim); white-space: pre-wrap; overflow-wrap: anywhere;
+  mask-image: linear-gradient(currentColor calc(100% - 36px), transparent);
+}
+.lx-bigicon { flex: 1; min-height: 0; display: grid; place-items: center; color: var(--vex-text-dim); }
+.lx-bigicon svg { width: 52px; height: 52px; stroke-width: 1.1; }
+.lx-bigicon[data-category='ai'] { color: var(--accent); }
+.lx-bigicon img { width: 72px; height: 72px; object-fit: contain; }
+.lx-bigicon .lx-tile { width: 72px; height: 72px; font-size: var(--fs-2xl); border-radius: var(--r-lg); }
+.lx-bigicon .lx-tile[data-kind='store'] { border-radius: 50%; }
+.lx-dtitle { flex: none; font-size: var(--fs-md); font-weight: var(--fw-semi); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.lx-dsub { flex: none; font-size: var(--fs-sm); color: var(--vex-text-dim); overflow-wrap: anywhere; }
+.lx-detail dl { flex: none; margin: 0; display: grid; gap: 5px; font-size: var(--fs-sm); }
+.lx-detail dl > div { display: flex; gap: 12px; justify-content: space-between; }
+.lx-detail dt { color: var(--vex-text-dim); }
+.lx-detail dd { margin: 0; min-width: 0; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- actions menu ---------- */
+.lx-more { font: inherit; border: 0; padding: 0; background: none; color: inherit; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.lx-more:hover { color: var(--vex-text); }
+.lx-menu { position: absolute; right: 10px; bottom: 48px; min-width: 236px; padding: 5px; border-radius: var(--r-lg); background: var(--lx-raised); box-shadow: var(--shadow-3), inset 0 0 0 1px var(--vex-line-strong); }
+.lx-item { display: flex; align-items: center; justify-content: space-between; gap: 20px; height: 34px; padding: 0 10px; border-radius: var(--r-md); font-size: var(--fs-md); cursor: default; }
+.lx-item[data-on='true'] { background: var(--lx-select); }
+.lx-item kbd { background: var(--lx-hover); }
 
 /* the selected row shows what Enter does */
 .lx-enter { flex: none; display: none; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--vex-text-dim); }

@@ -151,6 +151,11 @@ impl HubHandle {
         }
     }
 
+    /// (kind, title) of every widget.
+    pub fn widgets(&self) -> Vec<(String, String)> {
+        self.inner.catalog.widgets.iter().map(|w| (w.id.clone(), w.title.clone())).collect()
+    }
+
     /// Show one line on the island for a moment (routines). It has its own place, so no widget's status is lost.
     pub fn say(&self, app: &AppHandle, label: &str, detail: Option<String>, ms: u64) {
         let Ok(status) = hub::clean_status(Status { label: label.into(), detail, priority: 3 }) else { return };

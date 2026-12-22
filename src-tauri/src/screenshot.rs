@@ -266,7 +266,11 @@ pub fn screenshot_list(shots: State<Shots>) -> Vec<ShotView> {
 #[tauri::command]
 pub async fn screenshot_image(shots: State<'_, Shots>, id: u64) -> Result<String, String> {
     let png = shots.history.lock().unwrap().png(id).ok_or("That screenshot is no longer available.")?;
-    Ok(format!("data:image/png;base64,{}", STANDARD.encode(png)))
+    Ok(data_url(&png))
+}
+
+pub fn data_url(png: &[u8]) -> String {
+    format!("data:image/png;base64,{}", STANDARD.encode(png))
 }
 
 #[tauri::command]

@@ -371,6 +371,11 @@ pub enum WebEngine {
     Duckduckgo,
     Google,
     Bing,
+    Brave,
+    Startpage,
+    Ecosia,
+    /// The address in `custom_engine`.
+    Custom,
 }
 
 pub const DEFAULT_LAUNCHER_HOTKEY: &str = "Alt+Space";
@@ -389,6 +394,14 @@ pub struct Launcher {
     pub commands: bool,
     pub web: bool,
     pub web_engine: WebEngine,
+    /// `https://…%s…`: `%s` is where the search text goes. Used when `web_engine` is `custom`.
+    pub custom_engine: String,
+    /// Pages of Windows Settings.
+    pub windows_settings: bool,
+    /// Clipboard history (only what is already kept there).
+    pub clipboard: bool,
+    /// Show what is inside the selected file or copied text.
+    pub preview: bool,
     /// Allow the ask/explain/summarize/rewrite/translate commands.
     pub ai: bool,
     /// 3..=12 rows shown.
@@ -409,6 +422,10 @@ impl Default for Launcher {
             commands: true,
             web: true,
             web_engine: WebEngine::Duckduckgo,
+            custom_engine: String::new(),
+            windows_settings: true,
+            clipboard: true,
+            preview: true,
             ai: true,
             max_results: 8,
             remember_recents: true,

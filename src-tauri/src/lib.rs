@@ -344,13 +344,23 @@ async fn open_settings(app: AppHandle) -> Result<(), String> {
 }
 
 pub(crate) fn open_settings_window(app: &AppHandle) -> tauri::Result<()> {
+    open_settings_page(app, None)
+}
+
+/// Settings, at one of its pages.
+pub(crate) fn open_settings_page(app: &AppHandle, page: Option<&str>) -> tauri::Result<()> {
+    let page = page.filter(|p| vex_core::launcher::catalog::is_vex_page(p));
     if let Some(w) = app.get_webview_window(SETTINGS) {
         w.show()?;
         w.unminimize()?;
         w.set_focus()?;
+        if let Some(p) = page {
+            let _ = app.emit_to(SETTINGS, "settings-page", p);
+        }
         return Ok(());
     }
-    WebviewWindowBuilder::new(app, SETTINGS, WebviewUrl::App("settings.html".into()))
+    let url = page.map_or_else(|| "settings.html".to_string(), |p| format!("settings.html?page={p}"));
+    WebviewWindowBuilder::new(app, SETTINGS, WebviewUrl::App(url.into()))
         .title("VEX Settings")
         // transparent so Mica can show through on Windows 11; the page paints an opaque background otherwise
         .transparent(true)
@@ -870,6 +880,7 @@ pub fn run() {
             connect::connect_open_folder,
             launcher::launcher_hide,
             launcher::launcher_search,
+            launcher::launcher_preview,
             launcher::launcher_run,
             launcher::launcher_state,
             launcher::launcher_set_pin,

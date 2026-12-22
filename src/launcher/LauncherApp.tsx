@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { useBackend, useResolvedTheme, useSettings } from '../backend/hooks';
 import { DEFAULT_ACCENT, onAccent, readableAccent } from '../island/accent';
-import type { AiEvent, LauncherAiInfo, LauncherAction, LauncherRow, LauncherSearchResult } from '../shared/types';
+import type { AiEvent, LauncherAiInfo, LauncherAction, LauncherFilter, LauncherRow, LauncherSearchResult } from '../shared/types';
 import { Markdown } from '../assistant/Markdown';
+import { FolderIcon } from '../island/icons';
+import { enterLabel, filters, rowActions, type ActionId } from './actions';
+import { Detail } from './Detail';
 import { kindLabel, RowGlyph, SearchIcon, SparkleGlyph, Spinner, StarIcon } from './icons';
 
 const EMPTY: LauncherSearchResult = { rows: [], appsLoading: false, filesLoading: false };
@@ -76,17 +79,8 @@ function present(row: LauncherRow, ai: LauncherAiInfo | null): LauncherRow {
   return row;
 }
 
-/** What Enter does on a row, shown on the selected row and in the footer. */
-function enterLabel(row: LauncherRow): string {
-  if (row.category === 'app' || row.category === 'file' || row.category === 'folder') return 'Open';
-  if (row.category === 'ai') return 'Ask';
-  if (row.category === 'web') return 'Search';
-  const t = row.target.type === 'command' ? row.target.action.type : '';
-  return t === 'calc' || t === 'time' || t === 'date' ? 'Copy' : 'Run';
-}
-
 /** Examples on the empty launcher; choosing one types it into the search box. */
-const TRIES = ['calc 245 * 18', 'open downloads', 'search cybersecurity'];
+const TRIES = ['start a 25-minute timer', 'my recent PDFs', 'take a screenshot', '245 * 18'];
 
 const AI_NAMES: Record<string, string> = { ask: 'Ask', explain: 'Explain', summarize: 'Summarise', rewrite: 'Rewrite', translate: 'Translate' };
 
@@ -100,6 +94,10 @@ export function LauncherApp() {
   const [result, setResult] = useState<LauncherSearchResult>(EMPTY);
   /** The text the current rows were produced for. Rows are always run against this, never a newer query. */
   const [resultQuery, setResultQuery] = useState('');
+  const [filter, setFilter] = useState<LauncherFilter>('all');
+  const [resultFilter, setResultFilter] = useState<LauncherFilter>('all');
+  /** The highlighted entry of the actions menu, or null while it is closed. */
+  const [menu, setMenu] = useState<number | null>(null);
   const [selected, setSelected] = useState(0);
   const [status, setStatus] = useState<Status>(null);
   const [aiInfo, setAiInfo] = useState<LauncherAiInfo | null>(null);
@@ -109,6 +107,7 @@ export function LauncherApp() {
   const listRef = useRef<HTMLDivElement>(null);
   const seq = useRef(0);
   const queryRef = useRef('');
+  const filterRef = useRef<LauncherFilter>('all');
   const phaseRef = useRef<Phase>(phase);
   const closeTimer = useRef<number | undefined>(undefined);
   const openedAt = useRef(0);
@@ -116,6 +115,7 @@ export function LauncherApp() {
   const aiRef = useRef<AiState | null>(null);
   aiRef.current = ai;
   queryRef.current = query;
+  filterRef.current = filter;
   phaseRef.current = phase;
 
   const a = settings?.appearance;
@@ -130,14 +130,15 @@ export function LauncherApp() {
 
   // ---- searching: debounced, newest answer wins, rows remember the text that produced them
   const search = useCallback(
-    (q: string) => {
+    (q: string, f: LauncherFilter = filterRef.current) => {
       const n = ++seq.current;
       backend
-        .launcherSearch(q)
+        .launcherSearch(q, f)
         .then((r) => {
           if (n !== seq.current) return;
           setResult(r);
           setResultQuery(q);
+          setResultFilter(f);
           setSelected((s) => Math.min(s, Math.max(0, r.rows.length - 1)));
         })
         .catch((e) => {
@@ -148,26 +149,28 @@ export function LauncherApp() {
   );
 
   useEffect(() => {
-    const t = window.setTimeout(() => search(query), query.trim() ? DEBOUNCE_MS : 0);
+    const t = window.setTimeout(() => search(query, filter), query.trim() ? DEBOUNCE_MS : 0);
     return () => window.clearTimeout(t);
-  }, [query, search, settings?.launcher]);
+  }, [query, filter, search, settings?.launcher]);
 
   // Enter pressed while the answer for the newest text was still on its way: run its first row on arrival.
   useEffect(() => {
-    if (!pendingEnter.current || resultQuery !== query || rows.length === 0) return;
+    if (!pendingEnter.current || resultQuery !== query || resultFilter !== filter || rows.length === 0) return;
     pendingEnter.current = false;
     void run(rows[0]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resultQuery, rows]);
+  }, [resultQuery, resultFilter, rows]);
 
   // ---- window lifecycle
   const reset = useCallback(() => {
     pendingEnter.current = false;
     setQuery('');
+    setFilter('all');
+    setMenu(null);
     setSelected(0);
     setStatus(null);
     setAi(null);
-    search('');
+    search('', 'all');
     backend.launcherAiInfo().then(setAiInfo).catch(() => setAiInfo(null));
   }, [backend, search]);
 
@@ -286,6 +289,13 @@ export function LauncherApp() {
         return;
       }
       const action = shown.target.type === 'command' ? shown.target.action : null;
+      if (action?.type === 'fill') {
+        setQuery(action.text);
+        setSelected(0);
+        setStatus(null);
+        inputRef.current?.focus();
+        return;
+      }
       if (action?.type === 'ai') return void startAi(action);
       if (action?.type === 'calc') {
         if (await copy(action.result, 'Result')) window.setTimeout(close, 450);
@@ -326,6 +336,42 @@ export function LauncherApp() {
     [backend, search],
   );
 
+  // ---- filters and the actions of the selected row
+  const tabs = settings ? filters(settings.launcher) : [];
+  const pick = useCallback((f: LauncherFilter) => {
+    setFilter(f);
+    setSelected(0);
+    setStatus(null);
+    setMenu(null);
+    inputRef.current?.focus();
+  }, []);
+  const stepFilter = (by: number) => {
+    const at = tabs.findIndex((t) => t.id === filter);
+    pick(tabs[(at + by + tabs.length) % tabs.length].id);
+  };
+  const actions = rows[selected] ? rowActions(rows[selected], settings?.launcher.web ?? false) : [];
+  const act = (id: ActionId, row: LauncherRow) => {
+    setMenu(null);
+    inputRef.current?.focus();
+    switch (id) {
+      case 'run':
+        return void run(row);
+      case 'reveal':
+        return void run(row, true);
+      case 'pin':
+        return void togglePin(row);
+      case 'copyPath':
+        return void copy(row.target.type === 'file' ? row.target.path : row.title, 'Path');
+      case 'copyName':
+        return void copy(row.title, 'Name');
+      case 'web': {
+        // The same as typing "search …": the native side only runs what the text stands for.
+        const words = row.title.trim();
+        backend.launcherRun(`search ${words}`, { type: 'command', action: { type: 'webSearch', query: words } }).then(close, (e) => setStatus({ kind: 'error', text: errText(e) }));
+      }
+    }
+  };
+
   // ---- keyboard
   const move = useCallback(
     (delta: number) => {
@@ -338,7 +384,37 @@ export function LauncherApp() {
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.nativeEvent.isComposing) return;
     const row = rows[selected];
+    if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      if (!ai && actions.length > 0) setMenu((m) => (m === null ? 0 : null));
+      return;
+    }
+    if (menu !== null) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') setMenu((menu + (e.key === 'ArrowDown' ? 1 : actions.length - 1)) % actions.length);
+      else if (e.key === 'Enter' && row && actions[menu]) act(actions[menu].id, row);
+      else if (e.key === 'Escape' || e.key === 'ArrowLeft' || e.key === 'Tab') setMenu(null);
+      else {
+        if (e.key.length === 1) setMenu(null);
+        return;
+      }
+      e.preventDefault();
+      return;
+    }
     switch (e.key) {
+      case 'ArrowRight':
+        // At the end of the text there is nothing to move over, so it opens the actions.
+        if (!ai && row && inputRef.current?.selectionStart === query.length && !e.shiftKey && !e.ctrlKey) {
+          e.preventDefault();
+          setMenu(0);
+        }
+        break;
+      case 'c':
+      case 'C':
+        if (e.ctrlKey && e.shiftKey && !ai && row?.target.type === 'file') {
+          e.preventDefault();
+          act('copyPath', row);
+        }
+        break;
       case 'Escape':
         e.preventDefault();
         if (ai) stopAi();
@@ -363,7 +439,7 @@ export function LauncherApp() {
       case 'Enter':
         e.preventDefault();
         if (ai) break;
-        if (query !== resultQuery) {
+        if (query !== resultQuery || filter !== resultFilter) {
           // Results for the newest text are still on the way.
           if (query.trim()) pendingEnter.current = true;
           break;
@@ -379,6 +455,7 @@ export function LauncherApp() {
         break;
       case 'Tab':
         e.preventDefault();
+        if (!ai && tabs.length > 1) stepFilter(e.shiftKey ? -1 : 1);
         break;
       default:
     }
@@ -390,16 +467,16 @@ export function LauncherApp() {
 
   const sel = rows[selected];
   const q = query.trim();
-  const showEmpty = !ai && q === '' && rows.length === 0;
-  const noMatch = !ai && q !== '' && rows.length === 0 && resultQuery === query && !result.appsLoading;
+  const showEmpty = !ai && filter === 'all' && q === '' && rows.length === 0;
+  const noMatch = !ai && q !== '' && rows.length === 0 && resultQuery === query && resultFilter === filter && !result.appsLoading;
+  const nothingHere = !ai && q === '' && filter !== 'all' && rows.length === 0 && resultFilter === filter;
+  const showDetail = !ai && !!sel && (settings?.launcher.preview ?? false);
 
   const hint = (() => {
     if (ai) return [['Esc', 'Back']];
-    const h: string[][] = [['↑↓', 'Move']];
-    if (sel?.category === 'app') h.push(['↵', 'Open'], ['Ctrl P', sel.pinned ? 'Unpin' : 'Pin']);
-    else if (sel?.category === 'file' || sel?.category === 'folder') h.push(['↵', 'Open'], ['⇧↵', 'Show in folder']);
-    else if (sel) h.push(['↵', enterLabel(sel)]);
-    h.push(['Esc', 'Close']);
+    // What Enter does is on the selected row; everything else is in its actions.
+    const h: string[][] = [];
+    if (tabs.length > 1) h.push(['Tab', 'Filter']);
     return h;
   })();
 
@@ -424,9 +501,9 @@ export function LauncherApp() {
             role="combobox"
             aria-expanded={rows.length > 0}
             aria-controls="lx-list"
-            aria-activedescendant={sel ? `lx-row-${selected}` : undefined}
-            aria-label="Search apps, files and commands"
-            placeholder="Search apps, files, or type a command…"
+            aria-activedescendant={menu !== null ? `lx-action-${menu}` : sel ? `lx-row-${selected}` : undefined}
+            aria-label="Search this PC"
+            placeholder="Search, or say what to do"
             value={query}
             autoFocus
             spellCheck={false}
@@ -436,16 +513,28 @@ export function LauncherApp() {
               setQuery(e.target.value);
               setSelected(0);
               setStatus(null);
+              setMenu(null);
               if (ai) setAi(null);
             }}
           />
           {q !== '' && query !== resultQuery && <Spinner />}
         </div>
+        {/* Tab moves through these while the search box keeps the focus. */}
+        {!ai && tabs.length > 1 && (
+          <div className="lx-filters" role="tablist" aria-label="Show" data-testid="lx-filters">
+            {tabs.map((t) => (
+              <button key={t.id} type="button" role="tab" tabIndex={-1} aria-selected={t.id === filter} data-testid={`lx-filter-${t.id}`} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(t.id)}>
+                {t.label}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="lx-rule" aria-hidden="true" />
 
         {ai ? (
           <AiPanel ai={ai} info={aiInfo} onBack={stopAi} onCopy={() => void copy(ai.answer, 'Answer')} />
         ) : (
+          <div className="lx-body" data-full={rows.length > 0 || q !== '' || filter !== 'all'} data-detail={showDetail}>
           <div className="lx-list" id="lx-list" role={rows.length > 0 ? 'listbox' : undefined} ref={listRef} data-testid="lx-list">
             {rows.map((row, i) => (
               <div key={row.key}>
@@ -469,7 +558,7 @@ export function LauncherApp() {
                   onClick={() => void run(row)}
                 >
                   <span className="lx-icon" data-category={row.category}>
-                    {row.category === 'app' ? <AppIcon id={row.target.type === 'app' ? row.target.id : row.key} name={row.title} kind={row.appKind} /> : <RowGlyph row={row} />}
+                    {iconOf(row)}
                   </span>
                   <span className="lx-text">
                     <span className="lx-title" data-calc={row.target.type === 'command' && row.target.action.type === 'calc' ? '1' : undefined}>
@@ -498,15 +587,16 @@ export function LauncherApp() {
                   )}
                   {(row.category === 'file' || row.category === 'folder') && (
                     <span
-                      className="lx-act lx-act-text"
+                      className="lx-act"
                       aria-hidden="true"
+                      title="Show in folder"
                       data-testid="lx-reveal"
                       onClick={(e) => {
                         e.stopPropagation();
                         void run(row, true);
                       }}
                     >
-                      Show in folder
+                      <FolderIcon width={15} height={15} />
                     </span>
                   )}
                   <span className="lx-enter" aria-hidden="true" data-testid={i === selected ? 'lx-enter' : undefined}>
@@ -519,7 +609,7 @@ export function LauncherApp() {
             {showEmpty && (
               <div className="lx-empty" data-testid="lx-empty">
                 <strong>Search your PC</strong>
-                <span>Start typing to find apps and files, or try a command:</span>
+                <span>Find apps, files, settings and what you copied, or say what to do:</span>
                 <span className="lx-tries">
                   {TRIES.map((t) => (
                     <button
@@ -546,9 +636,17 @@ export function LauncherApp() {
             {noMatch && (
               <div className="lx-empty" data-testid="lx-nomatch">
                 <strong>No results for “{q}”</strong>
-                <span className="lx-dim">Check the spelling, or switch categories on in Settings &gt; Launcher.</span>
+                <span className="lx-dim">{filter === 'all' ? 'Check the spelling, or switch categories on in Settings > Launcher.' : 'Press Tab to look somewhere else.'}</span>
               </div>
             )}
+            {nothingHere && (
+              <div className="lx-empty" data-testid="lx-nothing">
+                <strong>{NOTHING[filter]?.[0] ?? 'Nothing here yet'}</strong>
+                <span className="lx-dim">{NOTHING[filter]?.[1]}</span>
+              </div>
+            )}
+          </div>
+          {showDetail && <Detail row={sel} icon={iconOf(sel)} />}
           </div>
         )}
 
@@ -567,12 +665,36 @@ export function LauncherApp() {
             {hint.map(([k, t]) => (
               <span key={t}>{t} <kbd>{k}</kbd></span>
             ))}
+            {!ai && actions.length > 0 && (
+              <button type="button" className="lx-more" tabIndex={-1} aria-haspopup="menu" aria-expanded={menu !== null} data-testid="lx-actions" onMouseDown={(e) => e.preventDefault()} onClick={() => setMenu((m) => (m === null ? 0 : null))}>
+                Actions <kbd>Ctrl K</kbd>
+              </button>
+            )}
           </div>
         </div>
+        {menu !== null && sel && (
+          <div className="lx-menu" role="menu" aria-label={`Actions for ${sel.title}`} data-testid="lx-menu">
+            {actions.map((x, i) => (
+              <div key={x.id} id={`lx-action-${i}`} role="menuitem" className="lx-item" data-on={i === menu} data-testid={`lx-do-${x.id}`} onMouseMove={() => i !== menu && setMenu(i)} onMouseDown={(e) => e.preventDefault()} onClick={() => act(x.id, sel)}>
+                {x.label}
+                {x.keys && <kbd>{x.keys}</kbd>}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
 }
+
+const iconOf = (row: LauncherRow) => (row.target.type === 'app' ? <AppIcon id={row.target.id} name={row.title} kind={row.appKind} /> : <RowGlyph row={row} />);
+
+/** What an empty filter says before anything is typed. */
+const NOTHING: Partial<Record<LauncherFilter, [string, string]>> = {
+  apps: ['No apps found yet', 'VEX is still looking, or could not read the Start menu.'],
+  files: ['No files found yet', 'The folders to search are in Settings > Launcher.'],
+  clipboard: ['Nothing copied yet', 'What you copy from now on is listed here.'],
+};
 
 function AiPanel({ ai, info, onBack, onCopy }: { ai: AiState; info: LauncherAiInfo | null; onBack(): void; onCopy(): void }) {
   const busy = ai.state === 'sending' || ai.state === 'streaming';

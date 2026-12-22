@@ -59,6 +59,9 @@ impl ClipboardHandle {
     fn text(&self, id: u64) -> Result<String, String> {
         self.store.lock().unwrap().text_of(id).ok_or_else(|| "That entry is no longer in the history.".to_string())
     }
+    pub fn text_of(&self, id: u64) -> Option<String> {
+        self.store.lock().unwrap().text_of(id)
+    }
     pub fn text_for_ai(&self, id: u64) -> Result<String, String> {
         self.store.lock().unwrap().text_for_ai(id)
     }

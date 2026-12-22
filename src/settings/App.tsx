@@ -48,6 +48,7 @@ const GROUPS: Array<{ label: string; pages: PageMeta[] }> = [
   },
 ];
 const PAGES = GROUPS.flatMap((g) => g.pages);
+const asPage = (id: string | null): Page | undefined => PAGES.find((p) => p.id === id)?.id;
 
 const KEEP_ALIVE_OPTIONS = [
   { value: '5m', label: '5 minutes' },
@@ -67,7 +68,12 @@ type Update = (p: SettingsPatch) => Promise<void>;
 export function SettingsApp() {
   const { settings, update, warnings } = useSettings();
   const theme = useResolvedTheme(settings?.appearance.theme);
-  const [page, setPage] = useState<Page>('appearance');
+  const [page, setPage] = useState<Page>(() => asPage(new URLSearchParams(window.location.search).get('page')) ?? 'appearance');
+  const backend = useBackend();
+  useEffect(() => {
+    const off = backend.onSettingsPage((p) => setPage((now) => asPage(p) ?? now));
+    return () => void off.then((f) => f());
+  }, [backend]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;

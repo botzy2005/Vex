@@ -53,6 +53,10 @@ pub enum Action {
     OpenVexSettings,
     OpenWindowsSettings,
     WebSearch { query: String },
+    /// A search on one site ("wiki tcp").
+    SiteSearch { site: String, query: String },
+    /// A VEX action, a system control or a page of Windows Settings.
+    Control { what: super::catalog::Control },
     Timer { seconds: u64, label: String },
     Note { text: String },
     Ai { kind: AiKind, text: String, language: Option<String> },
@@ -228,17 +232,46 @@ fn percent_encode(s: &str) -> String {
 }
 
 /// The only URL the launcher ever builds for the web: a fixed https host plus the percent-encoded query.
-pub fn web_search_url(engine: WebEngine, query: &str) -> Option<String> {
+pub fn web_search_url(engine: WebEngine, custom: &str, query: &str) -> Option<String> {
     let q = clean(query);
     if q.is_empty() || q.chars().count() > 300 {
         return None;
     }
+    let text = percent_encode(&q.replace('\n', " "));
     let base = match engine {
+        WebEngine::Custom => return custom_engine(custom).map(|t| t.replacen("%s", &text, 1)),
+        WebEngine::Brave => "https://search.brave.com/search?q=",
+        WebEngine::Startpage => "https://www.startpage.com/sp/search?query=",
+        WebEngine::Ecosia => "https://www.ecosia.org/search?q=",
         WebEngine::Duckduckgo => "https://duckduckgo.com/?q=",
         WebEngine::Google => "https://www.google.com/search?q=",
         WebEngine::Bing => "https://www.bing.com/search?q=",
     };
-    Some(format!("{base}{}", percent_encode(&q.replace('\n', " "))))
+    Some(format!("{base}{text}"))
+}
+
+/// A search address the user entered, if it is one: https, a host, and one place for the text after the host.
+pub fn custom_engine(address: &str) -> Option<&str> {
+    let a = address.trim();
+    let (host, rest) = a.strip_prefix("https://")?.split_once('/')?;
+    let ok = !host.is_empty() && host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':')) && rest.matches("%s").count() == 1 && a.len() <= 300 && !a.chars().any(|c| c.is_whitespace() || c.is_control() || matches!(c, '"' | '<' | '>'));
+    ok.then_some(a)
+}
+
+/// (short words, name, address before the text)
+pub const SITES: &[(&[&str], &str, &str)] = &[
+    (&["yt", "youtube"], "YouTube", "https://www.youtube.com/results?search_query="),
+    (&["wiki", "wikipedia"], "Wikipedia", "https://en.wikipedia.org/w/index.php?search="),
+    (&["gh", "github"], "GitHub", "https://github.com/search?q="),
+    (&["maps", "map"], "Google Maps", "https://www.google.com/maps/search/?api=1&query="),
+    (&["so", "stackoverflow"], "Stack Overflow", "https://stackoverflow.com/search?q="),
+    (&["reddit"], "Reddit", "https://www.reddit.com/search/?q="),
+];
+
+pub fn site_search_url(site: &str, query: &str) -> Option<String> {
+    let q = clean(query);
+    let base = SITES.iter().find(|s| s.1 == site)?.2;
+    (!q.is_empty() && q.chars().count() <= 300).then(|| format!("{base}{}", percent_encode(&q.replace('\n', " "))))
 }
 
 // ------------------------------------------------------------------ AI
@@ -393,6 +426,10 @@ pub fn resolve(input: &str, features: Features) -> Vec<CommandMatch> {
         };
     }
 
+    if let Some((_, site, _)) = SITES.iter().find(|s| features.web && !rest.is_empty() && rest.chars().count() <= 300 && s.0.contains(&word_lc.as_str())) {
+        return vec![CommandMatch::ok("site", format!("Search {site} for \u{201c}{rest}\u{201d}"), "Opens your default browser", Action::SiteSearch { site: site.to_string(), query: rest.to_string() })];
+    }
+
     // bare arithmetic: "245 * 18"
     if looks_like_math(&input) {
         if let Ok(v) = calc::evaluate(&input) {
@@ -490,17 +527,17 @@ mod tests {
         assert_eq!(m.action, Action::WebSearch { query: "cybersecurity careers".into() });
         assert!(resolve("search cats", Features { web: false, ..ALL }).is_empty());
         assert!(!first("search", ALL).available);
-        let url = web_search_url(WebEngine::Duckduckgo, "a&b=c d?é").unwrap();
+        let url = web_search_url(WebEngine::Duckduckgo, "", "a&b=c d?é").unwrap();
         assert_eq!(url, "https://duckduckgo.com/?q=a%26b%3Dc+d%3F%C3%A9");
-        assert!(web_search_url(WebEngine::Google, "  ").is_none());
-        assert!(web_search_url(WebEngine::Bing, &"x".repeat(400)).is_none());
-        assert!(web_search_url(WebEngine::Google, "x").unwrap().starts_with("https://www.google.com/search?q="));
+        assert!(web_search_url(WebEngine::Google, "", "  ").is_none());
+        assert!(web_search_url(WebEngine::Bing, "", &"x".repeat(400)).is_none());
+        assert!(web_search_url(WebEngine::Google, "", "x").unwrap().starts_with("https://www.google.com/search?q="));
     }
 
     #[test]
     fn urls_cannot_be_hijacked_through_the_query() {
         for q in ["\" & calc.exe", "https://evil.example/x", "javascript:alert(1)", "a\r\nb"] {
-            let u = web_search_url(WebEngine::Duckduckgo, q).unwrap();
+            let u = web_search_url(WebEngine::Duckduckgo, "", q).unwrap();
             assert!(u.starts_with("https://duckduckgo.com/?q="));
             assert!(!u[26..].contains(['"', ' ', '&', '\r', '\n', ':', '/']), "{u}");
         }
@@ -582,5 +619,24 @@ mod tests {
     fn control_characters_never_reach_actions() {
         let m = first("note hello\u{0}\u{7}world", ALL);
         assert_eq!(m.action, Action::Note { text: "helloworld".into() });
+    }
+
+    #[test]
+    fn a_custom_engine_must_be_a_safe_address() {
+        let url = |a: &str| web_search_url(WebEngine::Custom, a, "a b&c");
+        assert_eq!(url("https://search.example.org/find?q=%s&lang=en").as_deref(), Some("https://search.example.org/find?q=a+b%26c&lang=en"));
+        for bad in ["", "http://a.io/?q=%s", "https://a.io/?q=", "https://%s.evil.io/", "https://user@evil.io/%s", "file:///%s", "https://a.io/%s?%s", "https://a.io/ %s", "javascript:%s"] {
+            assert_eq!(url(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn single_sites_can_be_searched() {
+        let on = Features { web: true, ai: false };
+        let m = resolve("wiki tcp handshake", on);
+        assert_eq!(m[0].action, Action::SiteSearch { site: "Wikipedia".into(), query: "tcp handshake".into() });
+        assert_eq!(site_search_url("Wikipedia", "tcp handshake").unwrap(), "https://en.wikipedia.org/w/index.php?search=tcp+handshake");
+        assert!(site_search_url("evil", "x").is_none());
+        assert!(resolve("wiki", on).is_empty() && resolve("wiki tcp", Features { web: false, ai: false }).is_empty());
     }
 }

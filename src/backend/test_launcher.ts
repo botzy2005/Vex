@@ -13,8 +13,11 @@ import type {
   LauncherAiInfo,
   LauncherAiKind,
   LauncherCategory,
+  LauncherControl,
+  LauncherFilter,
   LauncherFileKind,
   LauncherPin,
+  LauncherPreview,
   LauncherRow,
   LauncherRunOutcome,
   LauncherSearchResult,
@@ -38,9 +41,15 @@ export interface FixtureFile {
   kind: LauncherFileKind;
 }
 
+/** The clipboard stand-in's entries, newest first; null when the history is off. */
+export type Clips = () => Array<{ id: number; text: string; image: string | null; tsMs: number }> | null;
+
 export interface LauncherHarness {
   setApps(apps: FixtureApp[]): void;
   setFiles(files: FixtureFile[]): void;
+  setRecentFiles(files: FixtureFile[]): void;
+  setPreview(p: Partial<LauncherPreview>): void;
+  readonly previews: LauncherTarget[];
   /** Pretend the first app discovery / file index build has not finished (or has). */
   setLoading(o: { apps?: boolean; files?: boolean }): void;
   /** Delay every search by this many ms (to test rapid typing and stale answers). */
@@ -77,6 +86,20 @@ const DEFAULT_FILES: FixtureFile[] = [
   { path: 'C:\\Users\\me\\Pictures\\holiday.png', name: 'holiday.png', kind: 'image' },
   { path: 'C:\\Users\\me\\Downloads\\setup.exe', name: 'setup.exe', kind: 'other' },
 ];
+
+/** A few of the entries of `vex_core::launcher::catalog`. */
+const CONTROLS: Array<{ title: string; subtitle: string; words: string; section: string; what: LauncherControl }> = [
+  { title: 'Take a screenshot', subtitle: 'Select a part of the screen', words: 'capture', section: 'VEX', what: { do: 'screenshot', mode: 'region' } },
+  { title: 'Dark theme', subtitle: 'VEX windows', words: 'dark mode', section: 'VEX', what: { do: 'theme', theme: 'dark' } },
+  { title: 'Light theme', subtitle: 'VEX windows', words: 'light mode', section: 'VEX', what: { do: 'theme', theme: 'light' } },
+  { title: 'Open the Widgets Hub', subtitle: 'All your widgets', words: 'widgets', section: 'VEX', what: { do: 'openHub' } },
+  { title: 'VEX settings: Appearance', subtitle: 'Opens VEX settings', words: 'theme accent', section: 'VEX', what: { do: 'vexPage', page: 'appearance' } },
+  { title: 'Mute', subtitle: "This PC's sound", words: 'silence', section: 'System', what: { do: 'mute', on: true } },
+  { title: 'Lock this PC', subtitle: 'Shows the sign-in screen', words: 'lock screen', section: 'System', what: { do: 'lock' } },
+  { title: 'Wi-Fi', subtitle: 'Windows Settings', words: 'wifi wireless internet', section: 'Windows settings', what: { do: 'windowsPage', id: 'wifi' } },
+  { title: 'Bluetooth and devices', subtitle: 'Windows Settings', words: 'pair', section: 'Windows settings', what: { do: 'windowsPage', id: 'bluetooth' } },
+];
+const isPage = (w: LauncherControl) => w.do === 'windowsPage' || w.do === 'vexPage';
 
 interface Saved {
   pins: LauncherPin[];
@@ -176,9 +199,12 @@ function score(query: string, name: string): number | null {
   return null;
 }
 
-export function createTestLauncher(getSettings: () => Settings, hub: { api: HubApi; harness: HubHarness }): { api: Partial<Backend>; harness: LauncherHarness; clipboardAi: { answer(): number; on(cb: (e: AiEvent) => void): Promise<Unsub> } } {
+export function createTestLauncher(getSettings: () => Settings, hub: { api: HubApi; harness: HubHarness }, clips: { list: Clips; copy(id: number): Promise<void> }, setTheme: (theme: 'dark' | 'light' | 'system') => void): { api: Partial<Backend>; harness: LauncherHarness; clipboardAi: { answer(): number; on(cb: (e: AiEvent) => void): Promise<Unsub> } } {
   let apps = [...DEFAULT_APPS];
   let files = [...DEFAULT_FILES];
+  let recentFiles: FixtureFile[] = [];
+  let preview: Partial<LauncherPreview> = {};
+  const previews: LauncherTarget[] = [];
   let loading = { apps: false, files: false };
   let delay = 0;
   let failRun: string | null = null;
@@ -252,7 +278,54 @@ export function createTestLauncher(getSettings: () => Settings, hub: { api: HubA
     fileKind: null,
   });
 
-  const search = (raw: string): LauncherRow[] => {
+  const fileRow = (f: FixtureFile, section?: string): LauncherRow => {
+    const folder = f.kind === 'folder';
+    return {
+      key: `${section ? 'recent' : 'file'}:${f.path}`,
+      section: section ?? (folder ? 'Folders' : 'Files'),
+      category: folder ? 'folder' : 'file',
+      title: f.name,
+      subtitle: f.path.slice(0, f.path.lastIndexOf('\\')),
+      target: { type: 'file', path: f.path },
+      available: true,
+      reason: null,
+      pinned: false,
+      appKind: null,
+      fileKind: f.kind,
+    };
+  };
+  const controlRow = (c: (typeof CONTROLS)[number]): LauncherRow => cmdRow('do', c.title, c.subtitle, { type: 'control', what: c.what }, c.what.do === 'windowsPage' ? 'setting' : 'command', c.section);
+  const clipRows = (q: string): LauncherRow[] => {
+    if (!getSettings().launcher.clipboard) return [];
+    const list = clips.list();
+    if (!list) return [cmdRow('clips', 'Clipboard history is off', 'Open its settings to turn it on', { type: 'control', what: { do: 'vexPage', page: 'clipboard' } }, 'command', 'Clipboard')];
+    return list
+      .filter((c) => c.text.toLowerCase().includes(q.toLowerCase()))
+      .map((c) => ({ ...cmdRow('clip', c.text.replace(/\s+/g, ' ').slice(0, 200), c.image ? 'Copied image' : 'Copied text', { type: 'invalid' }, 'clip', 'Clipboard'), key: `clip:${c.id}`, target: { type: 'clip', id: c.id } as LauncherTarget }));
+  };
+  const controls = (q: string, pages: boolean | null) => {
+    const L = getSettings().launcher;
+    return CONTROLS.filter((c) => (c.what.do === 'windowsPage' ? L.windowsSettings : L.commands) && (pages === null || isPage(c.what) === pages) && (!q || (q.length > 1 && `${c.title} ${c.words}`.toLowerCase().includes(q.toLowerCase()))));
+  };
+  /** One filter on its own; `search` handles "all". */
+  const only = (filter: LauncherFilter, q: string): LauncherRow[] => {
+    const L = getSettings().launcher;
+    const pinned = new Set(saved().pins.map((p) => p.id));
+    const fits = (n: string) => !q || score(q, n) !== null;
+    switch (filter) {
+      case 'apps':
+        return L.apps ? apps.filter((a) => fits(a.name)).map((a) => appRow('Applications', a, pinned.has(a.id))) : [];
+      case 'files':
+        return L.files ? [...recentFiles.filter((f) => fits(f.name)).map((f) => fileRow(f, 'Recent files')), ...files.filter((f) => fits(f.name) && (q || f.kind !== 'folder')).map((f) => fileRow(f, q ? undefined : 'Changed lately'))] : [];
+      case 'clipboard':
+        return clipRows(q);
+      default:
+        return controls(q, filter === 'settings').map(controlRow);
+    }
+  };
+
+  const search = (raw: string, filter: LauncherFilter): LauncherRow[] => {
+    if (filter !== 'all') return only(filter, raw.trim());
     const q = raw.replace(/[\u0000-\u001f]/g, '').trim();
     const L = getSettings().launcher;
     const st = saved();
@@ -264,6 +337,8 @@ export function createTestLauncher(getSettings: () => Settings, hub: { api: HubA
       const rows = st.pins.map((p) => appRow('Pinned', p, true, have(p.id)));
       if (L.rememberRecents) {
         for (const r of st.recents.filter((r) => !pinnedIds.has(r.id)).slice(0, 6)) rows.push(appRow('Recent', r, false, have(r.id)));
+        if (L.files) rows.push(...recentFiles.slice(0, 3).map((f) => fileRow(f, 'Recent files')));
+        for (const h of st.history.slice(0, 3)) rows.push(cmdRow('again', h, 'Search again', { type: 'fill', text: h }, 'command', 'Recent searches'));
       }
       return rows;
     }
@@ -339,26 +414,11 @@ export function createTestLauncher(getSettings: () => Settings, hub: { api: HubA
         .filter((x): x is { f: FixtureFile; s: number } => x.s !== null)
         .sort((x, y) => y.s - x.s)
         .slice(0, Math.max(3, Math.floor(max / 2)));
-      for (const { f } of found) {
-        const folder = f.kind === 'folder';
-        const cut = f.path.lastIndexOf('\\');
-        fileRows.push({
-          key: `file:${f.path}`,
-          section: folder ? 'Folders' : 'Files',
-          category: folder ? 'folder' : 'file',
-          title: f.name,
-          subtitle: f.path.slice(0, cut),
-          target: { type: 'file', path: f.path },
-          available: true,
-          reason: null,
-          pinned: false,
-          appKind: null,
-          fileKind: f.kind,
-        });
-      }
+      for (const { f } of found) fileRows.push(fileRow(f));
     }
     const plain = cmds.filter((c) => c.category === 'command');
-    let main = commandsFirst ? [...plain, ...appRows, ...fileRows] : [...appRows, ...plain, ...fileRows];
+    const more = [...controls(q, null).map(controlRow), ...(q.length >= 3 && clips.list() ? clipRows(q) : [])];
+    let main = commandsFirst ? [...plain, ...appRows, ...more, ...fileRows] : [...appRows, ...plain, ...more, ...fileRows];
     main = main.slice(0, max);
     const tail = cmds.filter((c) => c.category !== 'command');
     if (L.web && !explicitWeb) tail.push(cmdRow('web', `Search the web for \u201c${q}\u201d`, 'Opens your default browser', { type: 'webSearch', query: q }, 'web', 'Web'));
@@ -385,11 +445,21 @@ export function createTestLauncher(getSettings: () => Settings, hub: { api: HubA
   };
 
   const api: Partial<Backend> = {
-    async launcherSearch(query): Promise<LauncherSearchResult> {
+    async launcherSearch(query, filter): Promise<LauncherSearchResult> {
       searches.push(query);
       if (delay) await new Promise((r) => setTimeout(r, delay));
       const L = getSettings().launcher;
-      return { rows: search(query), appsLoading: L.apps && loading.apps, filesLoading: L.files && loading.files };
+      return { rows: search(query, filter ?? 'all'), appsLoading: L.apps && loading.apps, filesLoading: L.files && loading.files };
+    },
+    async launcherPreview(target) {
+      previews.push(target);
+      const none: LauncherPreview = { image: null, text: null, path: null, bytes: null, modified: null };
+      if (target.type === 'clip') {
+        const c = clips.list()?.find((x) => x.id === target.id);
+        if (!c) throw new Error('That is no longer in the clipboard history.');
+        return { ...none, image: c.image, text: c.image ? null : c.text, modified: c.tsMs };
+      }
+      return target.type === 'file' ? { ...none, path: target.path, ...preview } : none;
     },
     async launcherRun(input, target, reveal): Promise<LauncherRunOutcome> {
       runs.push({ input, target, reveal: !!reveal });
@@ -406,6 +476,18 @@ export function createTestLauncher(getSettings: () => Settings, hub: { api: HubA
           st.recents = [{ id: a.id, name: a.name, kind: a.kind, at: Date.now() }, ...st.recents.filter((r) => r.id !== a.id)].slice(0, 20);
           persist(st);
         }
+      }
+      if (target.type === 'clip') {
+        await clips.copy(target.id);
+        return { message: 'Copied' };
+      }
+      if (target.type === 'command' && target.action.type === 'control') {
+        const what = target.action.what;
+        if (what.do === 'theme') {
+          setTheme(what.theme);
+          return { message: `${what.theme === 'dark' ? 'Dark' : 'Light'} theme on` };
+        }
+        return { message: what.do === 'mute' ? 'Muted' : null };
       }
       if (target.type === 'command' && target.action.type === 'timer') {
         const mins = target.action.seconds / 60;
@@ -463,6 +545,9 @@ export function createTestLauncher(getSettings: () => Settings, hub: { api: HubA
   const harness: LauncherHarness = {
     setApps: (a) => void (apps = a),
     setFiles: (f) => void (files = f),
+    setRecentFiles: (f) => void (recentFiles = f),
+    setPreview: (p) => void (preview = p),
+    previews,
     setLoading: (o) => void (loading = { ...loading, ...o }),
     setSearchDelay: (ms) => void (delay = ms),
     failNextRun: (m) => void (failRun = m),
@@ -481,6 +566,9 @@ export function createTestLauncher(getSettings: () => Settings, hub: { api: HubA
     reset() {
       apps = [...DEFAULT_APPS];
       files = [...DEFAULT_FILES];
+      recentFiles = [];
+      preview = {};
+      previews.length = 0;
       loading = { apps: false, files: false };
       delay = 0;
       failRun = null;

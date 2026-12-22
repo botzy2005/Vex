@@ -1,15 +1,22 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useBackend } from '../backend/hooks';
 import type { LauncherAiInfo, LauncherView, Settings, SettingsPatch, WebEngine } from '../shared/types';
-import { HotkeyInput, Row, Select, Slider, Toggle } from './controls';
+import { CommitText, HotkeyInput, Row, Select, Slider, Toggle } from './controls';
 
 const DEFAULT_HOTKEY = 'Alt+Space';
 const ENGINES: Array<{ value: WebEngine; label: string }> = [
   { value: 'duckduckgo', label: 'DuckDuckGo' },
   { value: 'google', label: 'Google' },
   { value: 'bing', label: 'Bing' },
+  { value: 'brave', label: 'Brave Search' },
+  { value: 'startpage', label: 'Startpage' },
+  { value: 'ecosia', label: 'Ecosia' },
+  { value: 'custom', label: 'Another…' },
 ];
 const DEFAULT_FOLDERS = 'Desktop, Documents, Downloads, Pictures, Videos and Music';
+
+/** The same rule as `vex_core::launcher::commands::custom_engine`, which has the last word. */
+export const validEngine = (a: string) => /^https:\/\/[a-z0-9.:-]+\/[^\s"<>]*$/i.test(a.trim()) && a.split('%s').length === 2 && a.length <= 300;
 
 function ago(secs: number | null): string {
   if (!secs) return 'not yet';
@@ -70,7 +77,7 @@ export function LauncherPage({ s, update }: { s: Settings; update(p: SettingsPat
   return (
     <section>
       <p className="section-note" data-testid="lx-privacy">
-        The launcher searches this PC. Typed text only leaves it when you run a web search (it is sent to your search engine through your browser) or an AI command (it is sent to the AI provider you set up in Assistant). Nothing is read from your clipboard or screen, and recent launches and searches stay on this PC.
+        The launcher searches this PC. Typed text only leaves it when you run a web search (it is sent to your search engine through your browser) or an AI command (it is sent to the AI provider you set up in Assistant). Clipboard results come from VEX's own clipboard history, only while you have it turned on. Previews, recent files, recent launches and searches stay on this PC, and nothing is read from your screen.
       </p>
       <Row label="Turn on the launcher" hint="A search window that opens from a shortcut.">
         <Toggle label="Turn on the launcher" testId="lx-enabled" checked={l.enabled} onChange={(v) => set({ enabled: v })} />
@@ -92,8 +99,14 @@ export function LauncherPage({ s, update }: { s: Settings; update(p: SettingsPat
       <Row label="Files and folders" hint="Names in the folders chosen below, from a cached index.">
         <Toggle label="Files and folders" testId="lx-files" checked={l.files} onChange={(v) => set({ files: v })} />
       </Row>
-      <Row label="Quick commands" hint="calc, time, date, open, timer, note.">
-        <Toggle label="Quick commands" testId="lx-commands" checked={l.commands} onChange={(v) => set({ commands: v })} />
+      <Row label="Windows settings" hint="Pages of Windows Settings, such as Wi-Fi, Display or Installed apps.">
+        <Toggle label="Windows settings" testId="lx-winsettings" checked={l.windowsSettings} onChange={(v) => set({ windowsSettings: v })} />
+      </Row>
+      <Row label="Clipboard history" hint="What you copied, while the clipboard history is turned on.">
+        <Toggle label="Clipboard history" testId="lx-clipboard" checked={l.clipboard} onChange={(v) => set({ clipboard: v })} />
+      </Row>
+      <Row label="Actions and commands" hint="Timers, notes, calculations, screenshots, theme, volume, music, widgets and VEX settings. Plain sentences work too: start a 25-minute timer.">
+        <Toggle label="Actions and commands" testId="lx-commands" checked={l.commands} onChange={(v) => set({ commands: v })} />
       </Row>
       <Row label="Web search" hint="Adds a 'Search the web' row. Nothing is sent until you choose it, and it opens in your default browser.">
         <Toggle label="Web search" testId="lx-web" checked={l.web} onChange={(v) => set({ web: v })} />
@@ -103,6 +116,12 @@ export function LauncherPage({ s, update }: { s: Settings; update(p: SettingsPat
           <Select<WebEngine> label="Search engine" testId="lx-engine" value={l.webEngine} options={ENGINES} onChange={(v) => set({ webEngine: v })} />
         </Row>
       )}
+      {l.web && l.webEngine === 'custom' && (
+        <Row label="Search address" hint="Starts with https:// and has %s where the search text goes, for example https://example.org/search?q=%s">
+          <CommitText label="Search address" testId="lx-custom-engine" value={l.customEngine} onCommit={(v) => set({ customEngine: v.trim() })} placeholder="https://…%s" />
+        </Row>
+      )}
+      {l.web && l.webEngine === 'custom' && !validEngine(l.customEngine) && <div className="warning" role="alert" data-testid="lx-custom-bad">Web searches will not work until this is a full https address with one %s in it.</div>}
       <Row label="AI commands" hint="ask, explain, summarize, rewrite and translate. They run only when you press Enter on them, send only the text you typed, and use your Assistant settings and saved key.">
         <Toggle label="AI commands" testId="lx-ai" checked={l.ai} onChange={(v) => set({ ai: v })} />
       </Row>
@@ -113,6 +132,9 @@ export function LauncherPage({ s, update }: { s: Settings; update(p: SettingsPat
       )}
 
       <h3 className="sub">Results</h3>
+      <Row label="Show a preview" hint="Shows what is inside the selected file or copied text next to the list. In a wide enough window only.">
+        <Toggle label="Show a preview" testId="lx-preview" checked={l.preview} onChange={(v) => set({ preview: v })} />
+      </Row>
       <Row label="Maximum results" hint="Rows shown for a search.">
         <Slider label="Maximum results" testId="lx-max" value={l.maxResults} min={3} max={12} step={1} onChange={(v) => set({ maxResults: v })} format={(v) => `${v} rows`} />
       </Row>

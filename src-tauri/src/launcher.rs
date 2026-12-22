@@ -25,11 +25,13 @@ use vex_core::{
     launcher::{
         commands::{format_duration, Action, KnownFolder},
         files::{self, FileEntry, ScanLimits},
-        search::{self, Inputs, Row, Target},
+        search::{self, ClipEntry, Filter, Inputs, Row, Target},
+        catalog::{Control, Look, Shot},
         store::{self, LauncherState, Recent, Remembered},
         AppEntry, AppKind,
     },
-    settings::Launcher as LauncherSettings,
+    media::TransportCommand,
+    settings::{CaptureMode, Launcher as LauncherSettings},
 };
 
 use crate::AppState;
@@ -58,14 +60,34 @@ mod sys {
     pub fn open_windows_settings() -> Result<(), String> {
         Err("Windows Settings is only available on Windows.".into())
     }
+    pub fn open_settings_page(_id: &str) -> Result<(), String> {
+        Err("Windows Settings is only available on Windows.".into())
+    }
+    pub fn lock() -> Result<(), String> {
+        Err("Locking is only available on Windows.".into())
+    }
+    pub fn recent_files() -> Vec<super::FileEntry> {
+        Vec::new()
+    }
+    pub fn shell_image(_name: &std::ffi::OsStr, _edge: i32, _thumbnail: bool) -> Option<vex_core::clipboard::RawImage> {
+        None
+    }
+    pub struct Quietly(());
+    impl Quietly {
+        pub fn begin() -> Self {
+            Self(())
+        }
+    }
     pub fn app_icon(_app: &super::AppEntry) -> Option<String> {
         None
     }
 }
 
 pub const LAUNCHER: &str = "launcher";
-const WIDTH: f64 = 680.0;
-const HEIGHT: f64 = 540.0;
+const WIDTH: f64 = 820.0;
+const HEIGHT: f64 = 560.0;
+/// The first file index is made this long after VEX starts, so the first search already has it and signing in stays quick.
+const WARM_UP: Duration = Duration::from_secs(40);
 /// App discovery older than this is refreshed (in the background) when the launcher opens.
 const APPS_STALE: Duration = Duration::from_secs(10 * 60);
 const FILES_STALE: Duration = Duration::from_secs(10 * 60);
@@ -94,6 +116,7 @@ struct Inner {
     apps_refreshing: AtomicBool,
     files: Mutex<FileCache>,
     files_refreshing: AtomicBool,
+    recent_files: Mutex<Vec<FileEntry>>,
     /// Icons already looked up (None = tried, none available), keyed by app id.
     icons: Mutex<HashMap<String, Option<String>>>,
 }
@@ -131,6 +154,7 @@ impl LauncherHandle {
                 apps_refreshing: AtomicBool::new(false),
                 files: Mutex::new(FileCache::default()),
                 files_refreshing: AtomicBool::new(false),
+                recent_files: Mutex::default(),
                 icons: Mutex::new(HashMap::new()),
             }),
         };
@@ -138,6 +162,14 @@ impl LauncherHandle {
         if settings.enabled && settings.apps && age > APPS_DISK_MAX_AGE.as_secs() {
             handle.refresh_apps(app);
         }
+        let (me, app) = (handle.clone(), app.clone());
+        std::thread::spawn(move || {
+            std::thread::sleep(WARM_UP);
+            let s = launcher_settings(&app);
+            if s.enabled {
+                me.ensure_fresh(&app, &s);
+            }
+        });
         handle
     }
 
@@ -149,6 +181,7 @@ impl LauncherHandle {
             }
         }
         if s.files {
+            self.refresh_recent(app);
             let age = self.inner.files.lock().unwrap().updated.map(|u| unix_now().saturating_sub(u)).unwrap_or(u64::MAX);
             if age > FILES_STALE.as_secs() {
                 self.refresh_files(app, s);
@@ -192,6 +225,21 @@ impl LauncherHandle {
         }
     }
 
+    /// Windows' own list of documents opened lately. Small, so it is read every time the launcher opens.
+    fn refresh_recent(&self, app: &AppHandle) {
+        let (inner, app) = (self.inner.clone(), app.clone());
+        std::thread::spawn(move || {
+            let mut found = sys::recent_files();
+            found.retain(|f| !is_runnable(Path::new(&f.path)));
+            let mut cache = inner.recent_files.lock().unwrap();
+            if *cache != found {
+                *cache = found;
+                drop(cache);
+                let _ = app.emit_to(LAUNCHER, "launcher-index", ());
+            }
+        });
+    }
+
     pub fn refresh_files(&self, app: &AppHandle, s: &LauncherSettings) {
         if self.inner.files_refreshing.swap(true, Ordering::SeqCst) {
             return;
@@ -200,6 +248,7 @@ impl LauncherHandle {
         let inner = self.inner.clone();
         let app = app.clone();
         let spawned = std::thread::Builder::new().name("vex-launcher-files".into()).spawn(move || {
+            let _quiet = sys::Quietly::begin();
             let report = files::scan(&roots, ScanLimits::default());
             {
                 let mut cache = inner.files.lock().unwrap();
@@ -383,6 +432,20 @@ pub fn open_link(url: &str) -> Result<(), String> {
 
 fn with_inputs<T>(app: &AppHandle, h: &LauncherHandle, settings: &LauncherSettings, f: impl FnOnce(&Inputs) -> T) -> T {
     let routines = app.try_state::<crate::routines::Routines>().map(|r| r.entries()).unwrap_or_default();
+    let widgets = app.try_state::<crate::hub::HubHandle>().map(|h| h.widgets()).unwrap_or_default();
+    let clipboard = app.try_state::<crate::clipboard::ClipboardHandle>().filter(|c| settings.clipboard && c.status().enabled);
+    let find = |q: &str| -> Vec<ClipEntry> {
+        clipboard
+            .as_ref()
+            .map(|c| {
+                c.list(q)
+                    .into_iter()
+                    .map(|v| ClipEntry { id: v.id, image: v.kind == "image", text: if v.kind == "image" { format!("Image, {} × {}", v.width, v.height) } else { v.preview } })
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let recent_files = h.inner.recent_files.lock().unwrap();
     let state = h.inner.state.lock().unwrap();
     let apps = h.inner.apps.lock().unwrap();
     let files = h.inner.files.lock().unwrap();
@@ -393,17 +456,20 @@ fn with_inputs<T>(app: &AppHandle, h: &LauncherHandle, settings: &LauncherSettin
         apps_ready: h.inner.apps_ready.load(Ordering::SeqCst),
         files: &files.entries,
         routines: &routines,
+        recent_files: &recent_files,
+        widgets: &widgets,
+        clips: if clipboard.is_some() { Some(&find) } else { None },
     };
     f(&inputs)
 }
 
 #[tauri::command]
-pub async fn launcher_search(app: AppHandle, handle: State<'_, LauncherHandle>, query: String) -> Result<SearchResponse, String> {
+pub async fn launcher_search(app: AppHandle, handle: State<'_, LauncherHandle>, query: String, filter: Option<Filter>) -> Result<SearchResponse, String> {
     let s = launcher_settings(&app);
     if !s.enabled {
         return Ok(SearchResponse { rows: Vec::new(), apps_loading: false, files_loading: false });
     }
-    let rows = with_inputs(&app, &handle, &s, |i| search::search(&query, i));
+    let rows = with_inputs(&app, &handle, &s, |i| search::search(&query, filter.unwrap_or_default(), i));
     let apps_loading = s.apps && !handle.inner.apps_ready.load(Ordering::SeqCst);
     let files_loading = s.files && handle.inner.files.lock().unwrap().updated.is_none();
     Ok(SearchResponse { rows, apps_loading, files_loading })
@@ -439,7 +505,16 @@ pub async fn launcher_run(
     if !s.enabled {
         return Err("The launcher is switched off.".into());
     }
-    with_inputs(&app, &handle, &s, |i| search::validate(&input, &target, i))?;
+    let key = with_inputs(&app, &handle, &s, |i| search::validate(&input, &target, i).map(|_| search::use_key(&target, i.widgets)))?;
+    let out = run_target(&app, &handle, &s, target, reveal)?;
+    if let Some(key) = key.filter(|_| s.remember_recents) {
+        handle.inner.state.lock().unwrap().record_use(&key);
+        handle.save_state();
+    }
+    Ok(out)
+}
+
+fn run_target(app: &AppHandle, handle: &LauncherHandle, s: &LauncherSettings, target: Target, reveal: Option<bool>) -> Result<RunOutcome, String> {
 
     match target {
         Target::App { id } => {
@@ -471,6 +546,7 @@ pub async fn launcher_run(
             let p = PathBuf::from(&path);
             if !p.exists() {
                 handle.inner.files.lock().unwrap().entries.retain(|f| f.path != path);
+                handle.inner.recent_files.lock().unwrap().retain(|f| f.path != path);
                 return Err("That file or folder no longer exists. I removed it from the list.".into());
             }
             if reveal.unwrap_or(false) {
@@ -487,6 +563,7 @@ pub async fn launcher_run(
         Target::Routine { id } => {
             // The launcher closes at once; opening several apps takes a moment.
             let r = app.state::<crate::routines::Routines>().inner().clone();
+            let app = app.clone();
             std::thread::spawn(move || {
                 if let Ok(run) = r.run(&app, &id, false) {
                     if let Some(first) = run.problems.first() {
@@ -496,7 +573,11 @@ pub async fn launcher_run(
             });
             Ok(RunOutcome { message: None })
         }
-        Target::Command { action } => run_action(&app, &s, action),
+        Target::Clip { id } => {
+            app.state::<crate::clipboard::ClipboardHandle>().copy(id)?;
+            Ok(RunOutcome { message: Some("Copied".into()) })
+        }
+        Target::Command { action } => run_action(app, s, action),
     }
 }
 
@@ -520,10 +601,15 @@ fn run_action(app: &AppHandle, s: &LauncherSettings, action: Action) -> Result<R
             Ok(RunOutcome { message: None })
         }
         Action::WebSearch { query } => {
-            let url = vex_core::launcher::commands::web_search_url(s.web_engine, &query).ok_or("That search text is empty or too long.")?;
+            let url = vex_core::launcher::commands::web_search_url(s.web_engine, &s.custom_engine, &query).ok_or("That search could not be made. If you use your own search address, check it in Launcher settings.")?;
             sys::open_url(&url)?;
             Ok(RunOutcome { message: None })
         }
+        Action::SiteSearch { site, query } => {
+            sys::open_url(&vex_core::launcher::commands::site_search_url(&site, &query).ok_or("That search text is empty or too long.")?)?;
+            Ok(RunOutcome { message: None })
+        }
+        Action::Control { what } => control(app, what),
         // Shown or copied by the page itself; nothing to run natively.
         Action::Calc { .. } | Action::Time | Action::Date => Ok(RunOutcome { message: None }),
         Action::Timer { seconds, label } => {
@@ -538,6 +624,152 @@ fn run_action(app: &AppHandle, s: &LauncherSettings, action: Action) -> Result<R
         // AI commands go through launcher_ai_send so the answer can stream.
         Action::Ai { .. } => Err("AI commands are started with the AI button.".into()),
         Action::Fill { .. } | Action::Invalid => Err("That entry cannot be run.".into()),
+    }
+}
+
+fn control(app: &AppHandle, what: Control) -> Result<RunOutcome, String> {
+    let done = Ok(RunOutcome { message: None });
+    let said = |m: &str| Ok(RunOutcome { message: Some(m.to_string()) });
+    let media = |c| app.state::<crate::media::MediaHandle>().send(c);
+    let volume = |c| app.state::<crate::volume::VolumeHandle>().run(app, c);
+    match what {
+        Control::Screenshot { mode } => {
+            let mode = match mode {
+                Shot::Region => CaptureMode::Region,
+                Shot::Screen => CaptureMode::Screen,
+                Shot::Window => CaptureMode::Window,
+            };
+            // The launcher must be gone, and the window behind it in front again, before the picture is taken.
+            launcher_hide(app.clone());
+            let app = app.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(220));
+                let _ = crate::screenshot::capture(&app, mode);
+            });
+            done
+        }
+        Control::Theme { theme } => {
+            let name = match theme {
+                Look::Dark => "dark",
+                Look::Light => "light",
+                Look::System => "system",
+            };
+            crate::update_settings(app.clone(), app.state::<AppState>(), serde_json::json!({ "appearance": { "theme": name } }))?;
+            said(match theme {
+                Look::System => "Following the Windows theme",
+                Look::Dark => "Dark theme on",
+                Look::Light => "Light theme on",
+            })
+        }
+        Control::ShowIsland => {
+            crate::reveal_island(app);
+            done
+        }
+        // Building a window must stay off the command thread on Windows.
+        Control::OpenHub => window(app, |a| crate::hub::open_window(a, None)),
+        Control::OpenWidget { widget } => window(app, move |a| crate::hub::open_window(a, Some(&widget))),
+        Control::VexPage { page } => window(app, move |a| crate::open_settings_page(a, Some(&page))),
+        Control::OpenConnect => window(app, crate::connect::open_window),
+        Control::Volume { percent } => {
+            volume(crate::volume::Cmd::Set(i64::from(percent)))?;
+            said(&format!("Volume {percent}%"))
+        }
+        Control::Mute { on } => {
+            if volume(crate::volume::Cmd::Get)?.muted != on {
+                volume(crate::volume::Cmd::ToggleMute)?;
+            }
+            said(if on { "Muted" } else { "Sound on" })
+        }
+        Control::PlayPause => media(TransportCommand::Toggle).and(done),
+        Control::Play => media(TransportCommand::Play).and(done),
+        Control::Pause => media(TransportCommand::Pause).and(done),
+        Control::NextTrack => media(TransportCommand::Next).and(done),
+        Control::PreviousTrack => media(TransportCommand::Previous).and(done),
+        Control::Lock => sys::lock().and(done),
+        Control::WindowsPage { id } => sys::open_settings_page(&id).and(done),
+    }
+}
+
+fn window(app: &AppHandle, open: impl FnOnce(&AppHandle) -> tauri::Result<()> + Send + 'static) -> Result<RunOutcome, String> {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        if let Err(e) = open(&app) {
+            eprintln!("vex: a window could not be opened: {e}");
+        }
+    });
+    Ok(RunOutcome { message: None })
+}
+
+// ---------------------------------------------------------------- preview
+
+#[derive(Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Preview {
+    /// A picture of what is inside, as a data URL.
+    pub image: Option<String>,
+    /// The beginning of a text file, or the copied text.
+    pub text: Option<String>,
+    pub path: Option<String>,
+    pub bytes: Option<u64>,
+    /// Unix milliseconds.
+    pub modified: Option<u64>,
+}
+
+const PREVIEW_TEXT: usize = 1500;
+
+/// The beginning of a file if it reads as text.
+fn text_start(p: &Path) -> Option<String> {
+    use std::io::Read;
+    let mut buf = Vec::new();
+    std::fs::File::open(p).ok()?.take(PREVIEW_TEXT as u64 * 4).read_to_end(&mut buf).ok()?;
+    if buf.is_empty() || buf.contains(&0) {
+        return None;
+    }
+    let text = match std::str::from_utf8(&buf) {
+        Ok(t) => t,
+        // Cut in the middle of a letter is fine; anything else is not UTF-8.
+        Err(e) if e.error_len().is_none() => std::str::from_utf8(&buf[..e.valid_up_to()]).ok()?,
+        Err(_) => return None,
+    };
+    Some(text.trim_start_matches('\u{feff}').chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\t')).take(PREVIEW_TEXT).collect())
+}
+
+/// What is inside the selected row. Only for rows the launcher itself listed, and never sent anywhere.
+#[tauri::command]
+pub async fn launcher_preview(app: AppHandle, handle: State<'_, LauncherHandle>, target: Target) -> Result<Preview, String> {
+    let s = launcher_settings(&app);
+    if !s.enabled || !s.preview {
+        return Ok(Preview::default());
+    }
+    with_inputs(&app, &handle, &s, |i| search::validate("", &target, i))?;
+    match target {
+        Target::File { path } => tauri::async_runtime::spawn_blocking(move || {
+            let p = PathBuf::from(&path);
+            let Ok(meta) = p.metadata() else { return Err("That file no longer exists.".to_string()) };
+            let modified = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis() as u64);
+            let mut out = Preview { path: Some(path), bytes: meta.is_file().then_some(meta.len()), modified, ..Default::default() };
+            if meta.is_file() {
+                out.image = sys::shell_image(p.as_os_str(), 480, true).and_then(|i| vex_core::clipboard::image::encode_png(&vex_core::clipboard::image::thumbnail(&i, 480)).ok()).map(|png| crate::screenshot::data_url(&png));
+                if out.image.is_none() {
+                    out.text = text_start(&p);
+                }
+            }
+            Ok(out)
+        })
+        .await
+        .map_err(|e| e.to_string())?,
+        Target::App { id } => tauri::async_runtime::spawn_blocking(move || {
+            let image = sys::shell_image(id.as_ref(), 96, false).and_then(|i| vex_core::clipboard::image::encode_png(&i).ok());
+            Ok(Preview { image: image.map(|png| crate::screenshot::data_url(&png)), ..Default::default() })
+        })
+        .await
+        .map_err(|e| e.to_string())?,
+        Target::Clip { id } => {
+            let c = app.state::<crate::clipboard::ClipboardHandle>();
+            let item = c.list("").into_iter().find(|v| v.id == id).ok_or("That is no longer in the clipboard history.")?;
+            Ok(Preview { image: item.thumb, text: c.text_of(id).map(|t| t.chars().take(PREVIEW_TEXT).collect()), modified: Some(item.ts_ms), ..Default::default() })
+        }
+        _ => Ok(Preview::default()),
     }
 }
 
@@ -649,5 +881,20 @@ mod tests {
         for n in ["a.pdf", "b.docx", "c.png", "d.txt", "folder", "e.mp4"] {
             assert!(!is_runnable(Path::new(n)), "{n}");
         }
+    }
+
+    #[test]
+    fn only_text_is_shown_as_text() {
+        let d = tempfile::tempdir().unwrap();
+        let write = |n: &str, b: &[u8]| {
+            let p = d.path().join(n);
+            std::fs::write(&p, b).unwrap();
+            p
+        };
+        assert_eq!(text_start(&write("a.txt", "\u{feff}héllo\nyou\u{7}".as_bytes())).as_deref(), Some("héllo\nyou"));
+        assert_eq!(text_start(&write("b.bin", b"MZ\0\x01")), None);
+        assert_eq!(text_start(&write("c.txt", &[0xff, 0xfe, b'a'])), None);
+        let long = text_start(&write("d.txt", "é".repeat(9000).as_bytes())).unwrap();
+        assert_eq!(long.chars().count(), PREVIEW_TEXT, "a letter cut in half at the end is no problem");
     }
 }

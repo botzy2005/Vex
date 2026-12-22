@@ -9,6 +9,7 @@ use super::AppKind;
 pub const MAX_PINS: usize = 30;
 pub const MAX_RECENTS: usize = 20;
 pub const MAX_HISTORY: usize = 30;
+const MAX_USES: usize = 200;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -34,6 +35,14 @@ pub struct LauncherState {
     pub pins: Vec<Remembered>,
     pub recents: Vec<Recent>,
     pub history: Vec<String>,
+    /// What was run from the launcher and how often, newest first, so that what is used most comes first.
+    pub uses: Vec<Use>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Use {
+    pub key: String,
+    pub n: u32,
 }
 
 impl LauncherState {
@@ -64,6 +73,18 @@ impl LauncherState {
         self.recents.truncate(MAX_RECENTS);
     }
 
+    pub fn record_use(&mut self, key: &str) {
+        let n = self.uses.iter().find(|u| u.key == key).map_or(0, |u| u.n);
+        self.uses.retain(|u| u.key != key);
+        self.uses.insert(0, Use { key: key.to_string(), n: n.saturating_add(1) });
+        self.uses.truncate(MAX_USES);
+    }
+
+    /// How much earlier something belongs because it is used often (up to 80) and lately (up to 40).
+    pub fn habit(&self, key: &str) -> u32 {
+        self.uses.iter().position(|u| u.key == key).map_or(0, |i| self.uses[i].n.min(10) * 8 + 40u32.saturating_sub(i as u32 * 8))
+    }
+
     pub fn forget_app(&mut self, id: &str) {
         self.recents.retain(|r| r.id != id);
         self.pins.retain(|p| p.id != id);
@@ -83,6 +104,7 @@ impl LauncherState {
     pub fn clear_history(&mut self) {
         self.history.clear();
         self.recents.clear();
+        self.uses.clear();
     }
 
     pub fn sanitize(&mut self) {
@@ -94,6 +116,7 @@ impl LauncherState {
         self.recents.truncate(MAX_RECENTS);
         self.history.retain(|h| !h.trim().is_empty());
         self.history.truncate(MAX_HISTORY);
+        self.uses.truncate(MAX_USES);
     }
 }
 

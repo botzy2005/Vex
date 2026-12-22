@@ -306,7 +306,7 @@ with sync_playwright() as p:
         fresh(); type_("chrome"); inp.press("Enter"); pg.wait_for_timeout(450)
         pg.evaluate("window.__harness.launcher.emitOpen()"); pg.wait_for_timeout(300)
         assert pg.locator('[data-testid="lx-section"]').first.inner_text().strip().lower() == "recent"
-        assert titles() == ["Google Chrome"], titles()
+        assert titles() == ["Google Chrome", "chrome"], titles()  # the app, then the search that led to it
     check("recently launched apps appear when the box is empty", recents)
 
     def missing_pin():
@@ -431,6 +431,89 @@ with sync_playwright() as p:
         assert titles()[0].startswith("Program 29"), titles()
     check("a 3,000-app list stays responsive in the page", search_is_fast_for_many_apps)
 
+    # ---------------------------------------------------------------- everything search
+    def setup(js=""):
+        pg.evaluate("localStorage.setItem('islet-test-settings', JSON.stringify({clipboard:{enabled:true}}))")
+        pg.set_viewport_size({"width": 820, "height": 560})
+        pg.goto(BASE + "/launcher.html"); pg.wait_for_selector('[data-testid="launcher"]'); fresh()
+        pg.evaluate("""()=>{const h=window.__harness; h.clipboardCopyExternal({kind:'text',text:'Invoice 2041 is due'}); h.clipboardCopyExternal({kind:'text',text:'https://example.com/a'});
+          h.launcher.setRecentFiles([{path:'C:\\\\Users\\\\me\\\\Documents\\\\Thesis.docx',name:'Thesis.docx',kind:'document'}]);
+          h.launcher.setPreview({text:'First line of the file',bytes:2048,modified:Date.now()});}""")
+    T = lambda t: pg.locator(f'[data-testid="{t}"]')
+    chosen = lambda: pg.locator('[data-testid="lx-filters"] [aria-selected="true"]').inner_text()
+
+    def filters_by_keyboard():
+        setup(); assert chosen() == "All"
+        inp.press("Tab"); pg.wait_for_timeout(200); assert chosen() == "Apps" and rows.count() == 5, rows.count()
+        inp.press("Tab"); pg.wait_for_timeout(200); assert chosen() == "Files" and titles()[0] == "Thesis.docx", titles()
+        inp.press("Shift+Tab"); inp.press("Shift+Tab"); inp.press("Shift+Tab"); pg.wait_for_timeout(200)
+        assert chosen() == "Settings" and "Wi-Fi" in titles(), titles()
+        assert pg.evaluate("document.activeElement?.dataset.testid") == "lx-input"
+        type_("blue"); assert titles() == ["Bluetooth and devices"], titles()
+        inp.press("Escape"); pg.wait_for_timeout(300); pg.evaluate("window.__harness.launcher.emitOpen()"); pg.wait_for_timeout(250)
+        assert chosen() == "All"
+    check("Tab moves through the filters, each can be browsed and searched, and reopening starts with all", filters_by_keyboard)
+
+    def filters_follow_settings():
+        pg.evaluate("window.__harness.patchSettings({launcher:{files:false,clipboard:false}})"); pg.wait_for_timeout(200)
+        labels = pg.locator('[data-testid="lx-filters"] button').all_inner_texts()
+        assert labels == ["All", "Apps", "Actions", "Settings"], labels
+    check("a source that is switched off has no filter", filters_follow_settings)
+
+    def copied_text():
+        setup(); type_("invoice"); assert titles()[0] == "Invoice 2041 is due", titles()
+        expect(T("lx-inside")).to_contain_text("Invoice 2041 is due")
+        inp.press("Enter"); expect(T("lx-status")).to_contain_text("Copied")
+        assert pg.evaluate("window.__harness.clipboardWrites.at(-1).text") == "Invoice 2041 is due"
+    check("copied text is found, previewed and copied again", copied_text)
+
+    def clipboard_off_is_explained():
+        setup(); pg.evaluate("window.__harness.patchSettings({clipboard:{enabled:false}})"); T("lx-filter-clipboard").click(); pg.wait_for_timeout(250)
+        assert titles() == ["Clipboard history is off"], titles()
+        inp.press("Enter"); pg.wait_for_timeout(200)
+        assert last_run()["target"]["action"]["what"] == {"do": "vexPage", "page": "clipboard"}
+    check("with the clipboard history off, its filter leads to the setting", clipboard_off_is_explained)
+
+    def preview_of_a_file():
+        setup(); type_("thes"); assert rows.count() >= 1
+        inp.press("Tab"); inp.press("Tab"); pg.wait_for_timeout(300)
+        expect(T("lx-inside")).to_contain_text("First line of the file"); expect(T("lx-detail")).to_contain_text("2 kB")
+        pg.evaluate("window.__harness.launcher.previews.length = 0")
+        inp.fill(""); pg.wait_for_timeout(200)
+        for _ in range(4): inp.press("ArrowDown")
+        pg.wait_for_timeout(250); n = pg.evaluate("window.__harness.launcher.previews.length")
+        assert n <= 2, n  # passing over rows does not open them
+        pg.evaluate("window.__harness.patchSettings({launcher:{preview:false}})"); expect(T("lx-detail")).to_have_count(0)
+    check("the selected file is previewed once the selection settles; previews can be switched off", preview_of_a_file)
+
+    def actions_menu():
+        setup(); type_("budget"); inp.press("Control+k"); expect(T("lx-menu")).to_be_visible()
+        assert inp.get_attribute("aria-activedescendant") == "lx-action-0"
+        inp.press("ArrowDown"); inp.press("ArrowDown"); inp.press("Enter"); pg.wait_for_timeout(200)
+        assert pg.evaluate("navigator.clipboard.readText()") == "C:\\Users\\me\\Documents\\budget 2026.xlsx"
+        expect(T("lx-menu")).to_have_count(0)
+        inp.press("ArrowRight"); expect(T("lx-menu")).to_be_visible(); inp.press("Escape"); expect(T("lx-menu")).to_have_count(0)
+        expect(T("launcher")).to_have_attribute("data-phase", "open")
+        T("lx-actions").click(); T("lx-do-web").click(); pg.wait_for_timeout(250)
+        r = last_run(); assert r["input"] == "search budget 2026.xlsx" and r["target"]["action"]["query"] == "budget 2026.xlsx", r
+    check("Ctrl+K and the right arrow open the actions of a row; each of them works", actions_menu)
+
+    def recent_search_fills_the_box():
+        setup(); type_("chrome"); inp.press("Enter"); pg.wait_for_timeout(400)
+        pg.evaluate("window.__harness.launcher.emitOpen()"); pg.wait_for_timeout(250)
+        pg.locator('[data-testid="lx-row"]', has_text="Search again").click(); pg.wait_for_timeout(250)
+        assert inp.input_value() == "chrome" and titles()[0] == "Google Chrome"
+        expect(T("launcher")).to_have_attribute("data-phase", "open")
+    check("a recent search types itself into the box again", recent_search_fills_the_box)
+
+    def theme_changes():
+        setup(); type_("light mode"); assert titles()[0] == "Light theme", titles()
+        inp.press("Enter"); expect(T("lx-status")).to_contain_text("Light theme on")
+        assert pg.evaluate("document.documentElement.dataset.theme") == "light"
+        pg.evaluate("localStorage.removeItem('islet-test-settings')")
+        pg.set_viewport_size({"width": 700, "height": 560}); pg.goto(BASE + "/launcher.html"); pg.wait_for_selector('[data-testid="launcher"]')
+    check("'light mode' changes the theme", theme_changes)
+
     def no_page_errors():
         assert not errors, errors
     check("no uncaught page errors", no_page_errors)
@@ -445,9 +528,9 @@ with sync_playwright() as p:
     stored = lambda: json.loads(sp.evaluate("localStorage.getItem('islet-test-settings')") or "{}").get("launcher", {})
 
     def settings_defaults():
-        expect(sp.locator('[data-testid="lx-privacy"]')).to_contain_text("Nothing is read from your clipboard")
+        expect(sp.locator('[data-testid="lx-privacy"]')).to_contain_text("nothing is read from your screen")
         assert sp.inner_text('[data-testid="lx-hotkey"]').strip() == "Alt+Space"
-        for t in ("lx-enabled", "lx-apps", "lx-files", "lx-commands", "lx-web", "lx-ai"):
+        for t in ("lx-enabled", "lx-apps", "lx-files", "lx-winsettings", "lx-clipboard", "lx-preview", "lx-commands", "lx-web", "lx-ai"):
             expect(sp.locator(f'[data-testid="{t}"]')).to_have_attribute("aria-checked", "true")
     check("settings: launcher page shows privacy note, Alt+Space and all categories", settings_defaults)
 
@@ -461,6 +544,19 @@ with sync_playwright() as p:
         sp.evaluate("""()=>{const el=document.querySelector('[data-testid=lx-max]');const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;set.call(el,'5');el.dispatchEvent(new Event('input',{bubbles:true}));}""")
         sp.wait_for_timeout(300); assert stored()["maxResults"] == 5, stored()
     check("settings: category toggles, search engine and maximum results persist", settings_toggle_and_max)
+
+    def settings_custom_engine():
+        sp.locator('[data-testid="lx-engine"]').select_option("custom"); expect(sp.locator('[data-testid="lx-custom-bad"]')).to_be_visible()
+        box = sp.locator('[data-testid="lx-custom-engine"]'); box.fill("https://example.org/find?q=%s"); box.press("Enter"); sp.wait_for_timeout(200)
+        expect(sp.locator('[data-testid="lx-custom-bad"]')).to_have_count(0); assert stored()["customEngine"] == "https://example.org/find?q=%s"
+        sp.locator('[data-testid="lx-engine"]').select_option("google"); sp.wait_for_timeout(200)
+    check("settings: another search engine can be used by its address, which is checked", settings_custom_engine)
+
+    def settings_open_at_a_page():
+        q = ctx.new_page(); q.goto(BASE + "/settings.html?page=clipboard"); expect(q.locator('[data-testid="page-clipboard"]')).to_have_attribute("data-active", "true")
+        q.evaluate("window.__harness.emitSettingsPage('launcher')"); expect(q.locator('[data-testid="page-launcher"]')).to_have_attribute("data-active", "true")
+        q.evaluate("window.__harness.emitSettingsPage('nonsense')"); expect(q.locator('[data-testid="page-launcher"]')).to_have_attribute("data-active", "true"); q.close()
+    check("settings can be opened at one of its pages", settings_open_at_a_page)
 
     def settings_hotkey_clash():
         sp.locator('[data-testid="lx-hotkey"]').click()
