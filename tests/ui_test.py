@@ -616,10 +616,14 @@ def main():
             page.wait_for_timeout(500)
             # The island is light here: a red that reads on it is drawn exactly as chosen (redesign stage 1 accent rule)...
             assert page.locator(".stage").evaluate("e => e.style.getPropertyValue('--accent')") == "#d70015"
-            # ...and one that is 2.9:1 on the light glass is nudged just enough to reach 3:1.
+            # ...and one that is 2.9:1 on the light glass keeps its hue and is deepened until white text reads on it.
             sp.evaluate("""() => { const el=document.querySelector('[data-testid="accent-color"]'); const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set; set.call(el,'#ff3b30'); el.dispatchEvent(new Event('input',{bubbles:true})); }""")
             page.wait_for_timeout(500)
-            assert page.locator(".stage").evaluate("e => e.style.getPropertyValue('--accent')") == "#f2382e"
+            acc = page.locator(".stage").evaluate("e => e.style.getPropertyValue('--accent')")
+            r, g, b = (int(acc[i:i + 2], 16) for i in (1, 3, 5))
+            lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in (r / 255, g / 255, b / 255)]
+            assert 1.05 / (0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2] + 0.05) >= 4.5, acc
+            assert r > 200 and max(g, b) < 40, f"still a clear red: {acc}"
         check("settings: custom accent colour applies", accent_custom)
 
         def monitors_listed():
