@@ -46,7 +46,12 @@ struct Inner {
     timers: Mutex<Timers>,
     wake: Condvar,
     statuses: Mutex<BTreeMap<String, Status>>,
+    /// Held while a widget document is read, changed and written, so an added note cannot be lost to a widget's own save.
+    data: Mutex<()>,
 }
+
+/// The Countdown widget's own limit (`MAX_TIMERS` in its logic.ts).
+const MAX_COUNTDOWNS: usize = 8;
 
 #[derive(Clone)]
 pub struct HubHandle {
@@ -86,6 +91,7 @@ impl HubHandle {
                 timers: Mutex::new(timers),
                 wake: Condvar::new(),
                 statuses: Mutex::new(BTreeMap::new()),
+                data: Mutex::new(()),
             }),
         };
         let (a, i) = (app.clone(), handle.inner.clone());
@@ -115,6 +121,24 @@ impl HubHandle {
             let _ = app.emit("timer-finished", &f);
         }
         Ok(out)
+    }
+
+    /// Create and start a countdown (launcher, automations).
+    pub fn start_countdown(&self, app: &AppHandle, label: &str, duration_ms: u64) -> Result<u64, String> {
+        self.timer_op(app, |t, now| t.start_new("countdown", label, duration_ms, now, MAX_COUNTDOWNS))
+    }
+
+    /// Add a note without opening the Hub. An open Notes widget is told, and merges it with what is being typed there.
+    pub fn add_note(&self, app: &AppHandle, text: &str) -> Result<(), String> {
+        let kind = hub::notes::KIND;
+        {
+            let _guard = lock(&self.inner.data);
+            let doc = hub::read_data(&self.inner.data_dir, &self.inner.catalog, kind)?;
+            let (doc, _) = hub::notes::add(doc, text, unix_ms())?;
+            hub::write_data(&self.inner.data_dir, &self.inner.catalog, kind, &doc)?;
+        }
+        let _ = app.emit("hub-data-changed", kind);
+        Ok(())
     }
 
     fn owner_ok(&self, owner: &str) -> Result<(), String> {
@@ -228,10 +252,14 @@ pub fn hub_data_get(h: State<HubHandle>, kind: String) -> Result<serde_json::Val
 }
 
 #[tauri::command]
-pub fn hub_data_set(app: AppHandle, h: State<HubHandle>, kind: String, value: serde_json::Value) -> Result<(), String> {
-    hub::write_data(&h.inner.data_dir, &h.inner.catalog, &kind, &value)?;
-    let _ = app.emit("hub-data-changed", &kind);
-    Ok(())
+pub fn hub_data_set(h: State<HubHandle>, kind: String, value: serde_json::Value) -> Result<(), String> {
+    let _guard = lock(&h.inner.data);
+    let value = if kind == hub::notes::KIND {
+        hub::notes::keep_unseen(&hub::read_data(&h.inner.data_dir, &h.inner.catalog, &kind)?, value)
+    } else {
+        value
+    };
+    hub::write_data(&h.inner.data_dir, &h.inner.catalog, &kind, &value)
 }
 
 // ---------------------------------------------------------------- island status
@@ -270,6 +298,11 @@ pub fn timers_list(h: State<HubHandle>) -> Vec<Timer> {
 pub fn timer_create(app: AppHandle, h: State<HubHandle>, owner: String, label: String, duration_ms: u64) -> Result<u64, String> {
     h.owner_ok(&owner)?;
     h.timer_op(&app, |t, _| t.create(&owner, &label, duration_ms))
+}
+
+#[tauri::command]
+pub fn countdown_start(app: AppHandle, h: State<HubHandle>, label: String, duration_ms: u64) -> Result<u64, String> {
+    h.start_countdown(&app, &label, duration_ms)
 }
 
 #[tauri::command]

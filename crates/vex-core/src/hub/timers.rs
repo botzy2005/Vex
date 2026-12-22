@@ -142,6 +142,28 @@ impl Timers {
         Ok(id)
     }
 
+    /// Create a timer and start it, as one step (the launcher and automations). An owner keeps at most `max` timers: when
+    /// it is full, its oldest finished one makes room; timers that still matter are never removed.
+    pub fn start_new(&mut self, owner: &str, label: &str, duration_ms: u64, now: u64, max: usize) -> Result<u64, String> {
+        check_duration(duration_ms)?;
+        self.expire(now);
+        if self.timers.iter().filter(|t| t.owner == owner).count() >= max {
+            let done = self
+                .timers
+                .iter()
+                .filter(|t| t.owner == owner)
+                .filter_map(|t| if let State::Finished { at } = t.state { Some((at, t.id)) } else { None })
+                .min();
+            match done {
+                Some((_, id)) => self.timers.retain(|t| t.id != id),
+                None => return Err(format!("You can keep up to {max} countdowns. Delete one in the Hub to add another.")),
+            }
+        }
+        let id = self.create(owner, label, duration_ms)?;
+        self.start(id, now)?;
+        Ok(id)
+    }
+
     /// Start an idle or finished timer from its full duration, or resume a paused one. Running: no change.
     pub fn start(&mut self, id: u64, now: u64) -> Result<(), String> {
         self.expire(now);
@@ -282,6 +304,21 @@ mod tests {
         ts.poll(T0 + 17_000);
         ts.start(id, T0 + 18_000).unwrap();
         assert_eq!(ts.get(id).unwrap().state, State::Running { ends_at: T0 + 28_000 }, "a finished timer restarts from its full length");
+    }
+
+    #[test]
+    fn start_new_runs_at_once_and_only_finished_timers_make_room() {
+        let mut ts = Timers::default();
+        ts.create("pomodoro", "Focus", 60_000).unwrap();
+        let a = ts.start_new("countdown", "a", 1_000, T0, 2).unwrap();
+        let b = ts.start_new("countdown", "b", 90_000, T0, 2).unwrap();
+        assert_eq!(ts.get(b).unwrap().state, State::Running { ends_at: T0 + 90_000 });
+        assert!(ts.start_new("countdown", "c", 5_000, T0 + 500, 2).unwrap_err().contains("up to 2"));
+        assert_eq!(ts.list().len(), 3, "a refused timer changes nothing");
+        let c = ts.start_new("countdown", "c", 5_000, T0 + 2_000, 2).unwrap();
+        assert!(ts.get(a).is_none() && ts.get(b).is_some() && ts.get(c).is_some());
+        assert_eq!(ts.poll(T0 + 2_000).len(), 1, "the finished one is still reported");
+        assert!(ts.start_new("countdown", "d", 10, T0 + 2_000, 2).is_err());
     }
 
     #[test]

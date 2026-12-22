@@ -3,8 +3,7 @@
 //! Every command is an entry in `REGISTRY` (name, aliases, description, usage) and resolves to an
 //! `Action`: a closed enum, never a shell string. Arguments are validated here (length, control
 //! characters, durations, allowed targets) so the shell crate only ever receives a well-formed action.
-//! A command that is not available yet (timers and notes arrive with the Widgets Hub) still parses
-//! and is shown, but is marked unavailable with the reason, so it never pretends to work.
+//! Input a command cannot use is still shown, marked unavailable with the reason, so it never pretends to work.
 
 use serde::{Deserialize, Serialize};
 
@@ -63,13 +62,11 @@ pub enum Action {
     Invalid,
 }
 
-/// Which optional groups the user has switched on, and which later modules exist yet.
+/// Which optional groups the user has switched on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Features {
     pub web: bool,
     pub ai: bool,
-    pub timers: bool,
-    pub notes: bool,
 }
 
 pub struct CommandDef {
@@ -356,11 +353,7 @@ pub fn resolve(input: &str, features: Features) -> Vec<CommandMatch> {
                 Ok((seconds, label)) => {
                     let title = if label.is_empty() { format!("Timer: {}", format_duration(seconds)) } else { format!("Timer: {} ({label})", format_duration(seconds)) };
                     let action = Action::Timer { seconds, label };
-                    if features.timers {
-                        vec![CommandMatch::ok("timer", title, "Start countdown", action)]
-                    } else {
-                        vec![CommandMatch::unavailable("timer", title, "Countdown timer", action, "Timers arrive with the Widgets Hub and are not available yet.")]
-                    }
+                    vec![CommandMatch::ok("timer", title, "Starts now and shows on the island", action)]
                 }
                 Err(e) => vec![CommandMatch::invalid("timer", def, e)],
             },
@@ -370,11 +363,7 @@ pub fn resolve(input: &str, features: Features) -> Vec<CommandMatch> {
                     return vec![CommandMatch::invalid("note", def, "Type the note, e.g. note buy groceries")];
                 }
                 let action = Action::Note { text: text.clone() };
-                if features.notes {
-                    vec![CommandMatch::ok("note", "Save note", text, action)]
-                } else {
-                    vec![CommandMatch::unavailable("note", "Save note", text, action, "Notes arrive with the Widgets Hub and are not available yet.")]
-                }
+                vec![CommandMatch::ok("note", "Save note", text, action)]
             }
             "ask" | "explain" | "summarize" | "rewrite" | "translate" => {
                 if !features.ai {
@@ -432,8 +421,7 @@ pub fn resolve(input: &str, features: Features) -> Vec<CommandMatch> {
 mod tests {
     use super::*;
 
-    const ALL: Features = Features { web: true, ai: true, timers: true, notes: true };
-    const NOW: Features = Features { web: true, ai: true, timers: false, notes: false };
+    const ALL: Features = Features { web: true, ai: true };
 
     fn first(input: &str, f: Features) -> CommandMatch {
         resolve(input, f).into_iter().next().unwrap_or_else(|| panic!("no result for {input:?}"))
@@ -541,14 +529,14 @@ mod tests {
     }
 
     #[test]
-    fn timers_and_notes_are_honest_about_not_existing_yet() {
-        let t = first("timer 10 minutes", NOW);
-        assert!(!t.available && t.reason.unwrap().contains("not available yet"));
-        assert_eq!(t.action, Action::Timer { seconds: 600, label: String::new() });
-        assert!(first("timer 10 minutes", ALL).available);
-        let n = first("note buy groceries", NOW);
-        assert!(!n.available);
-        assert!(first("note buy groceries", ALL).available);
+    fn timers_and_notes_run_when_they_are_complete() {
+        let t = first("timer 10 minutes tea", ALL);
+        assert!(t.available);
+        assert_eq!(t.action, Action::Timer { seconds: 600, label: "tea".into() });
+        assert!(!first("timer soon", ALL).available);
+        let n = first("note buy groceries", ALL);
+        assert!(n.available);
+        assert_eq!(n.action, Action::Note { text: "buy groceries".into() });
         assert!(!first("note", ALL).available);
     }
 

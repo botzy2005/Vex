@@ -37,6 +37,8 @@ import type {
   WidgetDef,
   TransportCommand,
   UpdateResult,
+  AppInfo,
+  StartupState,
   SysSnapshot,
   VolumeState,
 } from '../shared/types';
@@ -72,6 +74,13 @@ export interface Backend {
   /** Fired when the shell reveals the island (shortcut or tray "Show VEX"). Never fired by background events. */
   onIslandReveal(cb: () => void): Promise<Unsub>;
   openSettings(): Promise<void>;
+  /** "Start with Windows", read from Windows every time (the user can also change it in Task Manager). */
+  startupGet(): Promise<StartupState>;
+  /** Resolves with what is really in effect afterwards. */
+  startupSet(enabled: boolean): Promise<StartupState>;
+  appInfo(): Promise<AppInfo>;
+  /** Show VEX's own data folder in Explorer. */
+  appOpenDataDir(): Promise<void>;
   quit(): Promise<void>;
   onIslandToggle(cb: () => void): Promise<Unsub>;
 
@@ -245,6 +254,8 @@ export interface Backend {
   /** One JSON document per widget kind. `null` when nothing was saved yet. Rejects with a readable reason. */
   hubDataGet(kind: string): Promise<unknown>;
   hubDataSet(kind: string, value: unknown): Promise<void>;
+  /** Something other than the widget itself changed its document (a note added from the launcher). */
+  onHubDataChanged(cb: (kind: string) => void): Promise<Unsub>;
   /** A widget's line on the island (null clears it). */
   hubSetStatus(kind: string, status: HubStatus | null): Promise<void>;
   hubStatuses(): Promise<HubStatusEntry[]>;
@@ -253,6 +264,8 @@ export interface Backend {
   /** Shared timers (absolute end times). All operations reject with a readable reason. */
   timersList(): Promise<HubTimer[]>;
   timerCreate(owner: string, label: string, durationMs: number): Promise<number>;
+  /** Create a countdown and start it, as one step (at most eight; the oldest finished one makes room). */
+  countdownStart(label: string, durationMs: number): Promise<number>;
   timerStart(id: number): Promise<void>;
   timerPause(id: number): Promise<void>;
   timerReset(id: number): Promise<void>;

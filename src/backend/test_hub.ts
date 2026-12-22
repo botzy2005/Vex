@@ -35,6 +35,8 @@ export interface HubHarness {
   emitLayout(l: HubLayout): void;
   /** Fast-forward: make a running timer (the given one, or the first) due `lateMs` ago and let it finish now. */
   expire(id?: number, lateMs?: number): void;
+  /** What the native side does for the launcher's `note` command: add a note behind the widget's back. */
+  addNote(text: string): void;
   /** The shared timers as the engine holds them. */
   timers(): HubTimer[];
   /** The stand-in's backend calls, so a test can publish a status or create a timer as a widget would. */
@@ -45,7 +47,7 @@ export type HubApi = Pick<
   Backend,
   | 'hubOpen' | 'hubCatalog' | 'hubLayout' | 'hubSaveLayout' | 'onHubChanged' | 'onHubFocus' | 'hubDataGet' | 'hubDataSet'
   | 'hubSetStatus' | 'hubStatuses' | 'onHubStatus' | 'timersList' | 'timerCreate' | 'timerStart' | 'timerPause'
-  | 'timerReset' | 'timerDelete' | 'timerSetDuration' | 'timerSetLabel' | 'onTimers' | 'onTimerFinished'
+  | 'countdownStart' | 'onHubDataChanged' | 'timerReset' | 'timerDelete' | 'timerSetDuration' | 'timerSetLabel' | 'onTimers' | 'onTimerFinished'
 >;
 
 export function createTestHub() {
@@ -56,6 +58,7 @@ export function createTestHub() {
   const layoutSubs = new Set<(l: HubLayout) => void>();
   const focusSubs = new Set<(k: string) => void>();
   const statusSubs = new Set<(s: HubStatusEntry[]) => void>();
+  const dataSubs = new Set<(kind: string) => void>();
   const timerSubs = new Set<(t: HubTimer[]) => void>();
   const finishedSubs = new Set<(f: TimerFinished) => void>();
   const channel = new BroadcastChannel('islet-test-hub');
@@ -148,7 +151,8 @@ export function createTestHub() {
 
   channel.onmessage = (e) => {
     const m = e.data as { type: string; layout?: HubLayout; kind?: string; list?: unknown };
-    if (m.type === 'layout') emitLayout(m.layout!);
+    if (m.type === 'data') dataSubs.forEach((cb) => cb(m.kind!));
+    else if (m.type === 'layout') emitLayout(m.layout!);
     else if (m.type === 'focus') focusSubs.forEach((cb) => cb(m.kind!));
     else if (m.type === 'status') {
       statuses = new Map((m.list as HubStatusEntry[]).map((s) => [s.kind, { label: s.label, detail: s.detail, priority: s.priority }]));
@@ -209,6 +213,14 @@ export function createTestHub() {
       saveTimers(list.map((x) => (x.id === t.id && x.state === 'running' ? { ...x, endsAt: Date.now() - lateMs } : x)));
       poll();
     },
+    addNote(text) {
+      const doc = read<{ next: number; notes: Array<{ id: string }> }>(DATA_KEY + 'notes') ?? { next: 1, notes: [] };
+      const next = Math.max(doc.next, ...doc.notes.map((n) => Number(n.id.slice(1)) + 1));
+      const now = Date.now();
+      write(DATA_KEY + 'notes', { ...doc, version: 1, next: next + 1, notes: [{ id: `n${next}`, body: text, pinned: false, createdAt: now, updatedAt: now }, ...doc.notes] });
+      channel.postMessage({ type: 'data', kind: 'notes' });
+      dataSubs.forEach((cb) => cb('notes'));
+    },
     timers,
     api: undefined as unknown as HubApi,
   };
@@ -247,8 +259,15 @@ export function createTestHub() {
       }
       if (JSON.stringify(value).length > 512 * 1024) throw 'That is too much data for one widget (limit 512 KB).';
       dataWrites.push({ kind, value: structuredClone(value) });
+      if (kind === 'notes') {
+        // Simplified from vex_core::hub::notes::keep_unseen (unit-tested there): notes the widget has not seen survive its save.
+        const inc = value as { next: number; notes: Array<{ id: string }> };
+        const extra = (read<typeof inc>(DATA_KEY + kind)?.notes ?? []).filter((n) => typeof n?.id === 'string' && Number(n.id.slice(1)) >= inc.next);
+        if (extra.length) value = { ...inc, next: Math.max(...extra.map((n) => Number(n.id.slice(1)))) + 1, notes: [...extra, ...inc.notes] };
+      }
       write(DATA_KEY + kind, value);
     },
+    onHubDataChanged: (cb) => sub(dataSubs, cb),
     hubSetStatus: async (kind, status) => {
       if (!known(kind)) throw 'That widget does not exist.';
       if (status) {
@@ -269,6 +288,17 @@ export function createTestHub() {
       const id = Math.max(timerSeq, ...list.map((t) => t.id)) + 1;
       timerSeq = id;
       saveTimers([...list, { id, owner, label: label.trim().slice(0, 80), durationMs, state: 'idle' }]);
+      return id;
+    },
+    countdownStart: async (label, durationMs) => {
+      const mine = timers().filter((t) => t.owner === 'countdown');
+      if (mine.length >= 8) {
+        const old = mine.filter((t) => t.state === 'finished').sort((a, b) => (a.state === 'finished' && b.state === 'finished' ? a.at - b.at : 0))[0];
+        if (!old) throw 'You can keep up to 8 countdowns. Delete one in the Hub to add another.';
+        saveTimers(timers().filter((t) => t.id !== old.id));
+      }
+      const id = await api.timerCreate('countdown', label, durationMs);
+      await api.timerStart(id);
       return id;
     },
     timerStart: async (id) =>

@@ -33,6 +33,7 @@ import type {
   Settings,
   SettingsPatch,
   TransportCommand,
+  StartupState,
   SysSnapshot,
   VolumeState,
 } from '../shared/types';
@@ -102,6 +103,10 @@ export interface Harness {
   /** Forget everything in memory, as if the app restarted (history stays in storage). */
   restartAi(): void;
   readonly settingsOpened: number;
+  /** What the simulated Windows says about "Start with Windows"; an error makes the next changes fail. */
+  setStartup(state: StartupState, error?: string | null): void;
+  readonly startup: StartupState;
+  readonly dataDirOpens: number;
   /** How many times Quit was chosen (the real backend exits the app). */
   readonly quitCalls: number;
   /** Pretend this PC supports Mica (Windows 11). Off by default, like Windows 10. */
@@ -221,6 +226,9 @@ export function createTestBackend(): Backend {
   };
   const emitAi = (e: AiEvent) => aiSubs.forEach((cb) => cb(e));
   let opened = 0;
+  let startup: StartupState = 'off';
+  let startupError: string | null = null;
+  let dataDirOpens = 0;
   let quits = 0;
   let lyricsReply: LyricsFetchResult | null | { error: string } = null;
   const lyricsCalls: LyricsQuery[] = [];
@@ -452,8 +460,8 @@ export function createTestBackend(): Backend {
     }
   });
 
-  const launcher = createTestLauncher(() => settings);
   const hub = createTestHub();
+  const launcher = createTestLauncher(() => settings, hub);
   const connect = createTestConnect(() => settings);
 
   const harness: Harness = {
@@ -530,6 +538,16 @@ export function createTestBackend(): Backend {
     aiSends,
     restartAi: () => {
       activeCancel = null;
+    },
+    setStartup: (state, error = null) => {
+      startup = state;
+      startupError = error;
+    },
+    get startup() {
+      return startup;
+    },
+    get dataDirOpens() {
+      return dataDirOpens;
     },
     get settingsOpened() {
       return opened;
@@ -695,6 +713,13 @@ export function createTestBackend(): Backend {
     },
     onIslandReveal: (cb) => sub(revealSubs, cb),
     openSettings: async () => void opened++,
+    startupGet: async () => startup,
+    startupSet: async (on) => {
+      if (startupError) throw startupError;
+      return (startup = on ? 'on' : 'off');
+    },
+    appInfo: async () => ({ version: '0.0.0-test', dataDir: 'C:\\Users\\Test\\AppData\\Roaming\\com.vex.desktop' }),
+    appOpenDataDir: async () => void dataDirOpens++,
     quit: async () => void quits++,
     onIslandToggle: (cb) => sub(toggleSubs, cb),
 

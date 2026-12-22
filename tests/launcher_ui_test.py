@@ -150,14 +150,33 @@ with sync_playwright() as p:
         r = last_run(); assert r["target"]["action"] == {"type": "openFolder", "folder": "downloads"}, r
     check("'open downloads' runs the allowlisted folder action", open_folder)
 
-    def unavailable_commands_say_why():
-        fresh(); type_("timer 10 minutes")
+    def unusable_commands_say_why():
+        fresh(); type_("timer soon")
         row = rows.first; expect(row).to_have_attribute("data-available", "false")
-        assert "not available yet" in row.locator(".lx-sub").inner_text()
+        assert "could not read that duration" in row.locator(".lx-sub").inner_text()
         inp.press("Enter"); pg.wait_for_timeout(150)
         assert pg.evaluate("window.__harness.launcher.runs.length") == 0
-        expect(pg.locator('[data-testid="lx-status"]')).to_contain_text("not available")
-    check("timer and note are shown honestly as not available yet and never run", unavailable_commands_say_why)
+        expect(pg.locator('[data-testid="lx-status"]')).to_contain_text("could not read")
+    check("a command it cannot use says why and never runs", unusable_commands_say_why)
+
+    def timer_starts():
+        fresh(); pg.evaluate("()=>window.__harness.hub.reset()"); type_("timer 10 minutes tea")
+        assert titles()[0] == "Timer: 10 min (tea)", titles()
+        inp.press("Enter")
+        expect(pg.locator('[data-testid="lx-status"]')).to_contain_text("Timer started: 10 min")
+        t = pg.evaluate("window.__harness.hub.timers()")
+        assert len(t) == 1 and t[0]["owner"] == "countdown" and t[0]["state"] == "running" and t[0]["label"] == "tea" and t[0]["durationMs"] == 600000, t
+        expect(pg.locator('[data-testid="launcher"]')).to_have_attribute("data-phase", "closed", timeout=3000)
+    check("'timer 10 minutes tea' starts a running countdown, says so and closes", timer_starts)
+
+    def note_saved():
+        fresh(); pg.evaluate("()=>window.__harness.hub.reset()"); type_("note buy groceries")
+        inp.press("Enter")
+        expect(pg.locator('[data-testid="lx-status"]')).to_contain_text("Saved to Notes")
+        doc = pg.evaluate("window.__harness.hub.data('notes')")
+        assert [n["body"] for n in doc["notes"]] == ["buy groceries"], doc
+        pg.evaluate("()=>window.__harness.hub.reset()")
+    check("'note buy groceries' saves a note", note_saved)
 
     # ---------------------------------------------------------------- web
     def explicit_web():

@@ -38,7 +38,7 @@ with sync_playwright() as p:
         # settings pages
         ctx = b.new_context(viewport={"width": 1000, "height": 700}); ctx.add_init_script(seed(settings)); pg = ctx.new_page()
         pg.goto(BASE + "/settings.html"); pg.wait_for_selector('[data-testid="settings"]')
-        for page in ["appearance", "island", "music", "assistant", "notifications", "clipboard", "screenshot", "launcher", "connect", "developer", "about"]:
+        for page in ["appearance", "island", "music", "assistant", "notifications", "clipboard", "screenshot", "launcher", "connect", "general", "developer", "about"]:
             pg.locator(f'[data-testid="page-{page}"]').click(); pg.wait_for_timeout(250); run(pg, f"{theme}/settings/{page}")
         for url, sel, name in [("/hub.html", '[data-testid="hub"]', "hub"), ("/connect.html", '[data-testid="cx-root"]', "connect"), ("/launcher.html", '[data-testid="launcher"]', "launcher")]:
             pg.goto(BASE + url); pg.wait_for_selector(sel); pg.wait_for_timeout(600)

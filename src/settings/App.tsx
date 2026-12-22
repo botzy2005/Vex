@@ -1,8 +1,9 @@
 import { useEffect, useState, type JSX, type SVGProps } from 'react';
-import { BellIcon, CameraIcon, ClipboardIcon, CodeIcon, InfoIcon, IslandIcon, MusicIcon, PaletteIcon, PhoneIcon, SearchIcon, SparkIcon } from '../island/icons';
+import { BellIcon, CameraIcon, ClipboardIcon, CodeIcon, InfoIcon, IslandIcon, MusicIcon, PaletteIcon, PhoneIcon, PowerIcon, SearchIcon, SparkIcon } from '../island/icons';
 import { AssistantFace } from '../assistant/AssistantFace';
 import { useBackend, useResolvedTheme, useSettings, useWindowMaterial } from '../backend/hooks';
 import type { AiTestResult, AssistantState, MonitorInfo, Settings, SettingsPatch } from '../shared/types';
+import { GeneralPage } from './GeneralPage';
 import { DeveloperPage } from './DeveloperPage';
 import { ClipboardPage } from './ClipboardPage';
 import { AppearancePage } from './AppearancePage';
@@ -12,7 +13,7 @@ import { ConnectPage } from './ConnectPage';
 import { NotificationsPage } from './NotificationsPage';
 import { CommitText, HotkeyInput, Row, Segmented, Select, Slider, Toggle } from './controls';
 
-type Page = 'appearance' | 'island' | 'music' | 'assistant' | 'notifications' | 'clipboard' | 'screenshot' | 'launcher' | 'connect' | 'developer' | 'about';
+type Page = 'appearance' | 'island' | 'music' | 'assistant' | 'notifications' | 'clipboard' | 'screenshot' | 'launcher' | 'connect' | 'general' | 'developer' | 'about';
 type PageMeta = { id: Page; label: string; title: string; desc: string; icon: (p: SVGProps<SVGSVGElement>) => JSX.Element };
 /** The sidebar, in three groups. Each page gets one title and a one-line description in its header. */
 const GROUPS: Array<{ label: string; pages: PageMeta[] }> = [
@@ -38,6 +39,7 @@ const GROUPS: Array<{ label: string; pages: PageMeta[] }> = [
   {
     label: 'System',
     pages: [
+      { id: 'general', label: 'General', title: 'General', desc: 'Starting with Windows, and where VEX keeps your data.', icon: PowerIcon },
       { id: 'developer', label: 'Developer', title: 'Developer', desc: 'Measurements and logs for checking how VEX performs on this PC.', icon: CodeIcon },
       { id: 'about', label: 'About', title: 'About VEX', desc: 'Version and project information.', icon: InfoIcon },
     ],
@@ -106,6 +108,7 @@ export function SettingsApp() {
         {page === 'launcher' && <LauncherPage s={settings} update={update} />}
         {page === 'connect' && <ConnectPage s={settings} update={update} />}
         {page === 'notifications' && <NotificationsPage s={settings} update={update} />}
+        {page === 'general' && <GeneralPage />}
         {page === 'developer' && <DeveloperPage s={settings} />}
         {page === 'about' && <AboutPage />}
       </main>
@@ -388,8 +391,12 @@ function AssistantPage({ s, update }: { s: Settings; update: Update }) {
 }
 
 function AboutPage() {
+  const backend = useBackend();
+  const [version, setVersion] = useState('');
+  useEffect(() => void backend.appInfo().then((i) => setVersion(i.version)).catch(() => {}), [backend]);
   return (
     <section>
+      <Row label="Version"><span className="dim" data-testid="version">{version || '…'}</span></Row>
       <div className="callout">
         VEX is a free Dynamic Island for Windows: media controls with synced lyrics, Windows notifications, clipboard history, screenshots, widgets, a quick
         launcher, an AI assistant (Ollama, OpenAI, Gemini, OpenRouter or Claude) and VEX Connect for sending files between this PC and your phone.

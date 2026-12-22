@@ -1,7 +1,7 @@
 import type { AssistantState, Shape } from '../shared/types';
 
 export type Tab = 'music' | 'lyrics' | 'assistant' | 'notifications' | 'clipboard' | 'screenshot' | 'widgets' | 'transfers';
-export type CompactView = 'idle' | 'status' | 'media' | 'lyrics' | 'assistant' | 'notification' | 'screenshot' | 'transfer';
+export type CompactView = 'idle' | 'status' | 'timer' | 'timerDone' | 'media' | 'lyrics' | 'assistant' | 'notification' | 'screenshot' | 'transfer';
 export type View = CompactView | 'expanded';
 
 /** Transparent margin the window keeps around the island (sides and bottom). */
@@ -17,22 +17,28 @@ export interface ActivityInput {
   screenshot?: boolean;
   /** A widget status line (running timer) is available and allowed. */
   status?: boolean;
+  /** A shared timer is running. */
+  timer?: boolean;
+  /** A timer ended in the last minute and nobody has looked at it yet. */
+  timerDone?: boolean;
   /** A VEX Connect transfer is running, waiting for an answer, or has just ended. */
   transfer?: boolean;
 }
 
 /**
  * What the collapsed island shows. Priority: an active assistant, then a screenshot confirmation, then a notification preview
- * (it lasts a few seconds), then a file transfer (while it runs and for a few seconds after), then lyrics, plain media, a widget
- * status line and finally idle.
+ * (it lasts a few seconds), then a timer that just ended, then a file transfer (while it runs and for a few seconds after), then
+ * lyrics, plain media (a running timer joins it as a small countdown), a running timer, a widget status line and finally idle.
  */
 export function resolveCompactView(a: ActivityInput): CompactView {
   if (a.assistant !== 'idle') return 'assistant';
   if (a.screenshot) return 'screenshot';
   if (a.notification) return 'notification';
+  if (a.timerDone) return 'timerDone';
   if (a.transfer) return 'transfer';
   if (a.hasSession && a.lyricsLineVisible) return 'lyrics';
   if (a.hasSession) return 'media';
+  if (a.timer) return 'timer';
   if (a.status) return 'status';
   return 'idle';
 }
@@ -44,6 +50,8 @@ export const COMPACT_HEIGHT = 38;
 const COMPACT_SIZE: Record<CompactView, { w: number; h: number }> = {
   idle: { w: 176, h: COMPACT_IDLE_HEIGHT },
   status: { w: 260, h: COMPACT_HEIGHT },
+  timer: { w: 212, h: COMPACT_HEIGHT },
+  timerDone: { w: 248, h: COMPACT_HEIGHT },
   media: { w: 248, h: COMPACT_HEIGHT },
   lyrics: { w: 400, h: COMPACT_HEIGHT },
   assistant: { w: 212, h: COMPACT_HEIGHT },

@@ -1,22 +1,32 @@
+import { useState } from 'react';
 import { useBackend } from '../backend/hooks';
+import { PauseIcon, PlayIcon } from '../island/icons';
 import { PanelHeader } from '../island/PanelHeader';
-import { Button, EmptyState } from '../shared/ui/primitives';
-import { GridIcon, TimerIcon } from './icons';
+import { Button, EmptyState, IconButton } from '../shared/ui/primitives';
+import { CloseIcon, GridIcon, TimerIcon } from './icons';
 import { entryOf } from './registry';
 import { formatRemaining, remainingMs } from './timeFormat';
 import { useHubLayout, useHubStatuses, useTimers } from './useHub';
 
 const MAX_TIMERS_SHOWN = 4;
+/** One press starts these from the island, without opening the Hub. */
+const QUICK_MINUTES = [5, 10, 25];
 
 /**
  * The island's side of the Hub: one-click access to pinned widgets, the Hub itself, any line a widget
- * asked the island to show, and the shared timers. It never loads widget code.
+ * asked the island to show, and the shared timers with their controls. It never loads widget code.
  */
 export function WidgetsPanel() {
   const backend = useBackend();
   const { catalog, layout } = useHubLayout();
   const statuses = useHubStatuses();
   const { timers, now } = useTimers(true);
+
+  const [problem, setProblem] = useState<string | null>(null);
+  const run = (f: () => Promise<unknown>) => {
+    setProblem(null);
+    f().catch((e) => setProblem(String(e instanceof Error ? e.message : e)));
+  };
 
   const open = (kind?: string) => void backend.hubOpen(kind).catch(() => {});
   const pinned = layout?.widgets.filter((w) => w.pinned) ?? [];
@@ -46,7 +56,53 @@ export function WidgetsPanel() {
         </div>
       )}
 
-      {pinned.length === 0 ? (
+      {live.length > 0 && (
+        <div className="wt-timers" data-testid="island-timers">
+          {live.slice(0, MAX_TIMERS_SHOWN).map((t) => {
+            const name = t.label || 'Timer';
+            const left = formatRemaining(remainingMs(t, now));
+            return (
+              <div key={t.id} className="wt-timer" data-testid="island-timer" data-state={t.state}>
+                <button type="button" className="wt-timer-main" onClick={() => open(t.owner)} title="Open in the Hub">
+                  <TimerIcon width={14} height={14} />
+                  <span className="wt-timer-label">{name}</span>
+                  <span className="wt-timer-time">{t.state === 'finished' ? 'Done' : t.state === 'paused' ? `Paused ${left}` : left}</span>
+                </button>
+                {t.state === 'running' && (
+                  <IconButton size="sm" label={`Pause ${name}`} data-testid="timer-pause" onClick={() => run(() => backend.timerPause(t.id))}>
+                    <PauseIcon width={13} height={13} />
+                  </IconButton>
+                )}
+                {t.state === 'paused' && (
+                  <IconButton size="sm" label={`Resume ${name}`} data-testid="timer-resume" onClick={() => run(() => backend.timerStart(t.id))}>
+                    <PlayIcon width={13} height={13} />
+                  </IconButton>
+                )}
+                {/* A Pomodoro decides its own next phase in the Hub; only plain countdowns are removed from here. */}
+                {t.owner === 'countdown' && (
+                  <IconButton size="sm" label={`${t.state === 'finished' ? 'Dismiss' : 'Cancel'} ${name}`} data-testid="timer-remove" onClick={() => run(() => backend.timerDelete(t.id))}>
+                    <CloseIcon width={13} height={13} />
+                  </IconButton>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <div className="wt-quick" data-testid="quick-timers">
+        <span className="wt-quick-label">Start a timer</span>
+        {QUICK_MINUTES.map((m) => (
+          <Button key={m} size="sm" data-testid="quick-timer" data-minutes={m} onClick={() => run(() => backend.countdownStart(`${m} min`, m * 60_000))}>
+            {m} min
+          </Button>
+        ))}
+      </div>
+      {problem && <div className="notif-note" role="alert" data-testid="timer-problem">{problem}</div>}
+
+      {pinned.length === 0 && live.length > 0 ? (
+        <p className="wt-hint" data-testid="widgets-empty">No pinned widgets. Pin one in the Hub to reach it from here.</p>
+      ) : pinned.length === 0 ? (
         <EmptyState testId="widgets-empty" icon={<GridIcon />} title="No pinned widgets" body="Pin a widget in the Hub to reach it from here." />
       ) : (
         <div className="wt-grid" data-testid="pinned-list">
@@ -62,17 +118,6 @@ export function WidgetsPanel() {
         </div>
       )}
 
-      {live.length > 0 && (
-        <div className="wt-timers" data-testid="island-timers">
-          {live.slice(0, MAX_TIMERS_SHOWN).map((t) => (
-            <button key={t.id} className="wt-timer" data-testid="island-timer" data-state={t.state} onClick={() => open(t.owner)} title="Open in the Hub">
-              <TimerIcon width={14} height={14} />
-              <span className="wt-timer-label">{t.label || 'Timer'}</span>
-              <span className="wt-timer-time">{t.state === 'finished' ? 'Done' : t.state === 'paused' ? `Paused ${formatRemaining(remainingMs(t, now))}` : formatRemaining(remainingMs(t, now))}</span>
-            </button>
-          ))}
-        </div>
-      )}
     </div>
   );
 }

@@ -2,6 +2,7 @@
 //! short status line a widget may show on the island. Pure logic; the shell (`src-tauri/src/hub.rs`) owns
 //! the window, events and background scheduler.
 
+pub mod notes;
 pub mod timers;
 
 use serde::{Deserialize, Serialize};

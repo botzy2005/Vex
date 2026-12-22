@@ -6,6 +6,7 @@
  * the UI tests: fixture apps and files, the result sections, the explicit web and AI rows, pins,
  * recents, and a recorded log of every run the page asked for.
  */
+import type { HubApi, HubHarness } from './test_hub';
 import type {
   AiEvent,
   LauncherAction,
@@ -175,7 +176,7 @@ function score(query: string, name: string): number | null {
   return null;
 }
 
-export function createTestLauncher(getSettings: () => Settings): { api: Partial<Backend>; harness: LauncherHarness } {
+export function createTestLauncher(getSettings: () => Settings, hub: { api: HubApi; harness: HubHarness }): { api: Partial<Backend>; harness: LauncherHarness } {
   let apps = [...DEFAULT_APPS];
   let files = [...DEFAULT_FILES];
   let loading = { apps: false, files: false };
@@ -273,10 +274,14 @@ export function createTestLauncher(getSettings: () => Settings): { api: Partial<
         if (!rest || 'settings'.startsWith(rest.toLowerCase())) cmds.push(cmdRow('open', 'Open VEX settings', 'VEX', { type: 'openVexSettings' }));
       }
       if (w === 'timer') {
-        cmds.push(cmdRow('timer', `Timer: ${rest || '?'}`, 'Countdown timer', { type: 'timer', seconds: 600, label: '' }, 'command', 'Commands', false, 'Timers arrive with the Widgets Hub and are not available yet.'));
+        // The real parser (many more forms) is in Rust and unit-tested there.
+        const m = /^(\d+)\s*(?:m|min|minutes?)\b\s*(.*)$/.exec(rest);
+        if (m) cmds.push(cmdRow('timer', `Timer: ${m[1]} min${m[2] ? ` (${m[2]})` : ''}`, 'Starts now and shows on the island', { type: 'timer', seconds: Number(m[1]) * 60, label: m[2] }));
+        else cmds.push(cmdRow('timer', 'timer', 'timer 10 minutes', { type: 'invalid' }, 'command', 'Commands', false, 'I could not read that duration. Try 10 minutes, 1h30m or 90s (up to 24 hours).'));
       }
       if (w === 'note') {
-        cmds.push(cmdRow('note', 'Save note', rest, { type: 'note', text: rest }, 'command', 'Commands', false, 'Notes arrive with the Widgets Hub and are not available yet.'));
+        if (rest) cmds.push(cmdRow('note', 'Save note', rest, { type: 'note', text: rest }));
+        else cmds.push(cmdRow('note', 'note', 'note buy groceries', { type: 'invalid' }, 'command', 'Commands', false, 'Type the note, e.g. note buy groceries'));
       }
     }
     const explicitWeb = L.web && (w === 'search' || w === 'web' || w === 'google') && rest;
@@ -384,6 +389,15 @@ export function createTestLauncher(getSettings: () => Settings): { api: Partial<
           st.recents = [{ id: a.id, name: a.name, kind: a.kind, at: Date.now() }, ...st.recents.filter((r) => r.id !== a.id)].slice(0, 20);
           persist(st);
         }
+      }
+      if (target.type === 'command' && target.action.type === 'timer') {
+        const mins = target.action.seconds / 60;
+        await hub.api.countdownStart(target.action.label || `${mins} min`, target.action.seconds * 1000);
+        return { message: `Timer started: ${mins} min` };
+      }
+      if (target.type === 'command' && target.action.type === 'note') {
+        hub.harness.addNote(target.action.text);
+        return { message: 'Saved to Notes' };
       }
       if (target.type === 'file' && /\.exe$/i.test(target.path)) return { message: 'Programs and scripts are shown in Explorer, not run from here.' };
       return { message: null };

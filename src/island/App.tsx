@@ -30,7 +30,7 @@ import { useVolume } from './useVolume';
 import { VolumePopover } from './VolumePopover';
 import { volumeLevel } from './volume';
 import { setFramesPaused, useAccent, useActiveLine, useExpansion, useIslandSpring, usePlaybackPosition, useWindowSize } from './hooks';
-import { useHubStatuses } from '../hub/useHub';
+import { useHubStatuses, useTimers } from '../hub/useHub';
 import { pickStatus, statusText } from './status';
 import { computeLayout, resolveCompactView, type Tab } from './layout';
 import { MediaBackdrop } from './MediaBackdrop';
@@ -38,6 +38,7 @@ import { Artwork, MusicPanel } from './MusicPanel';
 import { Transport } from './Transport';
 import { Visualizer } from './Visualizer';
 import { CompactTransfer, TransfersPanel } from './TransferViews';
+import { CompactTimer, CompactTimerDone, TimerChip, useIslandTimers } from './TimerViews';
 import { activitySignature } from './transfers';
 import { useIslandTransfers } from './useIslandTransfers';
 
@@ -181,10 +182,17 @@ export function IslandApp() {
 
   useSubscription<null>((cb) => backend.onIslandToggle(() => cb(null)), () => exp.toggleFromHotkey());
 
-  // Expanding while a notification preview is showing (by hover or hotkey) lands on the notification panel.
+  // Timers come straight from the native side, so they show whether or not the Hub is open. The list only changes when a
+  // timer does; the small views below do their own ticking.
+  const showTimers = settings?.island.showWidgetStatus ?? true;
+  const timer = useIslandTimers(useTimers(false).timers, showTimers);
+
+  // Expanding while something is announced (by hover or hotkey) lands on the panel it belongs to.
   const previewShowing = !!notif.preview;
   useEffect(() => {
-    if (exp.expanded && previewShowing) setTab('notifications');
+    if (!exp.expanded) return;
+    if (previewShowing) setTab('notifications');
+    else if (timer.done) setTab('widgets');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [exp.expanded]);
 
@@ -194,10 +202,19 @@ export function IslandApp() {
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  const hubStatus = pickStatus(useHubStatuses(), settings?.island.showWidgetStatus ?? true);
+  // Looking at the Widgets tab is what marks an ended timer as seen.
+  const doneShowing = !!timer.done;
+  useEffect(() => {
+    if (exp.expanded && tab === 'widgets' && doneShowing) timer.ack();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [exp.expanded, tab, doneShowing]);
+
+  const hubStatus = pickStatus(useHubStatuses(), showTimers);
   const a = settings?.appearance;
   const compact = resolveCompactView({
     status: !!hubStatus,
+    timer: !!timer.running,
+    timerDone: !!timer.done,
     assistant: assistant.state,
     hasSession: !!session,
     lyricsLineVisible: !!music?.lyricsEnabled && !!music?.lyricsInCollapsed && lyrics.doc !== null && activeIndex >= 0,
@@ -290,11 +307,15 @@ export function IslandApp() {
             </div>
           )}
 
+          {layout.view === 'timer' && timer.running && <CompactTimer key={`t${timer.running.id}`} timer={timer.running} />}
+          {layout.view === 'timerDone' && timer.done && <CompactTimerDone key={`d${timer.done.id}`} timer={timer.done} />}
+
           {layout.view === 'media' && session && (
             <div className="v compact" key="media" data-testid="view-media">
               {music.artwork && session.artworkUrl && <Artwork session={session} className="mini" />}
               <div className="grow compact-title">{session.title}</div>
-              {hubStatus && <span className="status-dot" data-testid="status-dot" title={statusText(hubStatus)} />}
+              {timer.running && <TimerChip timer={timer.running} />}
+              {hubStatus && !timer.running && <span className="status-dot" data-testid="status-dot" title={statusText(hubStatus)} />}
               {music.visualizer && <Visualizer playing={playing} />}
             </div>
           )}

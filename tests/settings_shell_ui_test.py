@@ -7,7 +7,7 @@ import sys
 from playwright.sync_api import sync_playwright, expect
 
 BASE = "http://localhost:1420"
-PAGES = ["appearance", "island", "music", "assistant", "notifications", "clipboard", "screenshot", "launcher", "connect", "developer", "about"]
+PAGES = ["appearance", "island", "music", "assistant", "notifications", "clipboard", "screenshot", "launcher", "connect", "general", "developer", "about"]
 results = []
 
 

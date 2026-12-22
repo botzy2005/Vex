@@ -197,6 +197,15 @@ export interface VolumeState {
   error?: string | null;
 }
 
+/** "Start with Windows". `blocked`: registered, but switched off in Task Manager. */
+export type StartupState = 'on' | 'off' | 'blocked' | 'unsupported';
+
+export interface AppInfo {
+  version: string;
+  /** Folder that holds everything VEX saves on this PC. */
+  dataDir: string;
+}
+
 /** One System Monitor reading (rates are None until two readings exist). */
 export interface SysBattery {
   percent: number;

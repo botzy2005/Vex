@@ -65,14 +65,11 @@ pub struct Inputs<'a> {
     /// False until the first app discovery has finished (so empty results are not "uninstalled").
     pub apps_ready: bool,
     pub files: &'a [FileEntry],
-    /// Which later modules exist (timers and notes arrive with the Widgets Hub).
-    pub timers_ready: bool,
-    pub notes_ready: bool,
 }
 
 impl Inputs<'_> {
     fn features(&self) -> Features {
-        Features { web: self.settings.web, ai: self.settings.ai, timers: self.timers_ready, notes: self.notes_ready }
+        Features { web: self.settings.web, ai: self.settings.ai }
     }
 }
 
@@ -384,7 +381,7 @@ mod tests {
         }
 
         fn inputs(&self) -> Inputs<'_> {
-            Inputs { settings: &self.settings, state: &self.state, apps: &self.apps, apps_ready: true, files: &self.files, timers_ready: false, notes_ready: false }
+            Inputs { settings: &self.settings, state: &self.state, apps: &self.apps, apps_ready: true, files: &self.files }
         }
 
         fn run(&self, q: &str) -> Vec<Row> {
@@ -505,10 +502,11 @@ mod tests {
     #[test]
     fn unavailable_commands_say_why() {
         let f = Fixture::new();
-        let rows = f.run("timer 10 minutes");
+        let rows = f.run("timer sometime");
         let t = rows.iter().find(|r| r.title.to_lowercase().contains("timer")).unwrap();
         assert!(!t.available);
         assert!(t.reason.is_some());
+        assert!(f.run("timer 10 minutes")[0].available);
     }
 
     #[test]

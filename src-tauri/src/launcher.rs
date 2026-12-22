@@ -23,7 +23,7 @@ use std::{
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindowBuilder};
 use vex_core::{
     launcher::{
-        commands::{Action, KnownFolder},
+        commands::{format_duration, Action, KnownFolder},
         files::{self, FileEntry, ScanLimits},
         search::{self, Inputs, Row, Target},
         store::{self, LauncherState, Recent, Remembered},
@@ -348,8 +348,6 @@ fn with_inputs<T>(h: &LauncherHandle, settings: &LauncherSettings, f: impl FnOnc
         apps: &apps,
         apps_ready: h.inner.apps_ready.load(Ordering::SeqCst),
         files: &files.entries,
-        timers_ready: false,
-        notes_ready: false,
     };
     f(&inputs)
 }
@@ -471,7 +469,15 @@ fn run_action(app: &AppHandle, s: &LauncherSettings, action: Action) -> Result<R
         }
         // Shown or copied by the page itself; nothing to run natively.
         Action::Calc { .. } | Action::Time | Action::Date => Ok(RunOutcome { message: None }),
-        Action::Timer { .. } | Action::Note { .. } => Err("Timers and notes arrive with the Widgets Hub.".into()),
+        Action::Timer { seconds, label } => {
+            let name = if label.is_empty() { format_duration(seconds) } else { label };
+            app.state::<crate::hub::HubHandle>().start_countdown(app, &name, seconds * 1000)?;
+            Ok(RunOutcome { message: Some(format!("Timer started: {}", format_duration(seconds))) })
+        }
+        Action::Note { text } => {
+            app.state::<crate::hub::HubHandle>().add_note(app, &text)?;
+            Ok(RunOutcome { message: Some("Saved to Notes".into()) })
+        }
         // AI commands go through launcher_ai_send so the answer can stream.
         Action::Ai { .. } => Err("AI commands are started with the AI button.".into()),
         Action::Fill { .. } | Action::Invalid => Err("That entry cannot be run.".into()),

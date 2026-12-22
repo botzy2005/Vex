@@ -1,10 +1,6 @@
-//! Tauri shell for VEX (Milestone 1).
-//!
-//! Responsibilities in this milestone: create and position the island window,
-//! own the persisted settings, register the global hotkey, provide the tray
-//! menu, and expose the command surface the UI talks to. Media sessions are live
-//! (Milestone 2); lyrics providers and AI still report "not available yet" so the UI
-//! can handle their absence honestly; they arrive in later milestones.
+//! Tauri shell for VEX: creates and positions the island window, owns the persisted settings, registers the global
+//! shortcuts, provides the tray menu and exposes the commands the UI calls. Each feature lives in its own module; the
+//! rules that do not need Windows live in `vex-core`, where they are unit-tested.
 
 mod ai;
 mod clipboard;
@@ -31,6 +27,9 @@ mod volume;
 mod volume_windows;
 mod notifications;
 mod secrets;
+mod startup;
+#[cfg(windows)]
+mod startup_windows;
 #[cfg(windows)]
 mod secrets_windows;
 #[cfg(windows)]
@@ -572,6 +571,15 @@ fn assistant_preview_state(app: AppHandle, state: String) -> Result<(), String> 
 
 pub fn run() {
     tauri::Builder::default()
+        // Must be the first plugin. Starting VEX again (Start menu, desktop icon) is someone looking for it: bring the
+        // island back and open Settings in the VEX that is already running, and let the new process exit.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            reveal_island(app);
+            let app = app.clone();
+            std::thread::spawn(move || {
+                let _ = open_settings_window(&app);
+            });
+        }))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
@@ -723,6 +731,10 @@ pub fn run() {
             set_island_offset,
             set_island_hidden,
             open_settings,
+            startup::startup_get,
+            startup::startup_set,
+            startup::app_info,
+            startup::app_open_data_dir,
             quit_app,
             media_get_state,
             sysmon_sample,
@@ -787,6 +799,7 @@ pub fn run() {
             hub::hub_statuses,
             hub::timers_list,
             hub::timer_create,
+            hub::countdown_start,
             hub::timer_start,
             hub::timer_pause,
             hub::timer_reset,

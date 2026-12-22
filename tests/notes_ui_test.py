@@ -148,6 +148,23 @@ with sync_playwright() as p:
         expect(T("notes-error")).to_contain_text("Disk is full")
     check("a failing save is shown, not hidden", failing_save)
 
+    def added_from_the_launcher():
+        fresh(doc("Old one"))
+        pg.evaluate("()=>window.__harness.hub.addNote('From the launcher')")
+        expect(T("note-row")).to_have_count(2)
+        assert "From the launcher" in titles(), titles()
+    check("a note added from the launcher appears in an open Notes card", added_from_the_launcher)
+
+    def added_while_typing():
+        fresh(doc("Draft"))
+        T("note-row").first.click(); T("note-text").fill("Draft, still typing")
+        pg.evaluate("()=>window.__harness.hub.addNote('From the launcher')")
+        pg.wait_for_timeout(150); T("note-text").press("End"); T("note-text").type(" more")
+        pg.wait_for_timeout(700)
+        assert T("note-text").input_value() == "Draft, still typing more"
+        assert sorted(n["body"] for n in stored()["notes"]) == ["Draft, still typing more", "From the launcher"], stored()
+    check("a note added while another is being typed loses neither", added_while_typing)
+
     def gallery():
         pg.evaluate("()=>window.__harness.hub.reset()"); pg.evaluate("l=>window.__harness.hub.setLayout(l)", {"version": 1, "widgets": []})
         pg.reload(); pg.wait_for_selector('[data-testid="hub"]'); pg.wait_for_timeout(300)
