@@ -70,7 +70,7 @@ html[data-material='mica'] .hub-gallery { background: color-mix(in srgb, var(--v
 .chip[aria-pressed='true'] { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--vex-text); }
 /* Rows of a widget: lines on the card, not a box each. Their buttons stay in the background until needed. */
 .w-list { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; min-height: 0; scrollbar-width: thin; }
-.w-row { display: flex; align-items: center; gap: var(--sp-3); min-height: 44px; padding: 5px 2px; }
+.w-row { box-sizing: border-box; display: flex; align-items: center; gap: var(--sp-3); min-height: 44px; padding: 5px 2px; }
 .w-row + .w-row { border-top: 1px solid var(--vex-line); }
 .w-row-actions { display: inline-flex; gap: var(--sp-0); flex: none; }
 .card-body { flex: 1; min-height: 0; overflow: auto; padding: 4px 14px 14px; scrollbar-width: thin; }

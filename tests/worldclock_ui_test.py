@@ -145,6 +145,9 @@ with sync_playwright() as p:
             for t in ("wc-add", "wc-format", "wc-edit"): expect(T(t)).to_be_visible()
             bb = row("local").bounding_box(); cb = pg.locator('[data-testid="widget-card"]').bounding_box()
             assert bb["y"] + bb["height"] <= cb["y"] + cb["height"] + 1, (size, bb, cb)
+            box = pg.locator('[data-testid="wc-list"]').bounding_box(); bottom = box["y"] + box["height"] + 1
+            seen = [r for r in pg.locator('[data-testid="wc-row"]').all() if (q := r.bounding_box())["y"] + q["height"] <= bottom]
+            assert len(seen) == 4, f"{size}: only {len(seen)} of 4 clocks fit"
     check("both card sizes show the controls and the local row inside the card", sizes)
 
     def gallery():

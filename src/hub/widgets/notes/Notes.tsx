@@ -4,6 +4,7 @@ import { useWidgetData } from '../../useWidgetData';
 import {
   addNote, ago, canAdd, EMPTY_DOC, MAX_BODY, normalize, previewOf, removeNote, search, setBody, titleOf, togglePin, type NotesDoc,
 } from './logic';
+import { ChevronLeftIcon } from '../../icons';
 import './notes.css';
 
 /** Notes: a searchable list and a plain-text editor. Everything is saved on this PC a moment after each edit. */
@@ -59,16 +60,16 @@ export default function Notes({ size }: WidgetProps) {
     return (
       <div className="notes" data-size={size} data-view="editor" data-testid="widget-notes">
         <div className="notes-bar">
-          <button className="hub-btn" data-testid="note-back" onClick={back}>← Notes</button>
+          <button className="hub-btn quiet notes-back" data-testid="note-back" onClick={back}><ChevronLeftIcon />Notes</button>
           <span className="spacer" />
-          <button className="hub-btn" data-testid="note-pin" aria-pressed={open.pinned} onClick={() => update((d) => togglePin(d, open.id))}>{open.pinned ? 'Unpin' : 'Pin'}</button>
+          <button className="hub-btn quiet" data-testid="note-pin" aria-pressed={open.pinned} onClick={() => update((d) => togglePin(d, open.id))}>{open.pinned ? 'Unpin' : 'Pin'}</button>
           {confirmDelete ? (
             <>
               <button className="hub-btn danger" data-testid="note-delete-yes" onClick={() => { update((d) => removeNote(d, open.id)); setOpenId(null); setConfirmDelete(false); flush(); }}>Delete</button>
               <button className="hub-btn" data-testid="note-delete-no" onClick={() => setConfirmDelete(false)}>Keep</button>
             </>
           ) : (
-            <button className="hub-btn" data-testid="note-delete" onClick={() => setConfirmDelete(true)}>Delete</button>
+            <button className="hub-btn quiet" data-testid="note-delete" onClick={() => setConfirmDelete(true)}>Delete</button>
           )}
         </div>
         <textarea

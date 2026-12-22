@@ -38,6 +38,12 @@ export const ArrowUpIcon = (p: P) => (
 export const ArrowDownIcon = (p: P) => (
   <svg {...base(p)}><path d="M12 5.500v13M6.500 13l5.500 5.500 5.500-5.500" /></svg>
 );
+export const BellIcon = (p: P) => (
+  <svg {...base(p)}><path d="M6.500 16.500V11a5.500 5.500 0 0 1 11 0v5.500l1.500 1.500H5l1.500-1.500ZM10.500 20.500h3" /></svg>
+);
+export const BellOffIcon = (p: P) => (
+  <svg {...base(p)}><path d="M8 7.200A5.500 5.500 0 0 1 17.500 11v3.500M6.500 11v5.500L5 18h12M10.500 20.500h3M4.500 4.500l15 15" /></svg>
+);
 export const CloseIcon = (p: P) => (
   <svg {...base(p)}><path d="m6 6 12 12M18 6 6 18" /></svg>
 );

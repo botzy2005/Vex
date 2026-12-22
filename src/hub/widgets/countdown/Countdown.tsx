@@ -5,7 +5,7 @@ import { useTimers } from '../../useHub';
 import { useWidgetData } from '../../useWidgetData';
 import { formatRemaining, remainingMs } from '../../timeFormat';
 import { cleanLabel, DEFAULT_DOC, describeLength, MAX_TIMERS, mine, normalize, OWNER, parseDuration, PRESETS, soonest, type CountdownDoc } from './logic';
-import { CloseIcon, PauseIcon, PlayIcon, ResetIcon } from '../../icons';
+import { BellIcon, BellOffIcon, CloseIcon, PauseIcon, PlayIcon, ResetIcon } from '../../icons';
 import './countdown.css';
 
 export default function Countdown({ size, active }: WidgetProps) {
@@ -66,6 +66,8 @@ export default function Countdown({ size, active }: WidgetProps) {
         {PRESETS.map((p) => (
           <button key={p.ms} className="chip" data-testid="cd-preset" data-ms={p.ms} disabled={full} onClick={() => create(p.ms, '')}>{p.label}</button>
         ))}
+        <span className="spacer" />
+        <button className="icon-btn" data-testid="cd-sound" aria-label="Chime when a countdown ends" aria-pressed={doc.sound} title={doc.sound ? 'A chime plays when a countdown ends' : 'No chime when a countdown ends'} onClick={() => update({ ...doc, sound: !doc.sound })}>{doc.sound ? <BellIcon /> : <BellOffIcon />}</button>
       </div>
       <form className="cd-custom" data-testid="cd-custom" onSubmit={(e) => { e.preventDefault(); startCustom(); }}>
         <input className="cd-label" data-testid="cd-label" aria-label="Label" placeholder="Label (optional)" maxLength={40} value={label} onChange={(e) => setLabel(e.target.value)} />
@@ -101,7 +103,6 @@ export default function Countdown({ size, active }: WidgetProps) {
           })}
         </ul>
       )}
-      <label className="cd-sound"><input type="checkbox" data-testid="cd-sound" checked={doc.sound} onChange={(e) => update({ ...doc, sound: e.target.checked })} /> Play a chime when a countdown ends</label>
     </div>
   );
 }
