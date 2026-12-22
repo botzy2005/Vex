@@ -20,6 +20,7 @@ import type {
   ClipTransform,
   CaptureMode,
   RecognizedText,
+  RunningApp,
   ShotSource,
   ShotView,
   Settings,
@@ -107,6 +108,11 @@ export interface Backend {
   sysmonSample(): Promise<SysSnapshot>;
   /** Forget the previous reading so the next one does not average over a long pause. */
   sysmonReset(): Promise<void>;
+  /** The biggest and busiest running apps, read once per call. */
+  procsList(): Promise<RunningApp[]>;
+  procsReset(): Promise<void>;
+  /** End every process of one program. The page asks the user first. */
+  procsEnd(exe: string): Promise<{ ended: number; failed: number }>;
 
   /** Windows master volume (default playback device). Every call resolves with the state now in effect. */
   volumeGet(): Promise<VolumeState>;

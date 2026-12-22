@@ -18,6 +18,7 @@ pub mod media_timing;
 pub mod notifications;
 pub mod perf;
 pub mod placement;
+pub mod procs;
 pub mod screenshot;
 pub mod secrets;
 pub mod settings;

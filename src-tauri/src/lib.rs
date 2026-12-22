@@ -21,6 +21,11 @@ mod clipboard_windows;
 mod lyrics;
 mod material;
 mod media;
+#[cfg(windows)]
+mod loads_windows;
+mod procs;
+#[cfg(windows)]
+mod procs_windows;
 mod sysmon;
 #[cfg(windows)]
 mod sysmon_windows;
@@ -626,6 +631,7 @@ pub fn run() {
 
             app.manage(volume::VolumeHandle::default());
             app.manage(sysmon::SysmonHandle::default());
+            app.manage(procs::Procs::default());
             app.manage(media::start(app.handle().clone()));
             app.manage(lyrics::LyricsHandle::new());
             app.manage(notifications::start(app.handle().clone(), notif_cfg));
@@ -762,6 +768,9 @@ pub fn run() {
             media_get_state,
             sysmon_sample,
             sysmon_reset,
+            procs::procs_list,
+            procs::procs_reset,
+            procs::procs_end,
             volume_get,
             volume_set,
             volume_step,

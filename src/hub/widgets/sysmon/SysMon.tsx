@@ -65,18 +65,22 @@ export default function SysMon({ size, active }: WidgetProps) {
       )}
       {snap && snap.available && (
         <>
-          <Meter id="cpu" label="CPU" value={snap.cpuPercent} text={snap.cpuPercent === null ? '…' : `${snap.cpuPercent}%`} />
-          <Meter id="mem" label="Memory" value={snap.memPercent} text={`${snap.memPercent}%`} sub={`${formatBytes(snap.memUsedBytes)} of ${formatBytes(snap.memTotalBytes)}`} />
-          <div className="sm-net" data-testid="sm-net">
-            <span>Network</span>
-            <span data-testid="sm-down">↓ {formatRate(snap.downBps)}</span>
-            <span data-testid="sm-up">↑ {formatRate(snap.upBps)}</span>
+          <div className="sm-meters">
+            <Meter id="cpu" label="CPU" value={snap.cpuPercent} text={snap.cpuPercent === null ? '…' : `${snap.cpuPercent}%`} />
+            {snap.gpuPercent !== null && <Meter id="gpu" label="Graphics" value={snap.gpuPercent} text={`${snap.gpuPercent}%`} />}
+            <Meter id="mem" label="Memory" value={snap.memPercent} text={`${snap.memPercent}%`} sub={`${formatBytes(snap.memUsedBytes)} of ${formatBytes(snap.memTotalBytes)}`} />
+            {snap.diskPercent !== null && <Meter id="disk" label="Disk" value={snap.diskPercent} text={`${snap.diskPercent}%`} />}
+            {snap.battery ? (
+              <Meter id="battery" label="Battery" value={snap.battery.percent} low text={`${snap.battery.percent}%`} sub={batteryLabel(snap.battery)} />
+            ) : (
+              <div className="sm-nobattery" data-testid="sm-nobattery">No battery detected</div>
+            )}
+            <div className="sm-net" data-testid="sm-net">
+              <span>Network</span>
+              <span data-testid="sm-down">↓ {formatRate(snap.downBps)}</span>
+              <span data-testid="sm-up">↑ {formatRate(snap.upBps)}</span>
+            </div>
           </div>
-          {snap.battery ? (
-            <Meter id="battery" label="Battery" value={snap.battery.percent} low text={`${snap.battery.percent}%`} sub={batteryLabel(snap.battery)} />
-          ) : (
-            <div className="sm-nobattery" data-testid="sm-nobattery">No battery detected</div>
-          )}
         </>
       )}
       <div className="sm-foot">

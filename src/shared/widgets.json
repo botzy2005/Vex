@@ -62,11 +62,22 @@
     {
       "id": "sysmon",
       "title": "System monitor",
-      "description": "CPU, memory, network speed and battery, refreshed only while this window is open.",
+      "description": "CPU, graphics, memory, disk, network speed and battery, refreshed only while this window is open.",
       "sizes": [
-        "m"
+        "m",
+        "l"
       ],
-      "defaultSize": "m"
+      "defaultSize": "l"
+    },
+    {
+      "id": "procs",
+      "title": "Running apps",
+      "description": "Which apps use the most memory and CPU right now, and a way to end one. Read only while this window is open.",
+      "sizes": [
+        "m",
+        "l"
+      ],
+      "defaultSize": "l"
     }
   ]
 }

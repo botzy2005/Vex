@@ -1,4 +1,6 @@
 .sm { display: flex; flex-direction: column; gap: 10px; height: 100%; min-height: 0; overflow: auto; scrollbar-width: thin; }
+.sm-meters { display: grid; gap: 8px 18px; align-items: start; }
+.sm[data-size='m'] .sm-meters { grid-template-columns: 1fr 1fr; }
 .sm-meter { display: grid; gap: 3px; }
 .sm-line { display: flex; justify-content: space-between; font-size: var(--fs-sm); }
 .sm-line b { font-variant-numeric: tabular-nums; font-weight: var(--fw-semi); }
@@ -7,7 +9,7 @@
 .sm-meter[data-level='warn'] .sm-bar i { background: var(--vex-warn); }
 .sm-meter[data-level='high'] .sm-bar i { background: var(--vex-danger); }
 .sm-meter small { color: var(--vex-text-dim); font-size: var(--fs-xs); }
-.sm-net { display: flex; gap: 14px; align-items: baseline; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.sm-net { display: flex; flex-wrap: wrap; gap: 2px 14px; align-items: baseline; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .sm-net span:first-child { flex: 1; }
 .sm-nobattery { color: var(--vex-text-dim); font-size: var(--fs-sm); }
 .sm-problem { color: var(--vex-danger); font-size: var(--fs-sm); }

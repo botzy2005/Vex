@@ -224,7 +224,23 @@ export interface SysSnapshot {
   downBps: number | null;
   upBps: number | null;
   battery: SysBattery | null;
+  /** The busiest part of the graphics card; null when Windows has no such number. */
+  gpuPercent: number | null;
+  /** How much of the time the disks were working. */
+  diskPercent: number | null;
   error?: string | null;
+}
+
+/** All running processes of one program, added up. */
+export interface RunningApp {
+  exe: string;
+  name: string;
+  count: number;
+  /** Share of the whole PC; null until two readings exist. */
+  cpuPercent: number | null;
+  memBytes: number;
+  /** False for parts of Windows, other users' programs and VEX itself. */
+  canEnd: boolean;
 }
 
 export interface MediaState {

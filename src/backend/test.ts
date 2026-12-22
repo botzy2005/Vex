@@ -29,6 +29,7 @@ import type {
   ClipboardStatus,
   ClipOffer,
   ClipTransform,
+  RunningApp,
   LauncherAiKind,
   CaptureMode,
   ShotSource,
@@ -73,6 +74,7 @@ export interface Harness {
   /** Simulate the shell revealing the island (shortcut / tray "Show VEX"). */
   emitIslandReveal(): void;
   /** System Monitor stand-in: set the next readings, see how often it was polled. */
+  procs: { set(apps: RunningApp[]): void; readonly ends: string[]; readonly reads: number; failEnd(msg: string | null): void };
   sysmon: { set(v: Partial<SysSnapshot>): void; readonly samples: number; readonly resets: number; failNext(msg: string | null): void };
   /** Simulate Windows changing the volume from outside (keys, another app, a device switch). */
   setVolume(v: Partial<VolumeState>): void;
@@ -171,9 +173,21 @@ export function createTestBackend(): Backend {
   const assistantSubs = new Set<(s: AssistantState) => void>();
   const toggleSubs = new Set<() => void>();
   const revealSubs = new Set<() => void>();
+  const app = (exe: string, name: string, count: number, cpuPercent: number, memMb: number, canEnd = true): RunningApp => ({ exe, name, count, cpuPercent, memBytes: memMb * 1e6, canEnd });
+  let procs: RunningApp[] = [
+    app('chrome.exe', 'Google Chrome', 24, 6.2, 2140),
+    app('Code.exe', 'Visual Studio Code', 11, 2.4, 1320),
+    app('Spotify.exe', 'Spotify', 5, 0.8, 410),
+    app('explorer.exe', 'Windows Explorer', 1, 0.3, 180, false),
+    app('blender.exe', 'Blender', 1, 41.5, 150),
+    app('svchost.exe', 'Host Process for Windows Services', 82, 0.4, 120, false),
+  ];
+  const procEnds: string[] = [];
+  let procReads = 0;
+  let procFail: string | null = null;
   let sysSnap: SysSnapshot = {
     available: true, cpuPercent: 23, memPercent: 61, memUsedBytes: 9_800_000_000, memTotalBytes: 16_000_000_000,
-    downBps: 1_200_000, upBps: 340_000, battery: { percent: 80, charging: false, plugged: false, minutesLeft: 190 }, error: null,
+    downBps: 1_200_000, upBps: 340_000, battery: { percent: 80, charging: false, plugged: false, minutesLeft: 190 }, gpuPercent: 12, diskPercent: 4, error: null,
   };
   let sysFail: string | null = null;
   const sys = { samples: 0, resets: 0 };
@@ -526,6 +540,12 @@ export function createTestBackend(): Backend {
     lyricsCalls,
     emitAssistant: (s) => assistantSubs.forEach((cb) => cb(s)),
     emitIslandToggle: () => toggleSubs.forEach((cb) => cb()),
+    procs: {
+      set: (a) => void (procs = a),
+      ends: procEnds,
+      get reads() { return procReads; },
+      failEnd: (m) => void (procFail = m),
+    },
     sysmon: {
       set: (v) => void (sysSnap = { ...sysSnap, ...v }),
       get samples() { return sys.samples; },
@@ -725,6 +745,19 @@ export function createTestBackend(): Backend {
       return { ...sysSnap };
     },
     sysmonReset: async () => void (sys.resets += 1),
+    procsList: async () => {
+      procReads += 1;
+      return procs.map((p) => ({ ...p }));
+    },
+    procsReset: async () => undefined,
+    procsEnd: async (exe) => {
+      procEnds.push(exe);
+      if (procFail) throw new Error(procFail);
+      const hit = procs.find((p) => p.exe === exe);
+      if (!hit) throw new Error('It is no longer running.');
+      procs = procs.filter((p) => p !== hit);
+      return { ended: hit.count, failed: 0 };
+    },
     volumeGet: () => volumeCall('get', undefined, () => {}),
     volumeSet: (percent) =>
       volumeCall('set', percent, () => {

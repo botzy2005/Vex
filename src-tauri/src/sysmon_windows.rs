@@ -65,5 +65,6 @@ pub fn read() -> Result<Raw, String> {
         net_in,
         net_out,
         battery,
+        ..Raw::default()
     })
 }

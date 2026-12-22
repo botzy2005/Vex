@@ -26,6 +26,9 @@ pub struct Raw {
     pub net_in: u64,
     pub net_out: u64,
     pub battery: Option<Battery>,
+    /// 0..=100, already a rate. None when Windows has no such counter (or has only one reading so far).
+    pub gpu: Option<u8>,
+    pub disk: Option<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -40,6 +43,10 @@ pub struct Snapshot {
     pub down_bps: Option<u64>,
     pub up_bps: Option<u64>,
     pub battery: Option<Battery>,
+    /// The busiest part of the graphics card.
+    pub gpu_percent: Option<u8>,
+    /// How much of the time the disks were working.
+    pub disk_percent: Option<u8>,
     pub error: Option<String>,
 }
 
@@ -54,6 +61,8 @@ impl Snapshot {
             down_bps: None,
             up_bps: None,
             battery: None,
+            gpu_percent: None,
+            disk_percent: None,
             error: Some(msg.to_string()),
         }
     }
@@ -77,6 +86,8 @@ pub fn compute(prev: Option<&Raw>, cur: &Raw) -> Snapshot {
         down_bps: None,
         up_bps: None,
         battery: cur.battery.map(|b| Battery { percent: b.percent.min(100), ..b }),
+        gpu_percent: cur.gpu,
+        disk_percent: cur.disk,
         error: None,
     };
     if let Some(p) = prev {
@@ -115,7 +126,7 @@ mod tests {
     use super::*;
 
     fn raw(at: u64, idle: u64, kernel: u64, user: u64, ni: u64, no: u64) -> Raw {
-        Raw { at_ms: at, idle, kernel, user, mem_total: 16_000, mem_available: 4_000, net_in: ni, net_out: no, battery: None }
+        Raw { at_ms: at, idle, kernel, user, mem_total: 16_000, mem_available: 4_000, net_in: ni, net_out: no, ..Raw::default() }
     }
 
     #[test]
