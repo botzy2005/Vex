@@ -19,6 +19,7 @@ import type {
   ClipOffer,
   ClipTransform,
   CaptureMode,
+  RecognizedText,
   ShotSource,
   ShotView,
   Settings,
@@ -206,6 +207,8 @@ export interface Backend {
   screenshotDelete(id: number): Promise<void>;
   screenshotClear(): Promise<void>;
   screenshotCopy(source: ShotSource): Promise<void>;
+  /** Read the text in a picture on this PC (Windows' own recogniser) and copy it. */
+  screenshotCopyText(source: ShotSource): Promise<RecognizedText>;
   /** Save with the default format and folder, or ask where. Resolves the saved path, or null if cancelled. */
   screenshotSave(source: ShotSource, ask: boolean): Promise<string | null>;
   screenshotPickFolder(): Promise<string | null>;

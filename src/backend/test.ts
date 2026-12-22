@@ -141,6 +141,8 @@ export interface Harness {
   setSavePath(path: string | null): void;
   /** Drop every stored simulated capture (as if VEX restarted with history off). */
   resetShots(): void;
+  /** What "Copy text" finds in a picture (empty: no text). */
+  setShotText(text: string): void;
   /** Quick Launcher stand-in (fixture apps and files, run log, scripted AI). */
   launcher: LauncherHarness;
   /** VEX Connect stand-in (play the phone: scan, answer the code, connect). */
@@ -408,6 +410,7 @@ export function createTestBackend(): Backend {
   const shotErrorSubs = new Set<(m: string) => void>();
   const editorLoadSubs = new Set<(id: number) => void>();
   const screenshotCalls: Array<Record<string, unknown>> = [];
+  let shotText = 'Meeting at 10:30\nRoom 4';
   let failShot: string | null = null;
   let savePath: string | null = 'C:\\Users\\you\\Pictures\\VEX Screenshots\\VEX Screenshot 2026-11-18 10.00.00.png';
   const loadShots = (): { next: number; items: SimShot[] } => {
@@ -626,6 +629,9 @@ export function createTestBackend(): Backend {
     },
     setSavePath(p) {
       savePath = p;
+    },
+    setShotText(t) {
+      shotText = t;
     },
     resetShots() {
       saveShots({ next: 1, items: [] });
@@ -1026,6 +1032,11 @@ export function createTestBackend(): Backend {
     async screenshotCopy(source: ShotSource) {
       screenshotCalls.push({ type: 'copy', id: source.id, bytes: source.data?.length ?? 0, dataUrl: source.data?.slice(0, 22) });
       shotFail();
+    },
+    async screenshotCopyText(source: ShotSource) {
+      screenshotCalls.push({ type: 'copyText', id: source.id, bytes: source.data?.length ?? 0 });
+      shotFail();
+      return { text: shotText, words: shotText.split(/\s+/).filter(Boolean).length };
     },
     async screenshotSave(source: ShotSource, ask: boolean) {
       screenshotCalls.push({ type: 'save', id: source.id, bytes: source.data?.length ?? 0, ask, data: source.data });

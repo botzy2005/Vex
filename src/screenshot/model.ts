@@ -117,3 +117,6 @@ export function shapeFromDrag(tool: Exclude<Tool, 'crop' | 'text'>, a: Pt, b: Pt
   if (tool === 'highlight') return { type: 'highlight', box, color: o.color };
   return { type: tool, box, strength: effectStrength(tool, o.imgW, o.imgH) };
 }
+
+/** What the user is told after text was read from a picture. */
+export const textNote = (words: number) => (words === 0 ? 'No text found in this picture' : `Copied ${words} word${words === 1 ? '' : 's'}`);

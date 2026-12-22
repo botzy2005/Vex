@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useBackend, useResolvedTheme, useSettings, useSubscription } from '../backend/hooks';
 import { canRedo, canUndo, createHistory, push, redo, undo, type History } from './history';
 import {
-  clampBox, dragBox, resizeFrom, shapeFromDrag, sizeScale, toClientPoint, toImagePoint, validateSize,
+  clampBox, dragBox, resizeFrom, shapeFromDrag, sizeScale, textNote, toClientPoint, toImagePoint, validateSize,
   type Box, type Pt, type Shape, type Tool,
 } from './model';
 import {
@@ -220,6 +220,10 @@ export function EditorApp() {
       await backend.screenshotCopy({ data: exportPng(doc!) });
       say('Copied to the clipboard');
     });
+  const copyText = () =>
+    run('Reading the text', async () => {
+      say(textNote((await backend.screenshotCopyText({ data: exportPng(doc!) })).words));
+    });
   const save = (ask: boolean) =>
     run('Save', async () => {
       const path = await backend.screenshotSave({ data: exportPng(doc!) }, ask);
@@ -302,6 +306,7 @@ export function EditorApp() {
         </div>
         <div className="ed-output" role="group" aria-label="Output">
           <button className="ed-btn" data-testid="editor-copy" disabled={!doc || busy} onClick={() => void copy()} title="Copy the image to the clipboard"><CopyIcon />Copy</button>
+          <button className="ed-btn" data-testid="editor-copy-text" data-collapse aria-label="Copy text" disabled={!doc || busy} onClick={() => void copyText()} title="Read the text in the picture and copy it. This happens on this PC."><TextIcon /><span>Copy text</span></button>
           <button className="ed-btn" data-testid="editor-save-as" disabled={!doc || busy} onClick={() => void save(true)} title="Choose where to save (Ctrl+Shift+S)">Save as…</button>
           <button className="ed-btn primary" data-testid="editor-save" disabled={!doc || busy} onClick={() => void save(false)} title="Save to your screenshot folder (Ctrl+S)"><SaveIcon />Save</button>
         </div>

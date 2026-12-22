@@ -10,6 +10,7 @@ pub mod encode;
 pub mod geometry;
 pub mod history;
 pub mod naming;
+pub mod text;
 
 pub use encode::{encode_as, encode_jpeg, JPEG_QUALITY};
 pub use geometry::{crop, from_drag, monitor_at, plan_window_capture, Rect, MAX_CAPTURE_PIXELS, MIN_REGION};

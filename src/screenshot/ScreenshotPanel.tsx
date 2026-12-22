@@ -5,6 +5,7 @@ import { PanelHeader } from '../island/PanelHeader';
 import { Button, EmptyState } from '../shared/ui/primitives';
 import { relativeTime } from '../notifications/group';
 import type { CaptureMode, Settings, ShotView } from '../shared/types';
+import { textNote } from './model';
 import { useShotList } from './useScreenshots';
 
 const MODES: Array<{ id: CaptureMode; label: string; hint: string }> = [
@@ -34,6 +35,7 @@ export function useShotActions(onDone?: () => void) {
     clearNote: () => setNote(null),
     edit: (s: ShotView) => run(async () => (await backend.screenshotOpenEditor(s.id), null)),
     copy: (s: ShotView) => run(async () => (await backend.screenshotCopy({ id: s.id }), { text: 'Copied to the clipboard' })),
+    copyText: (s: ShotView) => run(async () => ({ text: textNote((await backend.screenshotCopyText({ id: s.id })).words) })),
     save: (s: ShotView, ask = false) =>
       run(async () => {
         const p = await backend.screenshotSave({ id: s.id }, ask);
@@ -126,6 +128,7 @@ function ShotRow({ shot, now, actions, onPreview, onDelete }: { shot: ShotView; 
       <span className="grow" />
       <button className="pill-btn small" data-testid="shot-edit" onClick={() => void actions.edit(shot)}>Edit</button>
       <button className="pill-btn small" data-testid="shot-copy" onClick={() => void actions.copy(shot)}>Copy</button>
+      <button className="pill-btn small" data-testid="shot-copy-text" title="Copy the text in this picture" onClick={() => void actions.copyText(shot)}>Copy text</button>
       <button className="pill-btn small" data-testid="shot-save" onClick={() => void actions.save(shot)}>Save</button>
       <button className="icon-btn small" aria-label="Delete screenshot" title="Delete" data-testid="shot-delete" onClick={onDelete}>
         <CloseIcon width={12} height={12} />
@@ -162,6 +165,7 @@ function Preview({ id, shot, actions, onClose }: { id: number; shot: ShotView | 
           <>
             <button className="pill-btn small" data-testid="preview-edit" onClick={() => void actions.edit(shot)}>Edit</button>
             <button className="pill-btn small" data-testid="preview-copy" onClick={() => void actions.copy(shot)}>Copy</button>
+            <button className="pill-btn small" data-testid="preview-copy-text" title="Copy the text in this picture" onClick={() => void actions.copyText(shot)}>Copy text</button>
             <button className="pill-btn small" data-testid="preview-save" onClick={() => void actions.save(shot, true)}>Save as…</button>
           </>
         )}
@@ -192,6 +196,7 @@ export function ScreenshotToast({
         <>
           <button className="pill-btn small" data-testid="toast-edit" onClick={(e) => (stop(e), void actions.edit(shot).then(onDismiss))}>Edit</button>
           <button className="pill-btn small" data-testid="toast-copy" onClick={(e) => (stop(e), void actions.copy(shot))}>Copy</button>
+          <button className="pill-btn small" data-testid="toast-copy-text" title="Copy the text in this picture" onClick={(e) => (stop(e), void actions.copyText(shot))}>Text</button>
           <button className="pill-btn small" data-testid="toast-save" onClick={(e) => (stop(e), void actions.save(shot))}>Save</button>
         </>
       )}

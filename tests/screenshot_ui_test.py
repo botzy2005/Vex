@@ -50,6 +50,8 @@ def main():
 
         def toast_actions():
             page.locator('[data-testid="toast-copy"]').click(); page.wait_for_timeout(300)
+            page.locator('[data-testid="toast-copy-text"]').click()
+            expect(page.locator('[data-testid="toast-title"]')).to_have_text("Copied 5 words")
             page.locator('[data-testid="toast-save"]').click(); page.wait_for_timeout(300)
             cs = calls()
             assert any(c["type"] == "copy" for c in cs), cs
@@ -290,6 +292,11 @@ def main():
             ep, sid = new_editor()
             ep.locator('[data-testid="tool-line"]').click(); drag(ep, (10, 300), (200, 300))
             ep.locator('[data-testid="editor-copy"]').click(); ep.wait_for_timeout(400)
+            ep.locator('[data-testid="editor-copy-text"]').click()
+            expect(ep.locator('[data-testid="editor-status"]')).to_have_text("Copied 5 words")
+            ep.evaluate("window.__harness.setShotText('')")
+            ep.locator('[data-testid="editor-copy-text"]').click()
+            expect(ep.locator('[data-testid="editor-status"]')).to_have_text("No text found in this picture")
             ep.locator('[data-testid="editor-save"]').click(); ep.wait_for_timeout(400)
             ep.locator('[data-testid="editor-save-as"]').click(); ep.wait_for_timeout(400)
             cs = ep.evaluate("window.__harness.screenshotCalls")

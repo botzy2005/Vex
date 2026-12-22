@@ -434,7 +434,7 @@ html[data-backend='test'] body::after {
 .shot-thumb { border: 0; padding: 0; width: 64px; height: 38px; border-radius: var(--r-xs); overflow: hidden; background: var(--vex-media-bg); cursor: zoom-in; flex: none; }
 .shot-thumb img, .shot-toast-thumb { width: 100%; height: 100%; object-fit: cover; display: block; }
 .shot-meta { display: flex; flex-direction: column; font-variant-numeric: tabular-nums; font-size: var(--fs-sm); line-height: 1.3; min-width: 0; }
-.shot-dims { font-weight: 600; color: var(--fg); }
+.shot-dims { font-size: var(--fs-md); font-weight: 600; color: var(--fg); }
 .shot-time { color: var(--fg-dim); }
 .shot-link { border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; margin-left: 8px; text-decoration: underline; }
 .shot-toast { gap: 8px; }

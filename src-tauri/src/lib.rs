@@ -13,6 +13,8 @@ mod launcher;
 mod launcher_windows;
 mod screenshot;
 #[cfg(windows)]
+mod ocr_windows;
+#[cfg(windows)]
 mod screenshot_windows;
 #[cfg(windows)]
 mod clipboard_windows;
@@ -795,6 +797,7 @@ pub fn run() {
             screenshot::screenshot_delete,
             screenshot::screenshot_clear,
             screenshot::screenshot_copy,
+            screenshot::screenshot_copy_text,
             screenshot::screenshot_save,
             screenshot::screenshot_pick_folder,
             screenshot::screenshot_reveal,

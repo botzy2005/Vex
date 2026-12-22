@@ -483,6 +483,12 @@ export type ShotSource = { id: number; data?: undefined } | { id?: undefined; da
 
 // ---- Quick Launcher
 
+/** The text found in a picture. `words` is 0 when there was none (nothing was copied then). */
+export interface RecognizedText {
+  text: string;
+  words: number;
+}
+
 export type ClipTransform =
   | 'jsonPretty' | 'jsonCompact' | 'markdownTable' | 'cleanLinks' | 'links' | 'emails' | 'cleanUp' | 'plainText' | 'oneLine'
   | 'bulletList' | 'codeBlock' | 'sortLines' | 'uniqueLines' | 'sentenceCase' | 'titleCase' | 'upper' | 'lower';

@@ -82,3 +82,6 @@ body { background: var(--bg); color: var(--fg); font: var(--fs-md) var(--font); 
 .ed-error { margin: 40px auto; color: var(--bad); }
 
 @media (prefers-reduced-motion: reduce) { .ed-panel { animation: none; } .ed-btn, .ed-tool { transition: none; } }
+
+/* A narrow window keeps the toolbar to two rows: this button is its icon, with the name in the tooltip. */
+@media (max-width: 1000px) { .ed-btn[data-collapse] span { display: none; } }

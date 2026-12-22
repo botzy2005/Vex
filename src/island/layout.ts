@@ -56,7 +56,7 @@ const COMPACT_SIZE: Record<CompactView, { w: number; h: number }> = {
   lyrics: { w: 400, h: COMPACT_HEIGHT },
   assistant: { w: 212, h: COMPACT_HEIGHT },
   notification: { w: 360, h: COMPACT_HEIGHT },
-  screenshot: { w: 400, h: COMPACT_HEIGHT },
+  screenshot: { w: 448, h: COMPACT_HEIGHT },
   transfer: { w: 360, h: COMPACT_HEIGHT },
 };
 

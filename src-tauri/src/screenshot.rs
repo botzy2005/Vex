@@ -16,6 +16,7 @@ use vex_core::screenshot::{
     crop, default_dir, encode_as, file_name, format_for_path, from_drag, monitor_at, plan_window_capture, unique_path, with_format_extension, History,
     Rect, ShotView, MAX_CAPTURE_PIXELS,
 };
+use vex_core::screenshot::text::Recognized;
 use vex_core::settings::{CaptureMode, ImageFormat, ShotHistory};
 
 use crate::{AppState, ISLAND};
@@ -299,6 +300,41 @@ fn load_source(shots: &Shots, src: &ShotSource) -> Result<(RawImage, Vec<u8>), S
 pub async fn screenshot_copy(shots: State<'_, Shots>, source: ShotSource) -> Result<(), String> {
     let (img, png) = load_source(&shots, &source)?;
     tauri::async_runtime::spawn_blocking(move || copy_to_clipboard(&img, &png)).await.map_err(|e| e.to_string())?
+}
+
+/// Read the text in a picture with Windows' own offline recogniser and put it on the clipboard. Finding no text is an
+/// answer (`words` is 0), not an error, and leaves the clipboard alone.
+#[tauri::command]
+pub async fn screenshot_copy_text(shots: State<'_, Shots>, source: ShotSource) -> Result<Recognized, String> {
+    let (img, _) = load_source(&shots, &source)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let found = recognize(&img)?;
+        if found.words > 0 {
+            write_text(&found.text)?;
+        }
+        Ok(found)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[cfg(windows)]
+fn write_text(text: &str) -> Result<(), String> {
+    use vex_core::clipboard::ClipboardSource;
+    crate::clipboard_windows::WindowsClipboard::new().write_text(text)
+}
+
+#[cfg(windows)]
+use crate::ocr_windows::recognize;
+
+#[cfg(not(windows))]
+fn recognize(_img: &RawImage) -> Result<Recognized, String> {
+    Err("Reading text from a picture is only available on Windows.".into())
+}
+
+#[cfg(not(windows))]
+fn write_text(_text: &str) -> Result<(), String> {
+    Err("Copying to the clipboard is only available on Windows.".into())
 }
 
 #[cfg(windows)]

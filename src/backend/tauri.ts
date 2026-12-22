@@ -84,6 +84,7 @@ export function createTauriBackend(): Backend {
     screenshotDelete: (id) => invoke('screenshot_delete', { id }),
     screenshotClear: () => invoke('screenshot_clear'),
     screenshotCopy: (source) => invoke('screenshot_copy', { source }),
+    screenshotCopyText: (source) => invoke('screenshot_copy_text', { source }),
     screenshotSave: (source, ask) => invoke('screenshot_save', { source, ask }),
     screenshotPickFolder: () => invoke('screenshot_pick_folder'),
     screenshotReveal: (path) => invoke('screenshot_reveal', { path }),
