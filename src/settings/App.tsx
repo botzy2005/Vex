@@ -1,4 +1,4 @@
-import { useEffect, useState, type JSX, type SVGProps } from 'react';
+import { type JSX, type SVGProps, useEffect, useLayoutEffect, useState } from 'react';
 import { BellIcon, CameraIcon, ClipboardIcon, CodeIcon, InfoIcon, LensIcon, IslandIcon, MusicIcon, PaletteIcon, PhoneIcon, PlayIcon, PowerIcon, SearchIcon, SparkIcon } from '../island/icons';
 import { AssistantFace } from '../assistant/AssistantFace';
 import { useBackend, useResolvedTheme, useSettings, useWindowMaterial } from '../backend/hooks';
@@ -77,7 +77,8 @@ export function SettingsApp() {
     return () => void off.then((f) => f());
   }, [backend]);
 
-  useEffect(() => {
+  // before the first paint, or a light window opens with a dark frame
+  useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
   useWindowMaterial(settings?.appearance.windowMaterial, theme);

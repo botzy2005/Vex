@@ -73,6 +73,12 @@ with sync_playwright() as p:
         assert send.get_attribute("title").startswith("Connect the phone first")
     check("each phone has one accent action (Send files); the rest are quiet", one_accent_per_row)
 
+    def phone_comes_first():
+        expect(T("cx-pair")).to_have_text("Pair another phone")
+        assert "quiet" in T("cx-pair").get_attribute("class")
+        assert pg.locator(".cx-card").first.evaluate("(c, d) => !!(d.compareDocumentPosition(c) & 4)", T("cx-device").first.element_handle()), "a card is above the paired phone"
+    check("a paired phone comes first, pairing another one is a quiet button beside the heading", phone_comes_first)
+
     def mica():
         assert pg.evaluate("document.documentElement.dataset.material") == "solid"
         reqs = pg.evaluate("window.__harness.materialRequests")

@@ -20,8 +20,9 @@ export function actionsFor(info: LensInfo | null, hasText: boolean): Array<LensT
   const sees = info?.sees ?? true;
   const out: Array<LensTask['type']> = [];
   if (sees) out.push('identify');
-  if (sees || hasText) out.push('explain', 'translate');
+  if (sees || hasText) out.push('explain');
   if (hasText) out.push('summarize');
+  if (sees || hasText) out.push('translate');
   return out;
 }
 

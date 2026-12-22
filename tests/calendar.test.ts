@@ -45,13 +45,21 @@ describe('dates', () => {
 });
 
 describe('month grid', () => {
-  it('has 42 days starting on the chosen weekday and containing the whole month', () => {
+  it('is whole weeks starting on the chosen weekday and containing the whole month', () => {
     for (const ws of ['mon', 'sun'] as const) {
       const g = monthGrid(2026, 11, ws);
-      expect(g).toHaveLength(42);
+      expect(g).toHaveLength(ws === 'mon' ? 42 : 35); // a sixth week only when the month reaches it
       expect(weekdayMon0(g[0].date)).toBe(ws === 'mon' ? 0 : 6);
       expect(g.filter((c) => c.inMonth)).toHaveLength(30);
       expect(g.filter((c) => c.inMonth)[0].date).toBe('2026-11-01');
+    }
+  });
+  it('never cuts a day of the month off, in any month', () => {
+    for (let i = 0; i < 12 * 28; i++) for (const ws of ['mon', 'sun'] as const) {
+      const [y, m] = [2020 + Math.floor(i / 12), (i % 12) + 1];
+      const g = monthGrid(y, m, ws);
+      expect(g.filter((c) => c.inMonth)).toHaveLength(new Date(Date.UTC(y, m, 0)).getUTCDate());
+      expect(g.length % 7).toBe(0);
     }
   });
   it('starts November 2026 (1 November is a Sunday) on 26 October with Monday first and on 1 November with Sunday first', () => {

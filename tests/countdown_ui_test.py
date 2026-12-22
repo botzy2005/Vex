@@ -39,6 +39,14 @@ with sync_playwright() as p:
         assert mine()[0]["durationMs"] == 300000
     check("a quick countdown is created and starts at once", preset_starts)
 
+    def second_starts_at_its_length():
+        # the shared clock ticks once a second: one started between two ticks showed a second too many
+        fresh(); T("cd-preset").nth(1).click(); pg.wait_for_timeout(800)
+        pg.evaluate("""()=>{window.__max='';new MutationObserver(()=>{for(const e of document.querySelectorAll('[data-testid="cd-time"]')) if(e.textContent==='10:01') window.__max=e.textContent;}).observe(document.body,{subtree:true,childList:true,characterData:true});}""")
+        T("cd-preset").nth(2).click(); pg.wait_for_timeout(1500)
+        assert rows().count() == 2 and pg.evaluate("window.__max") == "", "it showed more time than it was set to"
+    check("a countdown started beside a running one never shows more than its length", second_starts_at_its_length)
+
     def custom():
         fresh(); T("cd-label").fill("Tea"); T("cd-m").fill("3"); T("cd-s").fill("30"); T("cd-start").click(); pg.wait_for_timeout(300)
         expect(T("cd-name")).to_have_text("Tea"); assert mine()[0]["durationMs"] == 210000

@@ -23,6 +23,21 @@ export const CompassIcon = (p: P) => (
 export const PlusIcon = (p: P) => (
   <svg {...base(p)}><path d="M12 5v14M5 12h14" /></svg>
 );
+export const PencilIcon = (p: P) => (
+  <svg {...base(p)}><path d="M5 19h3.200L18.500 8.700a1.900 1.900 0 0 0 0-2.700l-.5-.5a1.900 1.900 0 0 0-2.700 0L5 15.800V19Z" /></svg>
+);
+export const PauseIcon = (p: P) => (
+  <svg {...base(p)}><path d="M9 6v12M15 6v12" strokeWidth={2.600} /></svg>
+);
+export const PlayIcon = (p: P) => (
+  <svg {...base(p)}><path d="M8.500 6v12l9.500-6-9.500-6Z" fill="currentColor" /></svg>
+);
+export const ArrowUpIcon = (p: P) => (
+  <svg {...base(p)}><path d="M12 18.500v-13M6.500 11 12 5.500l5.500 5.500" /></svg>
+);
+export const ArrowDownIcon = (p: P) => (
+  <svg {...base(p)}><path d="M12 5.500v13M6.500 13l5.500 5.500 5.500-5.500" /></svg>
+);
 export const CloseIcon = (p: P) => (
   <svg {...base(p)}><path d="m6 6 12 12M18 6 6 18" /></svg>
 );

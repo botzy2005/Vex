@@ -71,15 +71,17 @@ export interface Cell {
   inMonth: boolean;
 }
 
-/** The six weeks (42 days) shown for a month, starting on the configured weekday. */
+/** The five or six whole weeks shown for a month, starting on the configured weekday. */
 export function monthGrid(y: number, m: number, weekStart: 'mon' | 'sun'): Cell[] {
   const first = ymd(y, m, 1);
   const lead = weekStart === 'mon' ? weekdayMon0(first) : (weekdayMon0(first) + 1) % 7;
   const start = addDays(first, -lead);
-  return Array.from({ length: 42 }, (_, i) => {
+  const cells = Array.from({ length: 42 }, (_, i) => {
     const date = addDays(start, i);
     return { date, inMonth: Number(date.slice(5, 7)) === m && Number(date.slice(0, 4)) === y };
   });
+  // a last week that is all next month only takes room from the events below
+  return cells[35].inMonth ? cells : cells.slice(0, 35);
 }
 
 export const WEEKDAYS_MON = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];

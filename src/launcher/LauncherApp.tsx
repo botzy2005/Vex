@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { type CSSProperties, type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useBackend, useResolvedTheme, useSettings } from '../backend/hooks';
 import { DEFAULT_ACCENT, onAccent, readableAccent } from '../island/accent';
 import type { AiEvent, LauncherAiInfo, LauncherAction, LauncherFilter, LauncherRow, LauncherSearchResult } from '../shared/types';
@@ -122,7 +122,8 @@ export function LauncherApp() {
   const accent = readableAccent(a?.accentSource === 'custom' && a.customAccent ? a.customAccent : DEFAULT_ACCENT, theme);
   const reduced = a?.motion === 'off';
 
-  useEffect(() => {
+  // before the first paint, or a light window opens with a dark frame
+  useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
 

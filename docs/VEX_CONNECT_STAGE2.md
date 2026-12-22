@@ -8,7 +8,7 @@ notifications: those are later stages).
 1. **PC:** Settings, Phone, turn on *VEX Connect* (off by default; while off nothing listens and nothing is announced).
    The PC listens on TCP port 47821 (changeable), accepts only connections from private/local addresses, and announces
    itself as `_vexconnect._tcp` (mDNS) so phones can list it.
-2. **PC:** *Pair a new phone* shows a QR code (valid 2 minutes, one use). It holds the PC's public key, a one-time secret,
+2. **PC:** *Pair a phone* shows a QR code (valid 2 minutes, one use). It holds the PC's public key, a one-time secret,
    the SHA-256 of the PC's TLS certificate and the PC's addresses. The same text is shown for pasting.
 3. **Phone:** Devices, *Pair a PC*, scan the code (or paste it). The phone opens TLS 1.3, accepting only the certificate
    whose hash is in the QR code, then runs a Noise `IKpsk2` handshake that mixes in the one-time secret.
@@ -50,7 +50,7 @@ scan; you can pair by pasting instead). CI fails the build if any other permissi
 Windows PC and the OnePlus on the same Wi-Fi.
 - [ ] PC: Settings, Phone, turn on. Firewall prompt appears; allow on Private. Page says "Listening".
 - [ ] Phone: Devices lists the PC under *Found on this network* (name, "Not paired").
-- [ ] PC: Pair a new phone. QR and code text appear with a countdown.
+- [ ] PC: Pair a phone. QR and code text appear with a countdown.
 - [ ] Phone: Pair a PC, allow camera, scan. Both show the same 6 digits.
 - [ ] Press Yes on both: phone says Paired, PC lists the phone, status Connected.
 - [ ] Phone Devices: PC shows Connected, fingerprint matches the one on the PC.

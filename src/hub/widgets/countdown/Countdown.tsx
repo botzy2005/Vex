@@ -5,6 +5,7 @@ import { useTimers } from '../../useHub';
 import { useWidgetData } from '../../useWidgetData';
 import { formatRemaining, remainingMs } from '../../timeFormat';
 import { cleanLabel, DEFAULT_DOC, describeLength, MAX_TIMERS, mine, normalize, OWNER, parseDuration, PRESETS, soonest, type CountdownDoc } from './logic';
+import { CloseIcon, PauseIcon, PlayIcon, ResetIcon } from '../../icons';
 import './countdown.css';
 
 export default function Countdown({ size, active }: WidgetProps) {
@@ -77,23 +78,23 @@ export default function Countdown({ size, active }: WidgetProps) {
       {list.length === 0 ? (
         <div className="cd-empty" data-testid="cd-empty">No countdowns. Pick a quick one above, or set your own time.</div>
       ) : (
-        <ul className="cd-list" data-testid="cd-list">
+        <ul className="w-list" data-testid="cd-list">
           {list.map((t) => {
             const left = remainingMs(t, now);
             return (
-              <li className="cd-row" key={t.id} data-testid="cd-row" data-id={t.id} data-state={t.state}>
+              <li className="w-row cd-row" key={t.id} data-testid="cd-row" data-id={t.id} data-state={t.state}>
                 <span className="cd-name"><b data-testid="cd-name">{t.label}</b><small>{t.state === 'finished' ? "Time's up" : t.state === 'paused' ? 'Paused' : describeLength(t.durationMs)}</small></span>
                 <span className="cd-time" data-testid="cd-time" role="timer" aria-label={`${t.label}, ${formatRemaining(left)} left`}>{t.state === 'finished' ? '0:00' : formatRemaining(left)}</span>
-                <span className="cd-actions">
+                <span className="w-row-actions">
                   {t.state === 'finished' ? (
-                    <button className="hub-btn" data-testid="cd-restart" onClick={() => run(async () => { await backend.timerReset(t.id); await backend.timerStart(t.id); })}>Restart</button>
+                    <button className="icon-btn" data-testid="cd-restart" title="Start again" aria-label={`Start ${t.label} again`} onClick={() => run(async () => { await backend.timerReset(t.id); await backend.timerStart(t.id); })}><PlayIcon /></button>
                   ) : t.state === 'running' ? (
-                    <button className="hub-btn" data-testid="cd-pause" onClick={() => run(() => backend.timerPause(t.id))}>Pause</button>
+                    <button className="icon-btn" data-testid="cd-pause" title="Pause" aria-label={`Pause ${t.label}`} onClick={() => run(() => backend.timerPause(t.id))}><PauseIcon /></button>
                   ) : (
-                    <button className="hub-btn" data-testid="cd-resume" onClick={() => run(() => backend.timerStart(t.id))}>{t.state === 'paused' ? 'Resume' : 'Start'}</button>
+                    <button className="icon-btn" data-testid="cd-resume" title={t.state === 'paused' ? 'Resume' : 'Start'} aria-label={`${t.state === 'paused' ? 'Resume' : 'Start'} ${t.label}`} onClick={() => run(() => backend.timerStart(t.id))}><PlayIcon /></button>
                   )}
-                  <button className="hub-btn" data-testid="cd-reset" disabled={t.state === 'idle'} onClick={() => run(() => backend.timerReset(t.id))}>Reset</button>
-                  <button className="hub-btn danger" data-testid="cd-delete" aria-label={`Delete ${t.label}`} onClick={() => run(() => backend.timerDelete(t.id))}>✕</button>
+                  <button className="icon-btn" data-testid="cd-reset" title="Reset" aria-label={`Reset ${t.label}`} disabled={t.state === 'idle'} onClick={() => run(() => backend.timerReset(t.id))}><ResetIcon /></button>
+                  <button className="icon-btn danger" data-testid="cd-delete" title="Delete" aria-label={`Delete ${t.label}`} onClick={() => run(() => backend.timerDelete(t.id))}><CloseIcon /></button>
                 </span>
               </li>
             );

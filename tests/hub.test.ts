@@ -102,6 +102,8 @@ describe('timer display', () => {
     expect(remainingMs({ ...base, state: 'idle' } as HubTimer, 0)).toBe(60_000);
     expect(remainingMs({ ...base, state: 'running', endsAt: 10_000 } as HubTimer, 4_000)).toBe(6_000);
     expect(remainingMs({ ...base, state: 'running', endsAt: 10_000 } as HubTimer, 20_000)).toBe(0);
+    // a clock read just before the timer started must not show more than its length
+    expect(remainingMs({ ...base, state: 'running', endsAt: 60_900 } as HubTimer, 0)).toBe(60_000);
     expect(remainingMs({ ...base, state: 'paused', remainingMs: 7_000 } as HubTimer, 99)).toBe(7_000);
     expect(remainingMs({ ...base, state: 'finished', at: 1 } as HubTimer, 99)).toBe(0);
   });

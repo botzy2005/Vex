@@ -26,6 +26,9 @@ html[data-material='mica'] .hub-gallery { background: color-mix(in srgb, var(--v
 .hub-btn.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; font-weight: var(--fw-medium); }
 .hub-btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, var(--vex-text)); }
 .hub-btn.danger { color: var(--vex-danger); }
+.hub-btn.quiet { background: transparent; color: var(--vex-text-dim); }
+.hub-btn.quiet:hover:not(:disabled) { background: var(--vex-fill); color: var(--vex-text); }
+.hub-btn.quiet[aria-pressed='true'] { color: var(--vex-text); }
 .icon-btn { width: var(--ctl-sm); height: var(--ctl-sm); display: inline-grid; place-items: center; border: 0; border-radius: var(--r-xs); background: transparent; color: var(--vex-text-dim); cursor: pointer; transition: background var(--d-micro) var(--ease-std), color var(--d-micro) var(--ease-std); }
 .icon-btn:hover:not(:disabled) { background: var(--vex-elevated); color: var(--vex-text); }
 .icon-btn:disabled { opacity: 0.35; cursor: default; }
@@ -62,8 +65,14 @@ html[data-material='mica'] .hub-gallery { background: color-mix(in srgb, var(--v
 .grip:hover { color: var(--vex-text); background: var(--vex-elevated); }
 .hub[data-dragging='true'], .hub[data-dragging='true'] * { cursor: grabbing !important; user-select: none; }
 .size-row { display: flex; gap: 6px; padding: 0 14px 6px; flex: none; }
-.chip { height: 22px; padding: 0 9px; border-radius: var(--r-pill); border: 1px solid var(--vex-line); background: transparent; color: var(--vex-text-dim); font: inherit; font-size: var(--fs-xs); cursor: pointer; }
-.chip[aria-pressed='true'] { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--vex-text); border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
+.chip { height: 24px; padding: 0 10px; border-radius: var(--r-pill); border: 0; background: var(--vex-fill); color: var(--vex-text-dim); font: inherit; font-size: var(--fs-xs); cursor: pointer; }
+.chip:hover:not(:disabled) { background: var(--vex-fill-strong); color: var(--vex-text); }
+.chip[aria-pressed='true'] { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--vex-text); }
+/* Rows of a widget: lines on the card, not a box each. Their buttons stay in the background until needed. */
+.w-list { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; min-height: 0; scrollbar-width: thin; }
+.w-row { display: flex; align-items: center; gap: var(--sp-3); min-height: 44px; padding: 5px 2px; }
+.w-row + .w-row { border-top: 1px solid var(--vex-line); }
+.w-row-actions { display: inline-flex; gap: var(--sp-0); flex: none; }
 .card-body { flex: 1; min-height: 0; overflow: auto; padding: 4px 14px 14px; scrollbar-width: thin; }
 
 .widget-skeleton { height: 100%; min-height: 40px; border-radius: var(--r-md); background: var(--vex-elevated); opacity: 0.5; }

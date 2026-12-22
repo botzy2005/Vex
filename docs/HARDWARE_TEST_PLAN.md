@@ -18,7 +18,8 @@ green Windows CI run, and the `vex-connect-debug-apk` artifact of the latest gre
 - [ ] Text is read correctly from a photo, a video frame and small text. A QR code shows its address before opening it.
 - [ ] With an online provider Lens asks before sending a picture. With Ollama and a vision model it answers without asking.
 - [ ] Closing the window forgets the picture. "Continue in the assistant" keeps the conversation.
-- [ ] Optional: a Google Cloud Vision key in Settings > Lens gives web matches.
+- [ ] Settings > Lens says what works now and what needs a key. "Set up" leads to the assistant's settings.
+- [ ] Optional: save a Google Cloud Vision key in Settings > Lens. "Check" says that Google accepts it, and "Find on the web" gives matches.
 
 ### Everyday
 - [ ] Starting VEX a second time brings up the running one.

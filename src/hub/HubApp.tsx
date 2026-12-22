@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useBackend, useResolvedTheme, useSettings, useSubscription, useWindowMaterial } from '../backend/hooks';
 import { DEFAULT_ACCENT, onAccent, readableAccent } from '../island/accent';
 import type { HubLayout, HubPlaced, WidgetDef } from '../shared/types';
@@ -42,7 +42,8 @@ export function HubApp() {
   const a = settings?.appearance;
   const accent = readableAccent(a?.accentSource === 'custom' && a.customAccent ? a.customAccent : DEFAULT_ACCENT, theme);
 
-  useEffect(() => {
+  // before the first paint, or a light window opens with a dark frame
+  useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
   useWindowMaterial(settings?.appearance.windowMaterial, theme);

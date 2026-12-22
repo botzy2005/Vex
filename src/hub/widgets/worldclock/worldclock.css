@@ -1,15 +1,11 @@
 .wc { display: flex; flex-direction: column; gap: 8px; height: 100%; min-height: 0; }
 .wc-bar { display: flex; align-items: center; gap: 6px; flex: none; }
-.wc-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; overflow: auto; flex: 1; min-height: 0; align-content: start; scrollbar-width: thin; }
-.wc-row { display: flex; align-items: center; gap: 10px; padding: 6px 9px; border-radius: var(--r-sm); background: var(--vex-elevated); }
-.wc-row[data-zone='local'] { box-shadow: inset 3px 0 0 var(--accent); }
 .wc-glyph { color: var(--vex-text-faint); display: grid; place-items: center; flex: none; }
 .wc-row[data-day='day'] .wc-glyph { color: var(--vex-sun); }
 .wc-name { display: grid; min-width: 0; flex: 1; }
 .wc-name b { font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wc-name small { color: var(--vex-text-dim); font-size: var(--fs-xs); }
 .wc-time { font-variant-numeric: tabular-nums; font-weight: var(--fw-semi); font-size: var(--fs-xl); white-space: nowrap; }
-.wc-edit { display: inline-flex; gap: 4px; }
 .wc-add { display: grid; gap: 6px; flex: none; }
 .wc-search { height: var(--ctl-sm); border-radius: var(--r-sm); border: 1px solid var(--vex-line); background: var(--vex-elevated); color: var(--vex-text); padding: 0 10px; font: inherit; }
 .wc-search:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { WidgetProps } from '../../registry';
-import { MoonIcon, SunIcon } from '../../icons';
+import { ArrowDownIcon, ArrowUpIcon, CloseIcon, MoonIcon, SunIcon } from '../../icons';
 import { useWidgetData } from '../../useWidgetData';
 import {
   addClock, DEFAULT_DOC, dayLabel, diffLabel, isDaytime, moveClock, msToNextMinute, normalize, removeClock, searchCities, systemZone,
@@ -49,7 +49,7 @@ export default function WorldClock({ size, active }: WidgetProps) {
     const day = dayLabel(zone, local, now);
     const diff = diffLabel(zone, local, now);
     return (
-      <li className="wc-row" key={isLocal ? 'local' : zone} data-testid="wc-row" data-zone={isLocal ? 'local' : zone} data-day={isDaytime(zone, now) ? 'day' : 'night'}>
+      <li className="w-row wc-row" key={isLocal ? 'local' : zone} data-testid="wc-row" data-zone={isLocal ? 'local' : zone} data-day={isDaytime(zone, now) ? 'day' : 'night'}>
         <span className="wc-glyph" aria-hidden="true">{isDaytime(zone, now) ? <SunIcon width={15} height={15} /> : <MoonIcon width={15} height={15} />}</span>
         <span className="wc-name">
           <b data-testid="wc-label">{label}</b>
@@ -57,10 +57,10 @@ export default function WorldClock({ size, active }: WidgetProps) {
         </span>
         <span className="wc-time" data-testid="wc-time">{timeIn(zone, now, doc.hour12)}</span>
         {edit && !isLocal && (
-          <span className="wc-edit">
-            <button className="hub-btn" data-testid="wc-up" aria-label={`Move ${label} up`} disabled={i === 0} onClick={() => update((d) => moveClock(d, zone, -1))}>↑</button>
-            <button className="hub-btn" data-testid="wc-down" aria-label={`Move ${label} down`} disabled={i === doc.clocks.length - 1} onClick={() => update((d) => moveClock(d, zone, 1))}>↓</button>
-            <button className="hub-btn danger" data-testid="wc-remove" aria-label={`Remove ${label}`} onClick={() => update((d) => removeClock(d, zone))}>✕</button>
+          <span className="w-row-actions">
+            <button className="icon-btn" title="Move up" data-testid="wc-up" aria-label={`Move ${label} up`} disabled={i === 0} onClick={() => update((d) => moveClock(d, zone, -1))}><ArrowUpIcon /></button>
+            <button className="icon-btn" title="Move down" data-testid="wc-down" aria-label={`Move ${label} down`} disabled={i === doc.clocks.length - 1} onClick={() => update((d) => moveClock(d, zone, 1))}><ArrowDownIcon /></button>
+            <button className="icon-btn danger" title="Remove" data-testid="wc-remove" aria-label={`Remove ${label}`} onClick={() => update((d) => removeClock(d, zone))}><CloseIcon /></button>
           </span>
         )}
       </li>
@@ -74,8 +74,8 @@ export default function WorldClock({ size, active }: WidgetProps) {
           {adding ? 'Done' : 'Add city'}
         </button>
         <span className="spacer" />
-        <button className="hub-btn" data-testid="wc-format" title="Switch between the system setting, 24-hour and 12-hour" onClick={() => update((d) => ({ ...d, hour12: FORMATS[(FORMATS.indexOf(format) + 1) % FORMATS.length].v }))}>{format.label}</button>
-        <button className="hub-btn" data-testid="wc-edit" aria-pressed={edit} onClick={() => setEdit((e) => !e)}>{edit ? 'Finish' : 'Edit'}</button>
+        <button className="hub-btn quiet" data-testid="wc-format" title="Switch between the system setting, 24-hour and 12-hour" onClick={() => update((d) => ({ ...d, hour12: FORMATS[(FORMATS.indexOf(format) + 1) % FORMATS.length].v }))}>{format.label}</button>
+        <button className="hub-btn quiet" data-testid="wc-edit" aria-pressed={edit} onClick={() => setEdit((e) => !e)}>{edit ? 'Finish' : 'Edit'}</button>
       </div>
       {error && <div className="wc-error" role="alert" data-testid="wc-error">{error}</div>}
       {adding && (
@@ -93,7 +93,7 @@ export default function WorldClock({ size, active }: WidgetProps) {
           </ul>
         </div>
       )}
-      <ul className="wc-list" data-testid="wc-list">
+      <ul className="w-list" data-testid="wc-list">
         {row(local, 'Local time', true, -1)}
         {doc.clocks.map((c, i) => row(c.zone, c.label, false, i))}
         {doc.clocks.length === 0 && <li className="wc-empty" data-testid="wc-empty">No other clocks yet. Press Add city.</li>}

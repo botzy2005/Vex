@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { useBackend, useResolvedTheme, useSettings, useSubscription, useWindowMaterial } from '../backend/hooks';
 import type { ConnectDevice, ConnectPairing, ConnectStatus } from '../shared/types';
 import { SaveFolder, TransfersPanel } from './Transfers';
@@ -110,8 +110,8 @@ function DeviceRow({ d, run }: { d: ConnectDevice; run: (f: () => Promise<void>)
           </>
         ) : (
           <>
-            <button className="cx-btn quiet" data-testid="cx-rename" onClick={() => setEditing(true)}>Rename</button>
             <button className="cx-btn primary" data-testid="cx-send" disabled={!d.connected} title={d.connected ? 'Choose files to send to this phone' : 'Connect the phone first: open VEX Connect on it'} onClick={() => run(() => backend.connectPickAndSend(d.id))}>Send files…</button>
+            <button className="cx-btn quiet" data-testid="cx-rename" onClick={() => setEditing(true)}>Rename</button>
             {d.connected && <button className="cx-btn quiet" data-testid="cx-disconnect" onClick={() => run(() => backend.connectDisconnectDevice(d.id))}>Disconnect</button>}
             <button className="cx-btn quiet danger" data-testid="cx-remove" onClick={() => setConfirmRemove(true)}>Remove</button>
           </>
@@ -130,7 +130,8 @@ export function ConnectApp() {
   useWindowMaterial(settings?.appearance.windowMaterial, theme);
 
   // Follow the appearance scheme like every other VEX window (it used to stay dark under Daylight).
-  useEffect(() => {
+  // before the first paint, or a light window opens with a dark frame
+  useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
 
@@ -150,6 +151,11 @@ export function ConnectApp() {
 
   if (!settings || !status) return <div className="cx" />;
   const on = settings.connect.enabled;
+  const paired = status.devices.length > 0;
+  // The first phone is the reason to open this window; another one is a side matter.
+  const pairButton = (
+    <button className={paired ? 'cx-btn quiet' : 'cx-btn primary'} data-testid="cx-pair" disabled={!status.listening} onClick={() => run(() => backend.connectBeginPairing())}>{paired ? 'Pair another phone' : 'Pair a phone'}</button>
+  );
   return (
     <div className="cx" data-testid="cx-root">
       <header className="cx-head">
@@ -181,22 +187,25 @@ export function ConnectApp() {
           </p>
           {status.pairing ? (
             <PairingCard p={status.pairing} run={run} />
-          ) : (
+          ) : !paired && (
             <div className="cx-card">
               <h2>Pair a phone</h2>
-              <p className="cx-dim">A pairing code works once, for two minutes. You will confirm on both devices before anything is trusted.</p>
-              <div className="cx-actions"><button className="cx-btn primary" data-testid="cx-pair" disabled={!status.listening} onClick={() => run(() => backend.connectBeginPairing())}>Pair a new phone</button></div>
+              <p className="cx-dim">Install VEX Connect on your Android phone, then scan a code here. It works once, for two minutes, and you confirm on both devices before anything is trusted.</p>
+              <div className="cx-actions">{pairButton}</div>
             </div>
           )}
-          <h2 className="cx-h2">Paired phones</h2>
-          {status.devices.length === 0 ? (
+          <div className="cx-row-between">
+            <h2 className="cx-h2">Paired phones</h2>
+            {!status.pairing && paired && pairButton}
+          </div>
+          {!paired ? (
             <p className="cx-dim" data-testid="cx-empty">No phones are paired yet.</p>
           ) : (
             <ul className="cx-list" data-testid="cx-devices">
               {status.devices.map((d) => <DeviceRow key={d.id} d={d} run={run} />)}
             </ul>
           )}
-          {status.devices.length > 0 && (
+          {paired && (
             <>
               <TransfersPanel status={status} run={run} />
               <SaveFolder status={status} run={run} />

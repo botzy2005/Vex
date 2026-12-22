@@ -64,7 +64,7 @@ body { font-family: var(--font); color: var(--vex-text); -webkit-font-smoothing:
 .ln-note[data-kind='error'] { color: var(--vex-danger); }
 .ln-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .ln-chip, .ln-split select { font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); height: 28px; border: 0; background: transparent; color: var(--vex-text); cursor: pointer; }
-.ln-chip { padding: 0 12px; border-radius: var(--r-pill); background: var(--vex-fill); transition: background var(--d-micro) var(--ease-std); }
+.ln-chip { padding: 0 var(--sp-2); border-radius: var(--r-pill); background: var(--vex-fill); transition: background var(--d-micro) var(--ease-std); }
 .ln-chip:hover:not(:disabled) { background: var(--vex-fill-strong); }
 .ln-chip:disabled, .ln-split select:disabled { opacity: 0.45; cursor: default; }
 .ln-chip:focus-visible, .ln-split select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

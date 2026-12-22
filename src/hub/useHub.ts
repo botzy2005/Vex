@@ -99,7 +99,11 @@ export function useTimers(active = true): { timers: HubTimer[]; now: number } {
       live = false;
     };
   }, [backend]);
-  useSubscription<HubTimer[]>((cb) => backend.onTimers(cb), setTimers);
+  useSubscription<HubTimer[]>((cb) => backend.onTimers(cb), (t) => {
+    // a timer was just started, paused or resumed: read the clock now, not at the next tick
+    setNow(Date.now());
+    setTimers(t);
+  });
   const running = timers.some((t) => t.state === 'running');
   useEffect(() => {
     setNow(Date.now());

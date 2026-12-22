@@ -6,7 +6,8 @@ export function remainingMs(t: HubTimer, now: number): number {
     case 'idle':
       return t.durationMs;
     case 'running':
-      return Math.max(0, t.endsAt - now);
+      // `now` may be a moment older than the start: never show more than the whole length.
+      return Math.min(t.durationMs, Math.max(0, t.endsAt - now));
     case 'paused':
       return t.remainingMs;
     case 'finished':

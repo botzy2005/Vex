@@ -5,6 +5,7 @@ import {
   addDays, addEvent, addMonths, busyDays, EMPTY_DOC, eventsOn, longDate, MAX_NOTE, MAX_TITLE, MONTHS, monthGrid, msToMidnight, normalize,
   relativeDay, removeEvent, todayOf, updateEvent, upcoming, weekdayNames, ymd, type CalDoc, type CalEvent,
 } from './logic';
+import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, PencilIcon } from '../../icons';
 import './calendar.css';
 
 interface Draft {
@@ -104,12 +105,12 @@ export default function Calendar({ size, active }: WidgetProps) {
   return (
     <div className="cal" data-size={size} data-testid="widget-calendar" data-view={draft ? 'edit' : 'month'}>
       <div className="cal-head">
-        <button className="hub-btn" data-testid="cal-prev" aria-label="Previous month" onClick={() => shiftMonth(-1)}>‹</button>
+        <button className="icon-btn" data-testid="cal-prev" aria-label="Previous month" onClick={() => shiftMonth(-1)}><ChevronLeftIcon /></button>
         <b className="cal-title" data-testid="cal-title" aria-live="polite">{MONTHS[view.m - 1]} {view.y}</b>
-        <button className="hub-btn" data-testid="cal-next" aria-label="Next month" onClick={() => shiftMonth(1)}>›</button>
+        <button className="icon-btn" data-testid="cal-next" aria-label="Next month" onClick={() => shiftMonth(1)}><ChevronRightIcon /></button>
         <span className="spacer" />
-        <button className="hub-btn" data-testid="cal-today" onClick={() => goto(today)}>Today</button>
-        <button className="hub-btn" data-testid="cal-weekstart" title="First day of the week" onClick={() => update({ ...doc, weekStart: doc.weekStart === 'mon' ? 'sun' : 'mon' })}>Week: {doc.weekStart === 'mon' ? 'Mon' : 'Sun'}</button>
+        <button className="hub-btn quiet" data-testid="cal-today" onClick={() => goto(today)}>Today</button>
+        <button className="hub-btn quiet" data-testid="cal-weekstart" title="First day of the week" onClick={() => update({ ...doc, weekStart: doc.weekStart === 'mon' ? 'sun' : 'mon' })}>Week: {doc.weekStart === 'mon' ? 'Mon' : 'Sun'}</button>
       </div>
       <div className="cal-grid" role="grid" aria-label={`${MONTHS[view.m - 1]} ${view.y}`} onKeyDown={onKey}>
         {weekdayNames(doc.weekStart).map((w) => <span key={w} className="cal-wd" role="columnheader">{w}</span>)}
@@ -163,13 +164,13 @@ export default function Calendar({ size, active }: WidgetProps) {
           {list.length === 0 ? (
             <div className="cal-none" data-testid="cal-none">{mode === 'day' ? 'Nothing on this day.' : 'Nothing in the next 7 days.'}</div>
           ) : (
-            <ul className="cal-events" data-testid="cal-events">
+            <ul className="w-list" data-testid="cal-events">
               {list.map((e) => (
-                <li key={e.id} className="cal-event" data-testid="cal-event" data-id={e.id}>
+                <li key={e.id} className="w-row cal-event" data-testid="cal-event" data-id={e.id}>
                   <span className="ce-when">{mode === 'week' ? `${relativeDay(e.date, today)}${e.time ? ` ${e.time}` : ''}` : e.time ?? 'All day'}</span>
                   <span className="ce-title" title={e.note || undefined}><b>{e.title}</b>{e.note && <small>{e.note}</small>}</span>
-                  <button className="hub-btn" data-testid="cal-edit" aria-label={`Edit ${e.title}`} onClick={() => startEdit(e)}>Edit</button>
-                  <button className="hub-btn danger" data-testid="cal-delete" aria-label={`Delete ${e.title}`} onClick={() => update((d) => removeEvent(d, e.id))}>✕</button>
+                  <button className="icon-btn" title="Edit" data-testid="cal-edit" aria-label={`Edit ${e.title}`} onClick={() => startEdit(e)}><PencilIcon /></button>
+                  <button className="icon-btn danger" title="Delete" data-testid="cal-delete" aria-label={`Delete ${e.title}`} onClick={() => update((d) => removeEvent(d, e.id))}><CloseIcon /></button>
                 </li>
               ))}
             </ul>

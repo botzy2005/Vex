@@ -94,10 +94,10 @@ export function TransfersPanel({ status, run }: { status: ConnectStatus; run: Ru
   const list = ordered(status.transfers);
   const hasHistory = list.some((t) => !isOpen(t));
   return (
-    <section data-testid="tx-panel">
+    <section className="cx-transfers" data-testid="tx-panel">
       <div className="cx-row-between">
         <h2 className="cx-h2">Transfers</h2>
-        <button className="cx-btn" data-testid="tx-clear" disabled={!hasHistory} onClick={() => run(() => backend.connectClearTransfers())}>Clear history</button>
+        <button className="cx-btn quiet" data-testid="tx-clear" disabled={!hasHistory} onClick={() => run(() => backend.connectClearTransfers())}>Clear history</button>
       </div>
       {list.length === 0 ? (
         <p className="cx-dim" data-testid="tx-empty">No transfers yet. Use Send files on a connected phone, or send from the VEX Connect app on the phone.</p>

@@ -1,9 +1,9 @@
 .cal { display: flex; flex-direction: column; gap: 6px; height: 100%; min-height: 0; }
 .cal-head { display: flex; align-items: center; gap: 6px; flex: none; }
-.cal-title { min-width: 120px; text-align: center; font-weight: var(--fw-semi); }
+.cal-title { min-width: 124px; text-align: center; font-weight: var(--fw-semi); }
 .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; flex: none; }
 .cal-wd { text-align: center; font-size: var(--fs-xs); color: var(--vex-text-faint); padding-bottom: 2px; }
-.cal-day { position: relative; height: 22px; border: 0; border-radius: var(--r-xs); background: transparent; color: var(--vex-text); font: inherit; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; cursor: pointer; }
+.cal-day { position: relative; justify-self: center; width: 34px; height: 24px; padding: 0; border: 0; border-radius: var(--r-pill); background: transparent; color: var(--vex-text); font: inherit; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; cursor: pointer; }
 .cal-day[data-in-month='false'] { color: var(--vex-text-faint); }
 .cal-day:hover { background: var(--vex-elevated); }
 .cal-day[data-today='true'] { box-shadow: inset 0 0 0 1px var(--accent); }
@@ -14,8 +14,7 @@
 .cal-agenda-head { display: flex; align-items: center; gap: 6px; flex: none; }
 .cal-seg { display: inline-flex; gap: 4px; }
 .cal-none { color: var(--vex-text-dim); font-size: var(--fs-sm); }
-.cal-events { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; overflow: auto; flex: 1; min-height: 0; align-content: start; scrollbar-width: thin; }
-.cal-event { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: var(--r-sm); background: var(--vex-elevated); }
+.cal-event { min-height: 34px; padding: 1px 2px; }
 .ce-when { color: var(--vex-text-dim); font-size: var(--fs-xs); min-width: 62px; font-variant-numeric: tabular-nums; }
 .ce-title { display: grid; min-width: 0; flex: 1; }
 .ce-title b { font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

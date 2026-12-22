@@ -22,9 +22,9 @@ describe('the search line of an answer', () => {
 
 describe('actions', () => {
   it('depend on text and on what the model can do', () => {
-    expect(actionsFor(info({}), true)).toEqual(['identify', 'explain', 'translate', 'summarize']);
+    expect(actionsFor(info({}), true)).toEqual(['identify', 'explain', 'summarize', 'translate']);
     expect(actionsFor(info({}), false)).toEqual(['identify', 'explain', 'translate']);
-    expect(actionsFor(info({ sees: false }), true)).toEqual(['explain', 'translate', 'summarize']);
+    expect(actionsFor(info({ sees: false }), true)).toEqual(['explain', 'summarize', 'translate']);
     expect(actionsFor(info({ sees: false }), false)).toEqual([]);
   });
   it('always offer the chosen language', () => {

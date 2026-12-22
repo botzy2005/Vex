@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
+import { type CSSProperties, type FormEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Markdown } from '../assistant/Markdown';
 import { useBackend, useResolvedTheme, useSettings, useSubscription } from '../backend/hooks';
 import { DEFAULT_ACCENT, onAccent, readableAccent } from '../island/accent';
@@ -18,7 +18,8 @@ export function LensApp() {
   const theme = useResolvedTheme(settings?.appearance.theme);
   const a = settings?.appearance;
   const accent = readableAccent(a?.accentSource === 'custom' && a.customAccent ? a.customAccent : DEFAULT_ACCENT, theme);
-  useEffect(() => {
+  // before the first paint, or a light window opens with a dark frame
+  useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
   const chat = useLensChat();
@@ -229,7 +230,7 @@ export function LensApp() {
                   <div className="ln-actions" role="group" aria-label="Ask about this">
                     {actions.map((a) => a === 'translate' ? (
                       <span className="ln-split" key={a}>
-                        <button type="button" className="ln-chip" disabled={busy || !view} data-testid="lens-translate" onClick={() => void ask({ type: 'translate', language })}>Translate to</button>
+                        <button type="button" className="ln-chip" disabled={busy || !view} data-testid="lens-translate" onClick={() => void ask({ type: 'translate', language })}>Translate</button>
                         <select aria-label="Translate to" value={language} disabled={busy} data-testid="lens-language" onChange={(e) => void update({ lens: { translateTo: e.target.value } })}>
                           {languagesWith(language).map((l) => <option key={l}>{l}</option>)}
                         </select>

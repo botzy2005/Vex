@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useBackend, useResolvedTheme, useSettings, useSubscription } from '../backend/hooks';
 import { canRedo, canUndo, createHistory, push, redo, undo, type History } from './history';
 import {
@@ -46,7 +46,8 @@ export function EditorApp() {
   const backend = useBackend();
   const { settings } = useSettings();
   const theme = useResolvedTheme(settings?.appearance.theme);
-  useEffect(() => {
+  // before the first paint, or a light window opens with a dark frame
+  useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
 
