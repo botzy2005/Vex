@@ -36,6 +36,7 @@ export function useShotActions(onDone?: () => void) {
     edit: (s: ShotView) => run(async () => (await backend.screenshotOpenEditor(s.id), null)),
     copy: (s: ShotView) => run(async () => (await backend.screenshotCopy({ id: s.id }), { text: 'Copied to the clipboard' })),
     copyText: (s: ShotView) => run(async () => ({ text: textNote((await backend.screenshotCopyText({ id: s.id })).words) })),
+    lens: (s: ShotView) => run(async () => (await backend.lensOpenShot(s.id), null)),
     save: (s: ShotView, ask = false) =>
       run(async () => {
         const p = await backend.screenshotSave({ id: s.id }, ask);
@@ -166,6 +167,7 @@ function Preview({ id, shot, actions, onClose }: { id: number; shot: ShotView | 
             <button className="pill-btn small" data-testid="preview-edit" onClick={() => void actions.edit(shot)}>Edit</button>
             <button className="pill-btn small" data-testid="preview-copy" onClick={() => void actions.copy(shot)}>Copy</button>
             <button className="pill-btn small" data-testid="preview-copy-text" title="Copy the text in this picture" onClick={() => void actions.copyText(shot)}>Copy text</button>
+            <button className="pill-btn small" data-testid="preview-lens" title="Translate, identify or ask about this picture" onClick={() => void actions.lens(shot)}>Lens</button>
             <button className="pill-btn small" data-testid="preview-save" onClick={() => void actions.save(shot, true)}>Save as…</button>
           </>
         )}
@@ -212,7 +214,7 @@ export function ScreenshotErrorToast({ message, onDismiss }: { message: string; 
   return (
     <div className="v compact shot-toast" data-testid="view-screenshot-error" role="alert">
       <div className="grow shot-toast-text">
-        <span className="shot-toast-title">Screenshot failed</span>
+        <span className="shot-toast-title">Could not capture the screen</span>
         <span className="shot-toast-sub" title={message}>{message}</span>
       </div>
       <button className="icon-btn small" aria-label="Dismiss" data-testid="toast-dismiss" onClick={(e) => (e.stopPropagation(), onDismiss())}>

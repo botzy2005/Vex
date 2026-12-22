@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import type { AssistantHook } from '../backend/hooks';
 import type { AiProvider, ChatMessage, ContextPayload, Settings } from '../shared/types';
-import { CheckIcon, ClipboardIcon, ClockIcon, PlusIcon, RepeatIcon, SendIcon, StopIcon, TrashIcon } from '../island/icons';
+import { CheckIcon, ClipboardIcon, ClockIcon, LensIcon, PlusIcon, RepeatIcon, SendIcon, StopIcon, TrashIcon } from '../island/icons';
 import { PanelHeader } from '../island/PanelHeader';
 import { AssistantFace } from './AssistantFace';
 import { detectContextRequest, type ContextWants } from './context';
@@ -82,6 +82,7 @@ export function AssistantPanel({
   hasSession,
   buildContext,
   onOpenSettings,
+  onLens,
   onProviderChange,
   onFocusChange,
 }: {
@@ -92,6 +93,8 @@ export function AssistantPanel({
   /** Builds the context for ONE message from what it asks for. Called only at send time. */
   buildContext(wants: ContextWants): ContextPayload | null;
   onOpenSettings(): void;
+  /** Look at a part of the screen. Absent while Lens is switched off. */
+  onLens?: (() => void) | undefined;
   /** Switches the active provider (each keeps its own model). */
   onProviderChange(p: AiProvider): void;
   onFocusChange(focused: boolean): void;
@@ -170,6 +173,11 @@ export function AssistantPanel({
         meta={<ProviderMenu ai={ai} busy={busy} onPick={onProviderChange} onOpenSettings={onOpenSettings} />}
         actions={
           <>
+            {onLens && (
+              <button type="button" className="vx-icon-btn" data-size="sm" aria-label="Look at the screen with Lens" data-tip="Look at the screen" data-tip-align="end" data-testid="btn-lens" onClick={onLens}>
+                <LensIcon width={15} height={15} />
+              </button>
+            )}
             <button type="button" className="vx-icon-btn" data-size="sm" aria-label="Chat history" data-tip="Chat history" data-tip-align="end" aria-pressed={showHistory} data-active={showHistory || undefined} data-testid="btn-history" onClick={() => { setShowHistory((v) => !v); setConfirmClear(false); setFind(''); }}>
               <ClockIcon width={15} height={15} />
             </button>

@@ -51,6 +51,12 @@ import type {
   StartupState,
   SysSnapshot,
   VolumeState,
+  LensAsked,
+  LensFound,
+  LensInfo,
+  LensTask,
+  LensView,
+  LensWebMatches,
 } from '../shared/types';
 
 export type Unsub = () => void;
@@ -84,6 +90,8 @@ export interface Backend {
   /** Fired when the shell reveals the island (shortcut or tray "Show VEX"). Never fired by background events. */
   onIslandReveal(cb: () => void): Promise<Unsub>;
   openSettings(): Promise<void>;
+  /** Settings, on one of its pages. */
+  openSettingsPage(page: string): Promise<void>;
   /** "Start with Windows", read from Windows every time (the user can also change it in Task Manager). */
   startupGet(): Promise<StartupState>;
   /** Resolves with what is really in effect afterwards. */
@@ -344,4 +352,39 @@ export interface Backend {
   /** Show the folder of a received transfer in Explorer. */
   connectOpenFolder(key: string): Promise<void>;
   onConnectChanged(cb: () => void): Promise<Unsub>;
+
+  /**
+   * VEX Lens. `lensStart` lets the user select a part of the screen; the Lens window then shows it. The picture stays in
+   * the native app's memory until the window closes. All calls reject with a readable reason.
+   */
+  lensStart(): Promise<void>;
+  lensOpenShot(id: number): Promise<void>;
+  lensView(): Promise<LensView>;
+  /** Text and QR codes, read on this PC. */
+  lensRead(): Promise<LensFound>;
+  lensInfo(): Promise<LensInfo>;
+  /** `once`: the user allowed this picture to be sent, without allowing it for all. The answer streams through `onLensAi`. */
+  lensAsk(task: LensTask, once: boolean): Promise<LensAsked>;
+  lensStop(): Promise<void>;
+  /** Save the conversation as a chat (without the picture) and open it in the assistant. */
+  lensKeep(): Promise<void>;
+  /** Google Cloud Vision, with the user's own key. */
+  lensWeb(): Promise<LensWebMatches>;
+  /** Open a link that Lens found. Others are refused. */
+  lensOpen(url: string): Promise<void>;
+  /** Search the web for words, with the launcher's search engine. */
+  lensSearch(text: string): Promise<void>;
+  /** Copy the picture and open Google Images, where it can be pasted. */
+  lensPictureSearch(): Promise<void>;
+  lensCopyPicture(): Promise<void>;
+  lensSavePicture(): Promise<void>;
+  lensClose(): Promise<void>;
+  lensKeyStatus(): Promise<boolean>;
+  lensSetKey(key: string): Promise<void>;
+  lensClearKey(): Promise<void>;
+  /** There is a new picture in the Lens window. */
+  onLensNew(cb: () => void): Promise<Unsub>;
+  onLensAi(cb: (e: AiEvent) => void): Promise<Unsub>;
+  /** A chat should be opened on the island. */
+  onAssistantOpen(cb: (conversationId: string) => void): Promise<Unsub>;
 }

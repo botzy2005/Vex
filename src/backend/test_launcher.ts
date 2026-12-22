@@ -90,6 +90,7 @@ const DEFAULT_FILES: FixtureFile[] = [
 /** A few of the entries of `vex_core::launcher::catalog`. */
 const CONTROLS: Array<{ title: string; subtitle: string; words: string; section: string; what: LauncherControl }> = [
   { title: 'Take a screenshot', subtitle: 'Select a part of the screen', words: 'capture', section: 'VEX', what: { do: 'screenshot', mode: 'region' } },
+  { title: 'Look at the screen', subtitle: 'VEX Lens: read, translate, identify or explain a part of it', words: 'lens ocr qr code translate', section: 'VEX', what: { do: 'lens' } },
   { title: 'Dark theme', subtitle: 'VEX windows', words: 'dark mode', section: 'VEX', what: { do: 'theme', theme: 'dark' } },
   { title: 'Light theme', subtitle: 'VEX windows', words: 'light mode', section: 'VEX', what: { do: 'theme', theme: 'light' } },
   { title: 'Open the Widgets Hub', subtitle: 'All your widgets', words: 'widgets', section: 'VEX', what: { do: 'openHub' } },

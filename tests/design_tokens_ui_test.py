@@ -103,7 +103,7 @@ with sync_playwright() as p:
     def transparent_windows_keep_a_transparent_canvas():
         # A color-scheme on the root of a transparent window would give it Chromium's dark default backdrop.
         pg = b.new_page()
-        for page in ("index.html", "launcher.html", "overlay.html"):
+        for page in ("index.html", "launcher.html", "lens.html", "overlay.html"):
             pg.goto(BASE + "/" + page); pg.wait_for_timeout(400)
             cs = pg.evaluate("getComputedStyle(document.documentElement).colorScheme")
             bg = pg.evaluate("getComputedStyle(document.body).backgroundColor")

@@ -95,6 +95,19 @@ export interface Settings {
     sound: boolean;
     history: ShotHistory;
   };
+  /** VEX Lens: look at a part of the screen. */
+  lens: {
+    enabled: boolean;
+    /** Empty turns the shortcut off. */
+    hotkey: string;
+    /** Pictures may go to an AI provider that is not on this PC without asking each time. */
+    cloud: boolean;
+    /** Empty means the assistant's own model. */
+    model: string;
+    translateTo: string;
+    /** "Find on the web" with the user's Google Cloud Vision key. */
+    webMatches: boolean;
+  };
   /** VEX Connect (phone pairing). Off by default. */
   connect: {
     enabled: boolean;
@@ -602,7 +615,7 @@ export type LauncherControl =
   | { do: 'windowsPage'; id: string }
   | { do: 'volume'; percent: number }
   | { do: 'mute'; on: boolean }
-  | { do: 'showIsland' | 'openHub' | 'openConnect' | 'playPause' | 'play' | 'pause' | 'nextTrack' | 'previousTrack' | 'lock' };
+  | { do: 'lens' | 'showIsland' | 'openHub' | 'openConnect' | 'playPause' | 'play' | 'pause' | 'nextTrack' | 'previousTrack' | 'lock' };
 
 export type LauncherFilter = 'all' | 'apps' | 'files' | 'settings' | 'clipboard' | 'actions';
 export type LauncherCategory = 'app' | 'file' | 'folder' | 'command' | 'web' | 'ai' | 'setting' | 'clip';
@@ -795,4 +808,53 @@ export interface ConnectStatus {
   addresses: string[];
   pairing: ConnectPairing | null;
   devices: ConnectDevice[];
+}
+
+// ---- VEX Lens
+
+export interface LensView {
+  id: number;
+  image: string;
+  width: number;
+  height: number;
+}
+
+export type LensCode =
+  | { type: 'link'; url: string }
+  | { type: 'wifi'; name: string; password: string | null; security: string }
+  | { type: 'email'; address: string }
+  | { type: 'phone'; number: string }
+  | { type: 'text'; text: string };
+
+export interface LensFound {
+  text: string;
+  /** Why no text could be read, when it is not simply because there is none. */
+  textProblem: string | null;
+  codes: LensCode[];
+  links: string[];
+}
+
+export interface LensInfo {
+  provider: string;
+  model: string;
+  problem: string | null;
+  local: boolean;
+  allowed: boolean;
+  sees: boolean;
+  web: boolean;
+}
+
+export type LensTask = { type: 'identify' | 'explain' | 'summarize' } | { type: 'translate'; language: string } | { type: 'ask'; question: string };
+
+export interface LensAsked {
+  requestId: number;
+  message: string;
+  picture: boolean;
+  cut: boolean;
+}
+
+export interface LensWebMatches {
+  guess: string | null;
+  about: string[];
+  pages: Array<{ url: string; title: string; site: string }>;
 }

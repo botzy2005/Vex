@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 #[serde(tag = "do", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Control {
     Screenshot { mode: Shot },
+    /// Look at a part of the screen with VEX Lens.
+    Lens,
     Theme { theme: Look },
     ShowIsland,
     OpenHub,
@@ -125,6 +127,7 @@ const PAGES: &[(&str, &str, &str)] = &[
     ("notifications", "Notifications", "notification settings"),
     ("clipboard", "Clipboard", "clipboard settings|clipboard history settings"),
     ("screenshot", "Screenshot", "screenshot settings|save folder"),
+    ("lens", "Lens", "lens settings|visual search settings|cloud vision"),
     ("launcher", "Launcher", "search settings|search engine|index folders"),
     ("routines", "Routines", "automations|automation|workspaces|new routine"),
     ("connect", "Phone", "phone settings|android"),
@@ -143,6 +146,7 @@ pub fn entries(widgets: &[(String, String)]) -> Vec<Entry> {
         e("Take a screenshot", "Choose part of the screen", "screenshot|screen shot|capture|snip|screenshot region|screen capture", Kind::Vex, Control::Screenshot { mode: Shot::Region }),
         e("Screenshot of the whole screen", "Captures at once", "full screenshot|full screen screenshot|screenshot entire screen|capture screen", Kind::Vex, Control::Screenshot { mode: Shot::Screen }),
         e("Screenshot of the active window", "Captures at once", "window screenshot|screenshot window|capture window", Kind::Vex, Control::Screenshot { mode: Shot::Window }),
+        e("Look at the screen", "VEX Lens: read, translate, identify or explain a part of it", "lens|vex lens|google lens|visual search|scan qr code|qr code|copy text from screen|text from screen|ocr|what is on my screen|translate my screen|translate screen|identify|search with picture", Kind::Vex, Control::Lens),
         e("Dark theme", "Use dark VEX windows", "dark mode|night mode|dark", Kind::Vex, Control::Theme { theme: Look::Dark }),
         e("Light theme", "Use light VEX windows", "light mode|day mode|daylight|light", Kind::Vex, Control::Theme { theme: Look::Light }),
         e("Match the Windows theme", "Follow Windows", "system theme|auto theme|automatic theme", Kind::Vex, Control::Theme { theme: Look::System }),
@@ -222,6 +226,8 @@ mod tests {
         for (q, want) in [
             ("take a screenshot", Control::Screenshot { mode: Shot::Region }),
             ("switch to dark mode", Control::Theme { theme: Look::Dark }),
+            ("scan a qr code", Control::Lens),
+            ("what is on my screen", Control::Lens),
             ("light mode", Control::Theme { theme: Look::Light }),
             ("turn off the sound", Control::Mute { on: true }),
             ("pause the music", Control::Pause),

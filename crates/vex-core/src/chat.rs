@@ -54,6 +54,9 @@ pub struct Conversation {
     /// A single question from the launcher or clipboard: never listed, never written to disk.
     #[serde(skip)]
     pub temporary: bool,
+    /// What a Lens conversation is about. In memory only, and gone as soon as the conversation is kept or deleted.
+    #[serde(skip)]
+    pub picture: Option<std::sync::Arc<str>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -171,7 +174,7 @@ impl ChatStore {
             self.counter += 1;
             let id = format!("c{now_ms:x}-{:x}", self.counter);
             if self.get(&id).is_none() {
-                self.data.conversations.push(Conversation { id: id.clone(), title: "New chat".into(), created_ms: now_ms, updated_ms: now_ms, messages: vec![], temporary });
+                self.data.conversations.push(Conversation { id: id.clone(), title: "New chat".into(), created_ms: now_ms, updated_ms: now_ms, messages: vec![], temporary, picture: None });
                 self.enforce_limits();
                 return id;
             }
@@ -200,6 +203,21 @@ impl ChatStore {
             c.messages.pop();
         }
         self.append(id, msg)
+    }
+
+    pub fn set_picture(&mut self, id: &str, picture: std::sync::Arc<str>) {
+        if let Some(c) = self.data.conversations.iter_mut().find(|c| c.id == id && c.temporary) {
+            c.picture = Some(picture);
+        }
+    }
+
+    /// Make a temporary conversation a saved chat. Its picture is dropped: only the text is kept.
+    pub fn keep(&mut self, id: &str) -> bool {
+        let Some(c) = self.data.conversations.iter_mut().find(|c| c.id == id) else { return false };
+        c.temporary = false;
+        c.picture = None;
+        self.enforce_limits();
+        true
     }
 
     pub fn delete(&mut self, id: &str) -> bool {
@@ -387,5 +405,25 @@ mod tests {
         let m: StoredMessage = serde_json::from_str(r#"{"role":"user","content":"hi","tsMs":5}"#).unwrap();
         assert_eq!(m.ts_ms, 5);
         assert!(m.context.is_none() && !m.partial);
+    }
+
+    #[test]
+    fn a_picture_is_never_saved_and_goes_when_the_chat_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("c.json");
+        let mut s = ChatStore::load(path.clone());
+        let id = s.create_temporary(1);
+        s.set_picture(&id, "UElDVFVSRQ".into());
+        s.append(&id, StoredMessage::user("What is this?", 2, None)).unwrap();
+        s.save().unwrap();
+        assert!(!std::fs::read_to_string(&path).unwrap_or_default().contains("What is this?"));
+        assert!(s.keep(&id) && s.get(&id).unwrap().picture.is_none());
+        s.save().unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("What is this?") && !text.contains("UElDVFVSRQ"));
+        let saved = s.create(5);
+        s.set_picture(&saved, "x".into());
+        assert!(s.get(&saved).unwrap().picture.is_none(), "a saved chat never gets a picture");
+        assert!(!s.keep("nope"));
     }
 }

@@ -101,7 +101,7 @@ export function HotkeyInput({ value, onChange, testId }: { value: string; onChan
         if (e.key === 'Escape') return setRecording(false);
         if (MODIFIER_KEYS.has(e.key)) return;
         if (!(e.ctrlKey || e.altKey || e.metaKey)) return; // need Ctrl/Alt/Win so it never hijacks plain typing
-        const key = e.code.startsWith('Key') ? e.code.slice(3) : e.code.startsWith('Digit') ? e.code.slice(5) : e.key.length === 1 ? e.key.toUpperCase() : e.code;
+        const key = e.code.startsWith('Key') ? e.code.slice(3) : e.code.startsWith('Digit') ? e.code.slice(5) : e.key.length === 1 && e.key !== ' ' ? e.key.toUpperCase() : e.code;
         const parts = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Super', key].filter(Boolean) as string[];
         setRecording(false);
         ref.current?.blur();

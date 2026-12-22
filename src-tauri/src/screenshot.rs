@@ -54,6 +54,18 @@ fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
+/// What the selected area is for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Purpose {
+    Screenshot,
+    Lens,
+}
+
+struct Pending {
+    displays: Vec<Frozen>,
+    purpose: Purpose,
+}
+
 /// One display as it looked the moment the region capture started.
 struct Frozen {
     rect: Rect,
@@ -64,7 +76,7 @@ struct Frozen {
 pub struct Shots {
     history: Mutex<History>,
     /// Snapshots held only while the selection overlays are open.
-    pending: Mutex<Option<Vec<Frozen>>>,
+    pending: Mutex<Option<Pending>>,
 }
 
 impl Shots {
@@ -123,7 +135,7 @@ fn without_island<T>(app: &AppHandle, f: impl FnOnce() -> T) -> T {
 }
 
 /// Store a finished capture and tell the island.
-fn finish(app: &AppHandle, img: RawImage) -> Result<ShotView, String> {
+pub fn finish(app: &AppHandle, img: RawImage) -> Result<ShotView, String> {
     let png = encode_png(&img)?;
     let thumb = encode_png(&thumbnail(&img, THUMB_EDGE * 2))?;
     let shots = app.state::<Shots>();
@@ -163,34 +175,61 @@ fn capture_inner(app: &AppHandle, mode: CaptureMode) -> Result<(), String> {
             let img = without_island(app, || platform::capture_rect(&area))?;
             finish(app, img).map(|_| ())
         }
-        CaptureMode::Region => {
-            // Freeze every display now, so what you select is what you saw when you pressed the shortcut,
-            // and the selection overlay can never end up in the picture.
-            let frozen = without_island(app, || {
-                mons.iter()
-                    .map(|(rect, scale)| platform::capture_rect(rect).map(|image| Frozen { rect: *rect, scale: *scale, image }))
-                    .collect::<Result<Vec<_>, _>>()
-            })?;
-            close_overlays(app);
-            *app.state::<Shots>().pending.lock().unwrap() = Some(frozen);
-            let handle = app.clone();
-            // Building windows must not happen on the event-handler thread on Windows.
-            std::thread::spawn(move || {
-                if let Err(e) = open_overlays(&handle) {
-                    *handle.state::<Shots>().pending.lock().unwrap() = None;
-                    let _ = handle.emit("screenshot-error", e);
-                }
-            });
-            Ok(())
-        }
+        CaptureMode::Region => select_region(app, &mons, Purpose::Screenshot),
     }
 }
 
-fn open_overlays(app: &AppHandle) -> Result<(), String> {
+/// Choose an area for VEX Lens to look at.
+pub fn select_for_lens(app: &AppHandle) -> Result<(), String> {
+    if !app.state::<crate::AppState>().settings.lock().unwrap().lens.enabled {
+        let off = "Lens is switched off in Settings > Lens.";
+        let _ = app.emit("screenshot-error", off);
+        return Err(off.into());
+    }
+    let mons = monitors(app);
+    // A Lens window that is still open would be in the way of what is behind it.
+    if let Some(w) = app.get_webview_window(crate::lens::LENS) {
+        let _ = w.hide();
+        std::thread::sleep(Duration::from_millis(120));
+    }
+    let result = if mons.is_empty() { Err("No display was found.".to_string()) } else { select_region(app, &mons, Purpose::Lens) };
+    if let Err(e) = &result {
+        crate::lens::show_again(app);
+        let _ = app.emit("screenshot-error", e);
+    }
+    result
+}
+
+fn select_region(app: &AppHandle, mons: &[(Rect, f64)], purpose: Purpose) -> Result<(), String> {
+    // Freeze every display now, so what you select is what you saw when you pressed the shortcut,
+    // and the selection overlay can never end up in the picture.
+    let frozen = without_island(app, || {
+        mons.iter()
+            .map(|(rect, scale)| platform::capture_rect(rect).map(|image| Frozen { rect: *rect, scale: *scale, image }))
+            .collect::<Result<Vec<_>, _>>()
+    })?;
+    close_overlays(app);
+    *app.state::<Shots>().pending.lock().unwrap() = Some(Pending { displays: frozen, purpose });
+    let handle = app.clone();
+    // Building windows must not happen on the event-handler thread on Windows.
+    std::thread::spawn(move || {
+        if let Err(e) = open_overlays(&handle, purpose) {
+            *handle.state::<Shots>().pending.lock().unwrap() = None;
+            if purpose == Purpose::Lens {
+                crate::lens::show_again(&handle);
+            }
+            let _ = handle.emit("screenshot-error", e);
+        }
+    });
+    Ok(())
+}
+
+fn open_overlays(app: &AppHandle, purpose: Purpose) -> Result<(), String> {
+    let lens = if purpose == Purpose::Lens { "&lens=1" } else { "" };
     let mons = monitors(app);
     for (i, (rect, _)) in mons.iter().enumerate() {
         let label = format!("{OVERLAY_PREFIX}{i}");
-        let win = WebviewWindowBuilder::new(app, &label, WebviewUrl::App(format!("overlay.html?i={i}").into()))
+        let win = WebviewWindowBuilder::new(app, &label, WebviewUrl::App(format!("overlay.html?i={i}{lens}").into()))
             .title("VEX screenshot")
             .decorations(false)
             .transparent(true)
@@ -236,25 +275,36 @@ pub async fn screenshot_capture(app: AppHandle, mode: CaptureMode) -> Result<(),
 pub async fn screenshot_region_select(app: AppHandle, monitor: usize, x0: f64, y0: f64, x1: f64, y1: f64) -> Result<(), String> {
     let frozen = app.state::<Shots>().pending.lock().unwrap().take();
     close_overlays(&app);
+    let (handle, for_lens) = (app.clone(), frozen.as_ref().is_some_and(|p| p.purpose == Purpose::Lens));
     let result = tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
-        let frozen = frozen.ok_or("The selection has expired. Press the shortcut again.")?;
-        let m = frozen.get(monitor).ok_or("That display is no longer available.")?;
+        let Pending { displays, purpose } = frozen.ok_or("The selection has expired. Press the shortcut again.")?;
+        let m = displays.get(monitor).ok_or("That display is no longer available.")?;
         let Some(region) = from_drag(&m.rect, m.scale, x0, y0, x1, y1) else {
             return Err("The selection was too small.".into());
         };
         let img = crop(&m.image, (m.rect.x, m.rect.y), &region).ok_or("The selection was outside the screen.")?;
-        drop(frozen);
-        finish(&app, img).map(|_| ())
+        let screen = (m.rect, m.scale);
+        drop(displays);
+        match purpose {
+            Purpose::Screenshot => finish(&app, img).map(|_| ()),
+            Purpose::Lens => crate::lens::show(&app, img, Some((region, screen))),
+        }
     })
     .await
     .map_err(|e| e.to_string())?;
+    if for_lens && result.is_err() {
+        crate::lens::show_again(&handle);
+    }
     result
 }
 
 #[tauri::command]
 pub fn screenshot_region_cancel(app: AppHandle) {
-    *app.state::<Shots>().pending.lock().unwrap() = None;
+    let given_up = app.state::<Shots>().pending.lock().unwrap().take();
     close_overlays(&app);
+    if given_up.is_some_and(|p| p.purpose == Purpose::Lens) {
+        crate::lens::show_again(&app);
+    }
 }
 
 #[tauri::command]
@@ -281,6 +331,11 @@ pub fn screenshot_delete(shots: State<Shots>, id: u64) {
 #[tauri::command]
 pub fn screenshot_clear(shots: State<Shots>) {
     shots.history.lock().unwrap().clear();
+}
+
+/// A capture from the history, for Lens.
+pub fn picture(shots: &Shots, id: u64) -> Result<RawImage, String> {
+    load_source(shots, &ShotSource { id: Some(id), data: None }).map(|(img, _)| img)
 }
 
 /// Decode what the editor (or the history) hands over into pixels.
@@ -329,10 +384,10 @@ fn write_text(text: &str) -> Result<(), String> {
 }
 
 #[cfg(windows)]
-use crate::ocr_windows::recognize;
+pub use crate::ocr_windows::recognize;
 
 #[cfg(not(windows))]
-fn recognize(_img: &RawImage) -> Result<Recognized, String> {
+pub fn recognize(_img: &RawImage) -> Result<Recognized, String> {
     Err("Reading text from a picture is only available on Windows.".into())
 }
 
@@ -342,13 +397,13 @@ fn write_text(_text: &str) -> Result<(), String> {
 }
 
 #[cfg(windows)]
-fn copy_to_clipboard(img: &RawImage, png: &[u8]) -> Result<(), String> {
+pub fn copy_to_clipboard(img: &RawImage, png: &[u8]) -> Result<(), String> {
     use vex_core::clipboard::ClipboardSource;
     crate::clipboard_windows::WindowsClipboard::new().write_image(img, png)
 }
 
 #[cfg(not(windows))]
-fn copy_to_clipboard(_img: &RawImage, _png: &[u8]) -> Result<(), String> {
+pub fn copy_to_clipboard(_img: &RawImage, _png: &[u8]) -> Result<(), String> {
     Err("Copying to the clipboard is only available on Windows.".into())
 }
 

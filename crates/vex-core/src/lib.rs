@@ -11,6 +11,7 @@ pub mod connect;
 pub mod hub;
 pub mod jsonfile;
 pub mod launcher;
+pub mod lens;
 pub mod lyrics;
 pub mod lyricsfile;
 pub mod media;

@@ -94,6 +94,24 @@ pub fn plan_window_capture(window: &Rect, desktop: &Rect) -> Option<Rect> {
     window.intersect(desktop).filter(|r| r.w >= MIN_REGION && r.h >= MIN_REGION && r.pixels() <= MAX_CAPTURE_PIXELS as u64)
 }
 
+/// Where a `w` by `h` window goes so that it is next to `area` without covering it: right of it, else left, else in the
+/// corner of the screen farthest from it. Always inside `screen`.
+pub fn place_beside(area: &Rect, screen: &Rect, w: u32, h: u32, gap: i32) -> (i32, i32) {
+    let (sw, sh) = (w as i32, h as i32);
+    let right = area.right() as i32 + gap;
+    let left = area.x - gap - sw;
+    let max_x = (screen.right() as i32 - sw).max(screen.x);
+    let max_y = (screen.bottom() as i32 - sh).max(screen.y);
+    let x = if right <= max_x {
+        right
+    } else if left >= screen.x {
+        left
+    } else {
+        max_x
+    };
+    (x, area.y.clamp(screen.y, max_y))
+}
+
 /// Cut `r` (desktop pixels) out of `src`, whose top-left corner sits at `origin` on the desktop.
 /// The request is limited to what `src` covers; `None` when nothing is left.
 pub fn crop(src: &RawImage, origin: (i32, i32), r: &Rect) -> Option<RawImage> {
@@ -195,5 +213,15 @@ mod tests {
         assert_eq!((c.width, c.height), (2, 2));
         assert_eq!(c.rgba[0], 0);
         assert!(crop(&img, (-100, 50), &mon(0, 0, 10, 10)).is_none());
+    }
+
+    #[test]
+    fn a_window_goes_beside_the_area_and_stays_on_the_screen() {
+        let screen = Rect::new(-1920, 0, 1920, 1080);
+        let at = |a: Rect| place_beside(&a, &screen, 460, 640, 12);
+        assert_eq!(at(Rect::new(-1800, 100, 300, 200)), (-1488, 100), "right of it");
+        assert_eq!(at(Rect::new(-500, 900, 400, 100)), (-972, 440), "left of it, moved up to fit");
+        assert_eq!(at(Rect::new(-1920, 0, 1920, 1080)), (-460, 0), "no room beside a whole screen");
+        assert_eq!(place_beside(&Rect::new(0, 0, 10, 10), &Rect::new(0, 0, 300, 300), 460, 640, 12), (0, 0), "a screen smaller than the window");
     }
 }

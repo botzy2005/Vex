@@ -648,6 +648,15 @@ fn control(app: &AppHandle, what: Control) -> Result<RunOutcome, String> {
             });
             done
         }
+        Control::Lens => {
+            launcher_hide(app.clone());
+            let app = app.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(220));
+                let _ = crate::screenshot::select_for_lens(&app);
+            });
+            done
+        }
         Control::Theme { theme } => {
             let name = match theme {
                 Look::Dark => "dark",

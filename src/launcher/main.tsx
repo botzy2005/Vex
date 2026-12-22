@@ -3,6 +3,7 @@ import { createBackend } from '../backend';
 import { BackendContext } from '../backend/hooks';
 import { LauncherApp } from './LauncherApp';
 import '../styles/tokens.css';
+import '../styles/markdown.css';
 import './launcher.css';
 
 createBackend()

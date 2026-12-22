@@ -45,6 +45,7 @@ import type {
   VolumeState,
 } from '../shared/types';
 import type { Backend, Unsub } from './backend';
+import { createTestLens, type LensHarness } from './test_lens';
 import { createTestLauncher, type LauncherHarness } from './test_launcher';
 import { createTestConnect, type ConnectHarness } from './test_connect';
 import { chimeListeners } from '../shared/chime';
@@ -151,6 +152,7 @@ export interface Harness {
   /** What "Copy text" finds in a picture (empty: no text). */
   setShotText(text: string): void;
   /** Quick Launcher stand-in (fixture apps and files, run log, scripted AI). */
+  lens: LensHarness;
   launcher: LauncherHarness;
   /** VEX Connect stand-in (play the phone: scan, answer the code, connect). */
   connect: ConnectHarness;
@@ -572,7 +574,9 @@ export function createTestBackend(): Backend {
   );
   const connect = createTestConnect(() => settings);
 
+  const lens = createTestLens(() => settings);
   const harness: Harness = {
+    lens: lens.harness,
     launcher: launcher.harness,
     connect: connect.harness,
     hub: hub.harness,
@@ -877,6 +881,10 @@ export function createTestBackend(): Backend {
     },
     onIslandReveal: (cb) => sub(revealSubs, cb),
     openSettings: async () => void opened++,
+    async openSettingsPage(page) {
+      opened++;
+      settingsPageSubs.forEach((cb) => cb(page));
+    },
     startupGet: async () => startup,
     startupSet: async (on) => {
       if (startupError) throw startupError;
@@ -1164,6 +1172,7 @@ export function createTestBackend(): Backend {
     onAssistantState: (cb) => sub(assistantSubs, cb),
     ...hub.api,
     ...connect.api,
+    ...(lens.api as Pick<Backend, Extract<keyof Backend, `lens${string}` | `onLens${string}` | 'onAssistantOpen'>>),
     ...(launcher.api as Pick<Backend, 'launcherSearch' | 'launcherPreview' | 'launcherRun' | 'launcherHide' | 'launcherState' | 'launcherSetPin' | 'launcherRecordSearch' | 'launcherClearHistory' | 'launcherRefresh' | 'launcherAppIcon' | 'launcherAiInfo' | 'launcherAiSend' | 'onLauncherAi' | 'onLauncherOpen' | 'onLauncherClose' | 'onLauncherIndex'>),
   };
   return backend;

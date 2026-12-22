@@ -49,13 +49,13 @@ export const PlusIcon = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base(p)}><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
 );
 export const ClockIcon = (p: SVGProps<SVGSVGElement>) => (
-  <svg {...base(p)}><circle cx="12" cy="12" r="8.500" fill="none" stroke="currentColor" strokeWidth="1.8" /><path d="M12 7.500V12l3 2" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+  <svg {...base(p)}><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" strokeWidth="1.8" /><path d="M12 7.500V12l3 2" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
 );
 export const StopIcon = (p: SVGProps<SVGSVGElement>) => (
-  <svg {...base(p)}><rect x="6.500" y="6.500" width="11" height="11" rx="2.500" /></svg>
+  <svg {...base(p)}><rect x="6.500" y="6.500" width="11" height="11" rx="2.5" /></svg>
 );
 export const TrashIcon = (p: SVGProps<SVGSVGElement>) => (
-  <svg {...base(p)}><path d="M5 7h14M10 7V5h4v2M7 7l.8 12h8.400L17 7M10.500 11v5M13.500 11v5" fill="none" stroke="currentColor" strokeWidth="1.700" strokeLinecap="round" strokeLinejoin="round" /></svg>
+  <svg {...base(p)}><path d="M5 7h14M10 7V5h4v2M7 7l.8 12h8.400L17 7M10.500 11v5M13.5 11v5" fill="none" stroke="currentColor" strokeWidth="1.700" strokeLinecap="round" strokeLinejoin="round" /></svg>
 );
 export const BellIcon = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base(p)} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15L6 16.5ZM10 20.5a2 2 0 0 0 4 0" /></svg>
@@ -67,7 +67,7 @@ export const CloseIcon = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base(p)} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg>
 );
 export const CameraIcon = (p: SVGProps<SVGSVGElement>) => (
-  <svg {...base(p)} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 8.500A1.500 1.500 0 0 1 5.500 7H8l1.200-2h5.600L16 7h2.500A1.500 1.500 0 0 1 20 8.500v9a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 4 17.500v-9Z" /><circle cx="12" cy="13" r="3.200" /></svg>
+  <svg {...base(p)} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 8.5A1.500 1.500 0 0 1 5.500 7H8l1.200-2h5.600L16 7h2.5A1.500 1.500 0 0 1 20 8.5v9a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 4 17.500v-9Z" /><circle cx="12" cy="13" r="3.200" /></svg>
 );
 
 /** Speaker with 0-3 sound waves, or a cross when muted. */
@@ -118,6 +118,10 @@ export const RepeatIcon = (p: SVGProps<SVGSVGElement>) => (
 );
 export const SearchIcon = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base(p)} {...line}><circle cx="11" cy="11" r="6.5" /><path d="m20 20-4.2-4.2" /></svg>
+);
+/** VEX Lens: a frame around what is being looked at. */
+export const LensIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)} {...line}><path d="M4 8.5V6a2 2 0 0 1 2-2h2.5M15.5 4H18a2 2 0 0 1 2 2v2.5M20 15.5V18a2 2 0 0 1-2 2h-2.5M8.5 20H6a2 2 0 0 1-2-2v-2.5" /><circle cx="12" cy="12" r="3.5" /></svg>
 );
 export const PhoneIcon = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base(p)} {...line}><rect x="6.5" y="2.5" width="11" height="19" rx="2.5" /><path d="M10.5 18.5h3" /></svg>

@@ -271,6 +271,31 @@ pub struct Screenshot {
 
 pub const DEFAULT_SCREENSHOT_HOTKEY: &str = "Ctrl+Alt+S";
 
+pub const DEFAULT_LENS_HOTKEY: &str = "Alt+L";
+
+/// VEX Lens: look at a part of the screen. Nothing is captured until the user asks, and nothing leaves the PC until they
+/// allow it here (or once, in the Lens window). A local Ollama needs no permission: the picture stays on the PC.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Lens {
+    pub enabled: bool,
+    /// Empty turns the shortcut off.
+    pub hotkey: String,
+    /// The chosen area may be sent to an AI provider that is not on this PC when the user picks an AI action.
+    pub cloud: bool,
+    /// A model that can see pictures, for the assistant's provider; empty means the assistant's own model.
+    pub model: String,
+    pub translate_to: String,
+    /// Offer "Find it on the web" with the user's own Google Cloud Vision key.
+    pub web_matches: bool,
+}
+
+impl Default for Lens {
+    fn default() -> Self {
+        Self { enabled: true, hotkey: DEFAULT_LENS_HOTKEY.into(), cloud: false, model: String::new(), translate_to: "English".into(), web_matches: false }
+    }
+}
+
 impl Default for Screenshot {
     fn default() -> Self {
         Self { format: ImageFormat::Png, save_dir: String::new(), hotkey: DEFAULT_SCREENSHOT_HOTKEY.into(), hotkey_mode: CaptureMode::Region, sound: false, history: ShotHistory::Session }
@@ -486,6 +511,7 @@ pub struct Settings {
     pub clipboard: Clipboard,
     pub screenshot: Screenshot,
     pub launcher: Launcher,
+    pub lens: Lens,
     pub connect: Connect,
 }
 
@@ -570,6 +596,7 @@ impl Default for Settings {
             clipboard: Clipboard::default(),
             screenshot: Screenshot::default(),
             launcher: Launcher::default(),
+            lens: Lens::default(),
             connect: Connect::default(),
         }
     }
@@ -664,6 +691,13 @@ impl Settings {
         let sh = &mut self.screenshot;
         sh.save_dir = sh.save_dir.chars().filter(|c| !c.is_control()).take(400).collect::<String>().trim().to_string();
         sh.hotkey = sh.hotkey.trim().chars().take(40).collect();
+
+        let ln = &mut self.lens;
+        ln.hotkey = ln.hotkey.trim().chars().take(40).collect();
+        ln.model = ln.model.trim().chars().take(200).collect();
+        if !crate::lens::valid_language(&ln.translate_to) {
+            ln.translate_to = Lens::default().translate_to;
+        }
 
         let l = &mut self.launcher;
         l.hotkey = l.hotkey.trim().chars().take(40).collect();

@@ -182,6 +182,13 @@ export function IslandApp() {
 
   useSubscription<null>((cb) => backend.onIslandToggle(() => cb(null)), () => exp.toggleFromHotkey());
 
+  // "Continue in the assistant" from the Lens window.
+  useSubscription<string>((cb) => backend.onAssistantOpen(cb), (id) => {
+    setTab('assistant');
+    void chat.open(id);
+    if (!exp.expanded) exp.toggleFromHotkey();
+  });
+
   // Timers come straight from the native side, so they show whether or not the Hub is open. The list only changes when a
   // timer does; the small views below do their own ticking.
   const showTimers = settings?.island.showWidgetStatus ?? true;
@@ -474,7 +481,8 @@ export function IslandApp() {
                     chat={chat}
                     ai={settings.ai}
                     hasSession={!!session}
-                    onOpenSettings={() => void backend.openSettings()}
+                    onOpenSettings={() => void backend.openSettingsPage('assistant')}
+                    onLens={settings.lens.enabled ? () => { exp.collapse(); void backend.lensStart().catch(() => {}); } : undefined}
                     onProviderChange={(provider) => void updateSettings({ ai: { provider } })}
                     onFocusChange={setInputFocused}
                     buildContext={(wants) => buildContext(wants, { session, lyrics: lyrics.doc, plainLyrics: lyrics.plain, activeIndex, positionMs: getPos() })}

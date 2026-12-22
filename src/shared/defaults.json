@@ -90,6 +90,14 @@
     "rememberRecents": true,
     "fileFolders": []
   },
+  "lens": {
+    "enabled": true,
+    "hotkey": "Alt+L",
+    "cloud": false,
+    "model": "",
+    "translateTo": "English",
+    "webMatches": false
+  },
   "connect": {
     "enabled": false,
     "deviceName": "",

@@ -124,7 +124,7 @@ pub struct TestResult {
 /// What to ask the model.
 enum Ask<'a> {
     /// A new message, in an existing chat, a new one, or (temporary) one that is never saved.
-    New { conversation_id: Option<String>, text: &'a str, context: Option<ContextPayload>, temporary: bool },
+    New { conversation_id: Option<String>, text: &'a str, context: Option<ContextPayload>, temporary: bool, picture: Option<Arc<str>> },
     /// The last message of a chat once more. The answer it has now stays until the new one arrives.
     Again { conversation_id: &'a str },
 }
@@ -302,7 +302,7 @@ impl AiService {
         text: &str,
         context: Option<ContextPayload>,
     ) -> Result<Prepared, String> {
-        self.prepare_ask(cfg, Ask::New { conversation_id, text, context, temporary: false })
+        self.prepare_ask(cfg, Ask::New { conversation_id, text, context, temporary: false, picture: None })
     }
 
     fn prepare_ask(&self, cfg: &Ai, ask: Ask) -> Result<Prepared, String> {
@@ -332,7 +332,7 @@ impl AiService {
         let mut chats = self.chats.lock().map_err(|_| "busy")?;
         let replace = matches!(ask, Ask::Again { .. });
         let conv_id = match ask {
-            Ask::New { conversation_id, text, context, temporary } => {
+            Ask::New { conversation_id, text, context, temporary, picture } => {
                 let ctx_cap = ai::context_cap(provider, cfg.ollama_num_ctx);
                 let ctx = context.map(|c| (c.label.chars().take(60).collect::<String>(), c.text.chars().take(ctx_cap).collect::<String>()));
                 let id = match conversation_id {
@@ -341,6 +341,9 @@ impl AiService {
                     _ => chats.create(now_ms()),
                 };
                 chats.append(&id, StoredMessage::user(text.trim(), now_ms(), ctx)).map_err(|_| "conversation not found")?;
+                if let Some(p) = picture {
+                    chats.set_picture(&id, p);
+                }
                 if !temporary {
                     let _ = chats.save();
                 }
@@ -358,8 +361,12 @@ impl AiService {
             return Err("There is no message to answer again.".into());
         }
         let (max_turns, max_chars) = ai::history_budget(provider, cfg.ollama_num_ctx);
-        let turns = ai::select_history(&all_turns, max_turns, max_chars);
+        let mut turns = ai::select_history(&all_turns, max_turns, max_chars);
         let history_trimmed = turns.len() < all_turns.len();
+        // The picture goes with the oldest question that is sent, so every later one can refer to it.
+        if let Some(t) = turns.iter_mut().find(|t| t.role == ai::Role::User) {
+            t.picture = chats.get(&conv_id).and_then(|c| c.picture.clone());
+        }
         drop(chats);
 
         let tuning = (provider == AiProvider::Ollama).then(|| Tuning::from_settings(cfg));
@@ -559,6 +566,44 @@ impl AiService {
         c.delete(id);
         c.save().map_err(|e| e.to_string())
     }
+    /// Make a temporary conversation a saved chat.
+    pub fn chat_keep(&self, id: &str) -> Result<(), String> {
+        let mut chats = self.chats.lock().map_err(|_| "busy")?;
+        if !chats.keep(id) {
+            return Err("There is nothing to keep yet.".into());
+        }
+        chats.save().map_err(|e| format!("The chat could not be saved: {e}"))
+    }
+
+    /// Stop the running request if it belongs to this conversation.
+    pub fn cancel_in(&self, conversation_id: &str) {
+        let ours = self.active.lock().is_ok_and(|a| a.as_ref().is_some_and(|r| r.conversation_id == conversation_id));
+        if ours {
+            self.cancel();
+        }
+    }
+
+    // ---- Lens
+
+    /// Ask about a picture, in a conversation that is only in memory.
+    pub fn prepare_lens(&self, cfg: &Ai, conversation_id: Option<String>, r: &vex_core::lens::Request, picture: Option<Arc<str>>) -> Result<Prepared, String> {
+        let context = Some(ContextPayload { label: "a part of the screen".into(), text: r.context.clone() });
+        self.prepare_ask(cfg, Ask::New { conversation_id, text: &r.message, context, temporary: true, picture })
+    }
+
+    /// One exchange outside the chat. Returns the status and the answer.
+    pub fn fetch(&self, spec: &HttpSpec, patient: bool) -> Result<(u16, String), String> {
+        use std::io::Read;
+        let resp = if patient { &self.stream } else { &self.quick }.send(spec)?;
+        let mut text = String::new();
+        let _ = resp.body.take(4_000_000).read_to_string(&mut text);
+        Ok((resp.status, text))
+    }
+
+    pub fn secrets(&self) -> &dyn SecretStore {
+        self.secrets.as_ref()
+    }
+
     pub fn chat_clear_all(&self) -> Result<(), String> {
         let mut c = self.chats.lock().map_err(|_| "busy")?;
         c.clear_all();
@@ -895,6 +940,40 @@ mod tests {
         let conv = h.svc.chat_list();
         let stored = h.svc.chat_get(&conv.iter().find(|c| c.title.starts_with("what song")).unwrap().id).unwrap();
         assert_eq!(stored.messages[0].context_label.as_deref(), Some("Now playing"));
+    }
+
+    #[test]
+    fn a_lens_question_carries_the_picture_and_nothing_of_it_is_saved() {
+        let (port, log) = serve(Arc::new(|_| reply(200, &[(0, &ndjson("A cat", false)), (0, &ndjson("", true))])));
+        let h = harness();
+        let cfg = cfg(AiProvider::Ollama, port, "sees");
+        let ask = |conv: Option<String>, task: &vex_core::lens::Task, picture: Option<&str>| {
+            let r = vex_core::lens::request(task, "Text on it", true, conv.is_none(), 2000).unwrap();
+            let prep = h.svc.prepare_lens(&cfg, conv, &r, picture.map(Arc::from)).unwrap();
+            let id = prep.conversation_id.clone();
+            h.svc.execute(prep, &mut |_| {});
+            (id, log.lock().unwrap().last().unwrap().json())
+        };
+        use vex_core::lens::Task;
+        let (id, sent) = ask(None, &Task::Identify, Some("UElDVFVSRQ"));
+        let last = |v: &Value| v["messages"].as_array().unwrap().last().unwrap().clone();
+        assert_eq!(last(&sent)["images"][0], "UElDVFVSRQ");
+        assert!(last(&sent)["content"].as_str().unwrap().contains("Text on it"));
+        // a further question goes with the picture still on the first message, once
+        let (_, sent) = ask(Some(id.clone()), &Task::Ask { question: "What colour?".into() }, None);
+        assert_eq!(sent["messages"][1]["images"][0], "UElDVFVSRQ");
+        assert!(last(&sent)["images"].is_null() && last(&sent)["content"].as_str().unwrap().contains("What colour?"));
+        // an ordinary chat never gets it, and nothing is on disk until the user keeps it
+        chat(&h, &cfg, None, "hi", None).unwrap();
+        assert!(!log.lock().unwrap().last().unwrap().body.contains("UElDVFVSRQ"));
+        let disk = || std::fs::read_to_string(h.dir.path().join("chats.json")).unwrap();
+        assert!(!disk().contains("What colour?") && !h.svc.chat_list().iter().any(|c| c.id == id));
+        h.svc.chat_keep(&id).unwrap();
+        assert!(disk().contains("What colour?") && !disk().contains("UElDVFVSRQ"));
+        assert!(h.svc.chat_list().iter().any(|c| c.id == id));
+        // stopping "our" conversation leaves another request alone
+        h.svc.cancel_in("other");
+        assert!(h.svc.chat_keep("gone").is_err());
     }
 
     #[test]
@@ -1477,7 +1556,7 @@ pub async fn clipboard_ai_send(
 /// One question outside the chat: the answer streams through `event` and the temporary conversation is deleted.
 fn one_shot(app: AppHandle, svc: Arc<AiService>, prompt: &str, event: &'static str) -> Result<u64, String> {
     let cfg = settings_ai(&app)?;
-    let prep = svc.prepare_ask(&cfg, Ask::New { conversation_id: None, text: prompt, context: None, temporary: true })?;
+    let prep = svc.prepare_ask(&cfg, Ask::New { conversation_id: None, text: prompt, context: None, temporary: true, picture: None })?;
     let (request_id, conversation_id) = (prep.request_id, prep.conversation_id.clone());
     let worker = svc.clone();
     let worker_conversation = conversation_id.clone();

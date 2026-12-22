@@ -9,6 +9,7 @@ mod hub;
 #[cfg(windows)]
 mod display_windows;
 mod launcher;
+mod lens;
 #[cfg(windows)]
 mod launcher_windows;
 mod screenshot;
@@ -195,6 +196,21 @@ fn register_hotkeys(app: &AppHandle, s: &Settings) -> Vec<String> {
             warnings.push(format!("Could not register the launcher shortcut \"{launch}\": {e}. Another app may be using it; pick a different shortcut in Settings > Launcher."));
         }
     }
+    let look = s.lens.hotkey.as_str();
+    if s.lens.enabled && !look.is_empty() {
+        if [island, launch, s.screenshot.hotkey.as_str()].iter().any(|h| look.eq_ignore_ascii_case(h)) {
+            warnings.push("The Lens shortcut is already used by another VEX shortcut; choose a different one.".into());
+        } else if let Err(e) = gs.on_shortcut(look, |app, _shortcut, event| {
+            if event.state() == ShortcutState::Pressed {
+                let app = app.clone();
+                std::thread::spawn(move || {
+                    let _ = screenshot::select_for_lens(&app);
+                });
+            }
+        }) {
+            warnings.push(format!("Could not register the Lens shortcut \"{look}\": {e}. Another app may be using it; pick a different shortcut in Settings > Lens."));
+        }
+    }
     let shot = s.screenshot.hotkey.as_str();
     if !shot.is_empty() {
         if shot.eq_ignore_ascii_case(island) {
@@ -233,7 +249,7 @@ fn update_settings(
     let (next, old_shortcuts, old_notifications, old_clipboard, old_history, old_launcher) = {
         let current = state.settings.lock().unwrap();
         let next = current.with_patch(&patch).map_err(|e| e.to_string())?;
-        (next, (current.island.hotkey.clone(), current.screenshot.hotkey.clone(), current.screenshot.hotkey_mode, current.launcher.hotkey.clone(), current.launcher.enabled), current.notifications.clone(), current.clipboard.clone(), current.screenshot.history, current.launcher.clone())
+        (next, (current.island.hotkey.clone(), current.screenshot.hotkey.clone(), current.screenshot.hotkey_mode, current.launcher.hotkey.clone(), current.launcher.enabled, current.lens.hotkey.clone(), current.lens.enabled), current.notifications.clone(), current.clipboard.clone(), current.screenshot.history, current.launcher.clone())
     };
 
     let mut warnings = Vec::new();
@@ -263,7 +279,7 @@ fn update_settings(
             handle.refresh_files(&app, &next.launcher);
         }
     }
-    if (next.island.hotkey.clone(), next.screenshot.hotkey.clone(), next.screenshot.hotkey_mode, next.launcher.hotkey.clone(), next.launcher.enabled) != old_shortcuts {
+    if (next.island.hotkey.clone(), next.screenshot.hotkey.clone(), next.screenshot.hotkey_mode, next.launcher.hotkey.clone(), next.launcher.enabled, next.lens.hotkey.clone(), next.lens.enabled) != old_shortcuts {
         warnings.extend(register_hotkeys(&app, &next));
     }
     if next.island.visibility != Visibility::Auto && std::mem::replace(&mut *state.island_hidden.lock().unwrap(), false) {
@@ -341,6 +357,11 @@ pub(crate) fn reset_island_position(app: &AppHandle) {
 #[tauri::command]
 async fn open_settings(app: AppHandle) -> Result<(), String> {
     open_settings_window(&app).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn open_settings_at(app: AppHandle, page: String) -> Result<(), String> {
+    open_settings_page(&app, Some(&page)).map_err(|e| e.to_string())
 }
 
 pub(crate) fn open_settings_window(app: &AppHandle) -> tauri::Result<()> {
@@ -655,6 +676,7 @@ pub fn run() {
             }
             app.manage(std::sync::Arc::new(ai::AiService::production(chats)));
 
+            app.manage(lens::Lens::default());
             app.manage(hub::HubHandle::start(app.handle(), dir.clone()));
 
             match connect::ConnectHandle::start(app.handle(), dir.clone(), secrets::default_store(), &startup_settings.connect) {
@@ -685,6 +707,7 @@ pub fn run() {
                 true,
                 None::<&str>,
             )?;
+            let look = MenuItem::with_id(app, "lens", "Look at the screen with Lens…", true, None::<&str>)?;
             let widgets = MenuItem::with_id(app, "hub", "Widgets Hub", true, None::<&str>)?;
             let phone = MenuItem::with_id(app, "connect", "VEX Connect…", true, None::<&str>)?;
             let show = MenuItem::with_id(app, "show", "Show VEX", true, None::<&str>)?;
@@ -696,6 +719,7 @@ pub fn run() {
                 &[
                     &show,
                     &toggle,
+                    &look,
                     &widgets,
                     &phone,
                     &reset_pos,
@@ -709,6 +733,14 @@ pub fn run() {
                 .menu(&menu)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show" => reveal_island(app),
+                    "lens" => {
+                        let app = app.clone();
+                        std::thread::spawn(move || {
+                            // Long enough for the menu to be gone from the picture.
+                            std::thread::sleep(std::time::Duration::from_millis(250));
+                            let _ = screenshot::select_for_lens(&app);
+                        });
+                    }
                     "toggle" => toggle_island(app),
                     "settings" => {
                         // Same Windows deadlock rule as the command: build the window off the event-handler thread.
@@ -759,6 +791,12 @@ pub fn run() {
                     apply_island_geometry(window.app_handle());
                 }
             }
+            // Nothing of what was looked at outlives the Lens window.
+            if window.label() == lens::LENS {
+                if let tauri::WindowEvent::Destroyed = event {
+                    lens::forget(window.app_handle());
+                }
+            }
             if window.label() == hub::HUB {
                 if let tauri::WindowEvent::Destroyed = event {
                     window.state::<hub::HubHandle>().clear_statuses(window.app_handle());
@@ -773,6 +811,7 @@ pub fn run() {
             set_island_offset,
             set_island_hidden,
             open_settings,
+            open_settings_at,
             startup::startup_get,
             startup::startup_set,
             startup::app_info,
@@ -879,6 +918,24 @@ pub fn run() {
             connect::connect_island_transfers,
             connect::connect_open_folder,
             launcher::launcher_hide,
+            lens::lens_start,
+            lens::lens_open_shot,
+            lens::lens_view,
+            lens::lens_read,
+            lens::lens_info,
+            lens::lens_ask,
+            lens::lens_stop,
+            lens::lens_keep,
+            lens::lens_web,
+            lens::lens_open,
+            lens::lens_search,
+            lens::lens_picture_search,
+            lens::lens_copy_picture,
+            lens::lens_save_picture,
+            lens::lens_close,
+            lens::lens_key_status,
+            lens::lens_set_key,
+            lens::lens_clear_key,
             launcher::launcher_search,
             launcher::launcher_preview,
             launcher::launcher_run,

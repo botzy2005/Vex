@@ -8,15 +8,23 @@ import { MIN_DRAG, normBox, type Box } from './model';
  */
 export function Overlay() {
   const backend = useBackend();
-  const monitor = Number(new URLSearchParams(location.search).get('i') ?? '0') || 0;
+  const query = new URLSearchParams(location.search);
+  const monitor = Number(query.get('i') ?? '0') || 0;
+  /** The area is for VEX Lens, not a screenshot. */
+  const lens = query.has('lens');
   const [box, setBox] = useState<Box | null>(null);
   const [hint, setHint] = useState<string | null>(null);
   const start = useRef<{ x: number; y: number } | null>(null);
   const busy = useRef(false);
+  const finishRef = useRef<(b: Box, a: { x: number; y: number }, z: { x: number; y: number }) => Promise<void>>(async () => {});
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') void backend.screenshotRegionCancel();
+      if (e.key === 'Enter' && !busy.current && !start.current) {
+        const all = { x: innerWidth, y: innerHeight };
+        void finishRef.current({ x: 0, y: 0, w: all.x, h: all.y }, { x: 0, y: 0 }, all);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -40,11 +48,14 @@ export function Overlay() {
     }
   };
 
+  finishRef.current = finish;
+
   return (
     <div
       className="ov"
       data-testid="overlay"
       data-monitor={monitor}
+      data-lens={lens || undefined}
       data-selecting={!!box}
       onPointerDown={(e) => {
         if (e.button === 2) return void backend.screenshotRegionCancel();
@@ -68,7 +79,7 @@ export function Overlay() {
     >
       {!box && (
         <div className="ov-hint" data-testid="overlay-hint">
-          {hint ?? 'Drag to select an area  ·  Esc to cancel'}
+          {hint ?? `${lens ? 'Select what you want to look at' : 'Drag to select an area'}  ·  Enter for the whole screen  ·  Esc to cancel`}
         </div>
       )}
       {box && (

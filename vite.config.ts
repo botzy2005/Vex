@@ -17,6 +17,7 @@ export default defineConfig({
         editor: resolve(import.meta.dirname, 'editor.html'),
         overlay: resolve(import.meta.dirname, 'overlay.html'),
         launcher: resolve(import.meta.dirname, 'launcher.html'),
+        lens: resolve(import.meta.dirname, 'lens.html'),
         hub: resolve(import.meta.dirname, 'hub.html'),
         connect: resolve(import.meta.dirname, 'connect.html'),
       },

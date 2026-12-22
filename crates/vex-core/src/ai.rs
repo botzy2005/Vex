@@ -30,14 +30,16 @@ pub enum Role {
 pub struct ChatTurn {
     pub role: Role,
     pub content: String,
+    /// A picture that goes with the message: JPEG, base64.
+    pub picture: Option<std::sync::Arc<str>>,
 }
 
 impl ChatTurn {
     pub fn user(s: impl Into<String>) -> Self {
-        Self { role: Role::User, content: s.into() }
+        Self { role: Role::User, content: s.into(), picture: None }
     }
     pub fn assistant(s: impl Into<String>) -> Self {
-        Self { role: Role::Assistant, content: s.into() }
+        Self { role: Role::Assistant, content: s.into(), picture: None }
     }
 }
 
@@ -285,7 +287,14 @@ pub fn chat_request_with(
         if !system.trim().is_empty() {
             m.push(json!({"role": "system", "content": system}));
         }
-        m.extend(turns.iter().map(|t| json!({"role": role(t.role), "content": t.content})));
+        m.extend(turns.iter().map(|t| match (&t.picture, p) {
+            (None, _) => json!({"role": role(t.role), "content": t.content}),
+            (Some(jpg), AiProvider::Ollama) => json!({"role": role(t.role), "content": t.content, "images": [&**jpg]}),
+            (Some(jpg), _) => json!({"role": role(t.role), "content": [
+                {"type": "text", "text": t.content},
+                {"type": "image_url", "image_url": {"url": format!("data:image/jpeg;base64,{jpg}")}},
+            ]}),
+        }));
         m
     };
     let spec = match p {
@@ -321,7 +330,13 @@ pub fn chat_request_with(
         AiProvider::Gemini => {
             let contents: Vec<Value> = turns
                 .iter()
-                .map(|t| json!({"role": if t.role == Role::User {"user"} else {"model"}, "parts": [{"text": t.content}]}))
+                .map(|t| {
+                    let mut parts = vec![json!({"text": t.content})];
+                    if let Some(jpg) = &t.picture {
+                        parts.insert(0, json!({"inlineData": {"mimeType": "image/jpeg", "data": &**jpg}}));
+                    }
+                    json!({"role": if t.role == Role::User {"user"} else {"model"}, "parts": parts})
+                })
                 .collect();
             let mut body = json!({"contents": contents});
             if !system.trim().is_empty() {
@@ -335,7 +350,16 @@ pub fn chat_request_with(
             }
         }
         AiProvider::Claude => {
-            let messages: Vec<Value> = turns.iter().map(|t| json!({"role": role(t.role), "content": t.content})).collect();
+            let messages: Vec<Value> = turns
+                .iter()
+                .map(|t| match &t.picture {
+                    None => json!({"role": role(t.role), "content": t.content}),
+                    Some(jpg) => json!({"role": role(t.role), "content": [
+                        {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": &**jpg}},
+                        {"type": "text", "text": t.content},
+                    ]}),
+                })
+                .collect();
             let mut body = json!({"model": model, "max_tokens": 4096, "stream": true, "messages": messages});
             if !system.trim().is_empty() {
                 body["system"] = json!(system);
@@ -824,6 +848,24 @@ mod tests {
     }
 
     // ---- requests
+
+    #[test]
+    fn a_picture_is_sent_the_way_each_provider_takes_it() {
+        let mut t = turns();
+        t[0].picture = Some("QUJD".into());
+        let get = |p: AiProvider| body(&chat_request(p, "http://x", "m", "", &t, Some("k")).unwrap());
+        for p in [AiProvider::OpenAi, AiProvider::OpenRouter, AiProvider::OpenAiCompatible] {
+            let b = get(p);
+            assert_eq!(b["messages"][0]["content"][1]["image_url"]["url"], "data:image/jpeg;base64,QUJD", "{p:?}");
+            assert_eq!(b["messages"][0]["content"][0]["text"], "hi");
+            assert_eq!(b["messages"][2]["content"], "and now?", "other messages stay plain");
+        }
+        assert_eq!(get(AiProvider::Ollama)["messages"][0]["images"][0], "QUJD");
+        assert_eq!(get(AiProvider::Ollama)["messages"][0]["content"], "hi");
+        assert_eq!(get(AiProvider::Gemini)["contents"][0]["parts"][0]["inlineData"]["data"], "QUJD");
+        assert_eq!(get(AiProvider::Claude)["messages"][0]["content"][0]["source"]["data"], "QUJD");
+        assert!(!chat_request(AiProvider::Ollama, "http://x", "m", "", &turns(), None).unwrap().body.unwrap().contains("images"));
+    }
 
     #[test]
     fn openai_request_shape() {

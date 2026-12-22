@@ -6,6 +6,8 @@ license = "MIT"
 description = "Platform-neutral core of VEX: settings schema, persistence and window placement math."
 
 [dependencies]
+# Finds and reads QR codes in a picture (pure Rust). Windows has no API for this on a still image.
+rqrr = { version = "0.11", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Reads LRCLIB's Lyricsfile (YAML) for word-level lyric timing. Maintained fork of serde_yaml.
@@ -18,4 +20,5 @@ png = "0.18"
 jpeg-encoder = "0.6"
 
 [dev-dependencies]
+qrcode = { version = "0.14", default-features = false }
 tempfile = "3"

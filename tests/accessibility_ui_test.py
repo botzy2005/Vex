@@ -1,6 +1,6 @@
 """Accessibility (redesign stage 10): axe-core finds no serious or critical violations on any surface, in Dark and
-Daylight: every Settings page, the Widgets Hub, VEX Connect, the Quick Launcher (empty and with results), each island
-tab and the screenshot editor (46 surfaces). Also checks that the seek slider reports its value.
+Daylight: every Settings page, the Widgets Hub, VEX Connect, the Quick Launcher (empty and with results), Lens, each island
+tab and the screenshot editor (60 surfaces). Also checks that the seek slider reports its value.
 Run against `npm run dev` (test backend); axe-core is a dev dependency."""
 import json
 import os
@@ -38,7 +38,7 @@ with sync_playwright() as p:
         # settings pages
         ctx = b.new_context(viewport={"width": 1000, "height": 700}); ctx.add_init_script(seed(settings)); pg = ctx.new_page()
         pg.goto(BASE + "/settings.html"); pg.wait_for_selector('[data-testid="settings"]')
-        for page in ["appearance", "island", "music", "assistant", "notifications", "clipboard", "screenshot", "launcher", "routines", "connect", "general", "developer", "about"]:
+        for page in ["appearance", "island", "music", "assistant", "notifications", "clipboard", "screenshot", "lens", "launcher", "routines", "connect", "general", "developer", "about"]:
             pg.locator(f'[data-testid="page-{page}"]').click(); pg.wait_for_timeout(250); run(pg, f"{theme}/settings/{page}")
             if page == "routines":
                 pg.locator('[data-testid="rt-new"]').click()
@@ -51,6 +51,11 @@ with sync_playwright() as p:
                 pg.evaluate("()=>{window.__harness.launcher.reset();window.__harness.launcher.emitOpen();}"); pg.wait_for_timeout(300)
                 run(pg, f"{theme}/launcher/empty"); pg.locator('[data-testid="lx-input"]').type("co", delay=5); pg.wait_for_timeout(500)
             run(pg, f"{theme}/{name}")
+        # Lens: with an answer, then a QR code and the question whether the picture may be sent
+        pg.goto(BASE + "/lens.html"); pg.wait_for_selector('[data-testid="lens-text"]')
+        pg.locator('[data-testid="lens-identify"]').click(); pg.wait_for_selector('[data-testid="lens-answer"]'); pg.wait_for_timeout(400); run(pg, f"{theme}/lens/answer")
+        pg.evaluate("()=>{const L=window.__harness.lens; L.setInfo({provider:'OpenAI',local:false}); L.show({found:{codes:[{type:'link',url:'https://example.com/a'}]}})}")
+        pg.wait_for_selector('[data-testid="lens-code"]'); pg.wait_for_timeout(200); pg.locator('[data-testid="lens-explain"]').click(); pg.wait_for_selector('[data-testid="lens-consent"]'); pg.wait_for_timeout(400); run(pg, f"{theme}/lens/consent")
         # island tabs
         pg.goto(BASE + "/index.html"); pg.wait_for_selector('[data-testid="island"]')
         pg.evaluate("window.__harness.setSession({title:'Night Drive', artist:'The Testers', durationMs:200000, positionMs:62000, status:'playing'})")
@@ -75,6 +80,6 @@ with sync_playwright() as p:
 
 for name in sorted(out):
     check(f"{name}: no serious or critical accessibility violations", lambda name=name: (_ for _ in ()).throw(AssertionError(json.dumps(out[name]))) if out[name] else None)
-check("audited every surface", lambda: None if len(out) == 54 else (_ for _ in ()).throw(AssertionError(len(out))))
+check("audited every surface", lambda: None if len(out) == 60 else (_ for _ in ()).throw(AssertionError(len(out))))
 print(f"{sum(results)}/{len(results)} accessibility checks passed")
 sys.exit(0 if all(results) else 1)
