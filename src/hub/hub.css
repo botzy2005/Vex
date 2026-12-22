@@ -33,7 +33,7 @@ html[data-material='mica'] .hub-gallery { background: color-mix(in srgb, var(--v
 .icon-btn.danger:hover:not(:disabled) { color: var(--vex-danger); }
 .hub-btn:focus-visible, .icon-btn:focus-visible, .chip:focus-visible, .grip:focus-visible, .card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-.hub-notice { margin: 10px 20px 0; padding: 8px 12px; border-radius: var(--r-sm); background: var(--vex-elevated); color: var(--vex-text); font-size: var(--fs-sm); flex: none; animation: hub-in var(--d-content) var(--ease-out); }
+.hub-notice { margin: 2px 20px 0; color: var(--vex-text-dim); font-size: var(--fs-sm); flex: none; animation: hub-in var(--d-content) var(--ease-out); }
 .hub-notice[data-error='true'] { color: var(--vex-danger); }
 @keyframes hub-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 

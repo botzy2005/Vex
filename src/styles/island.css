@@ -376,13 +376,14 @@ html[data-backend='test'] body::after {
 .notif-panel { display: flex; flex-direction: column; height: 100%; min-height: 0; gap: 6px; }
 .notif-count { font-size: var(--fs-sm); color: var(--fg-dim); }
 .notif-note { font-size: var(--fs-sm); color: var(--fg-dim); background: var(--chip); border-radius: var(--r-sm); padding: 5px 9px; }
-.notif-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; scrollbar-width: thin; }
-.notif-group { background: var(--chip); border-radius: var(--r-md); padding: 4px 6px; animation: view-in 0.25s cubic-bezier(0.22, 1, 0.36, 1) both; }
-.notif-group-head { display: flex; align-items: center; gap: 7px; padding: 3px 4px; font-size: var(--fs-sm); color: var(--fg-dim); font-weight: 600; }
+.notif-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; margin: 0 -8px; padding: 0 8px; scrollbar-width: thin; }
+.notif-group { padding: 2px 0 8px; animation: view-in 0.25s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.notif-group-head { display: flex; align-items: center; gap: 7px; padding: 3px 0; font-size: var(--fs-sm); color: var(--fg-dim); font-weight: 600; }
 .notif-app { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .notif-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none; }
 .notif-count-btn { margin-left: auto; border: 0; border-radius: var(--r-pill); background: var(--chip-strong); color: var(--fg); font: inherit; font-size: var(--fs-xs); font-weight: 700; padding: 1px 8px; cursor: pointer; }
-.notif-item { display: flex; align-items: center; gap: 8px; padding: 3px 4px; border-radius: var(--r-sm); }
+.notif-item { display: flex; align-items: center; gap: 8px; margin: 0 -6px; padding: 4px 6px; border-radius: var(--r-sm); }
+.notif-item:hover, .notif-item:focus-within { background: var(--chip); }
 .notif-item[data-unread='true'] .notif-title { font-weight: 700; }
 .notif-main { all: unset; flex: 1; min-width: 0; display: flex; flex-direction: column; cursor: pointer; line-height: 1.25; }
 .notif-main:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: var(--r-xs); }
@@ -466,7 +467,7 @@ html[data-backend='test'] body::after {
 .shot-item .pill-btn { background: transparent; color: var(--fg-dim); padding: 0 8px; }
 .shot-item:hover .pill-btn, .shot-item:focus-within .pill-btn { color: var(--fg); }
 .shot-item .pill-btn:hover:not(:disabled) { background: var(--chip-strong); }
-.clip-item, .notif-group {
+.clip-item {
   background: var(--chip); border-radius: var(--r-md);
   box-shadow: inset 0 0 0 1px var(--edge);
   transition: background var(--d-micro) var(--ease-std), box-shadow var(--d-content) var(--ease-std);
@@ -708,8 +709,11 @@ html[data-backend='test'] body::after {
 .stage .vx-btn[data-variant='primary'] { background: var(--accent); color: var(--on-accent); }
 
 /* ---------- Clipboard (redesign stage 9): rows instead of boxed cards; actions appear on hover or keyboard focus ---------- */
-.clip-list { gap: 2px; }
-.clip-item { box-shadow: none; background: transparent; padding: 4px 4px 4px 10px; }
+/* Entries line up with the heading; what shows under the pointer reaches past them. */
+.clip-list { gap: 2px; margin: 0 -10px; }
+/* Room for the ring around the dot. */
+.clip-state { padding-left: 5px; }
+.clip-item { box-shadow: none; background: transparent; padding: 4px 6px 4px 10px; }
 .clip-item:hover, .clip-item:focus-within { background: var(--chip); }
 .clip-item[data-pinned='true'] { box-shadow: none; background: var(--chip); }
 .clip-item[data-pinned='true']:hover, .clip-item[data-pinned='true']:focus-within { background: var(--chip-strong); }

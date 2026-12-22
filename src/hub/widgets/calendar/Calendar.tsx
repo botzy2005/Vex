@@ -156,7 +156,7 @@ export default function Calendar({ size, active }: WidgetProps) {
               <button className="chip" data-testid="cal-mode-week" aria-pressed={mode === 'week'} onClick={() => setMode('week')}>Next 7 days</button>
             </span>
             <span className="spacer" />
-            <button className="hub-btn primary" data-testid="cal-add" onClick={startAdd}>Add event</button>
+            <button className="hub-btn" data-testid="cal-add" onClick={startAdd}>Add event</button>
           </div>
           {error && <div className="cal-problem" role="alert" data-testid="cal-error">{error}</div>}
           {problem && <div className="cal-problem" role="alert" data-testid="cal-problem">{problem}</div>}

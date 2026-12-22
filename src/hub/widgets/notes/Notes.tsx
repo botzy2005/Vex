@@ -107,7 +107,7 @@ export default function Notes({ size }: WidgetProps) {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
-        <button className="hub-btn primary" data-testid="note-new" onClick={create}>New note</button>
+        <button className="hub-btn" data-testid="note-new" onClick={create}>New note</button>
       </div>
       {message && <div className="notes-warn" role="status" data-testid="notes-message">{message}</div>}
       {error && <div className="notes-error" role="alert" data-testid="notes-error">{error}</div>}

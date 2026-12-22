@@ -70,7 +70,7 @@ export default function WorldClock({ size, active }: WidgetProps) {
   return (
     <div className="wc" data-size={size} data-view={adding ? 'add' : 'clocks'} data-testid="widget-worldclock">
       <div className="wc-bar">
-        <button className="hub-btn primary" data-testid="wc-add" disabled={full && !adding} title={full ? 'You can keep up to 12 clocks' : undefined} onClick={() => { setAdding((a) => !a); setQuery(''); }}>
+        <button className="hub-btn" data-testid="wc-add" disabled={full && !adding} title={full ? 'You can keep up to 12 clocks' : undefined} onClick={() => { setAdding((a) => !a); setQuery(''); }}>
           {adding ? 'Done' : 'Add city'}
         </button>
         <span className="spacer" />

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useBackend } from '../../../backend/hooks';
+import { SlidersIcon } from '../../icons';
 import type { WidgetProps } from '../../registry';
 import { useTimers } from '../../useHub';
 import { useWidgetData } from '../../useWidgetData';
@@ -165,7 +166,7 @@ export default function Pomodoro({ size, active }: WidgetProps) {
             </button>
             <button className="hub-btn" data-testid="pomo-reset" disabled={!timer || timer.state === 'idle'} onClick={reset} title="Back to the full length of this phase">Reset</button>
             <button className="hub-btn" data-testid="pomo-skip" disabled={!timer} onClick={skip} title="Move to the next phase without counting this one">Skip</button>
-            <button className="hub-btn" data-testid="pomo-gear" aria-expanded={showSettings} aria-label="Pomodoro settings" onClick={() => setShowSettings((v) => !v)}>⚙</button>
+            <button className="hub-btn" data-testid="pomo-gear" aria-expanded={showSettings} aria-label="Pomodoro settings" onClick={() => setShowSettings((v) => !v)}><SlidersIcon /></button>
           </div>
         </div>
       </div>
