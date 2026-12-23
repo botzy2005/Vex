@@ -1,6 +1,7 @@
 //! Runs routines. `vex_core::routines` decides what a valid routine is and when it is due; this file reads the PC's state
 //! (only what an enabled routine needs), carries out the steps and keeps the file.
 
+use vex_core::lock::Lock;
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -31,7 +32,7 @@ pub struct Routines {
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
+    m.hold()
 }
 
 pub(crate) fn local_stamp() -> vex_core::screenshot::Stamp {
@@ -70,7 +71,7 @@ impl Routines {
         let me = Self { inner: Arc::new(Inner { path, book: Mutex::new(book.unwrap_or_default().repaired()), changed: Condvar::new() }) };
         let (watch, app) = (me.clone(), app.clone());
         if let Err(e) = std::thread::Builder::new().name("vex-routines".into()).spawn(move || watch.watch(&app)) {
-            eprintln!("vex: routines cannot start by themselves: {e}");
+            note!("routines cannot start by themselves: {e}");
         }
         me
     }

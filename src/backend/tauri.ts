@@ -72,6 +72,7 @@ export function createTauriBackend(): Backend {
     aiTest: (provider) => invoke('ai_test', { provider }),
     aiMetrics: () => invoke('ai_metrics'),
     aiMetricsClear: () => invoke('ai_metrics_clear'),
+    pageProblem: (text) => invoke('page_problem', { text }),
     startTimes: () => invoke('start_times'),
     aiPreload: (model) => invoke('ai_preload', { model }),
     aiBenchmark: (models, includeThinking) => invoke('ai_benchmark', { models, includeThinking }),

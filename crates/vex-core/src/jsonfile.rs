@@ -9,6 +9,7 @@
 //!
 //! What went wrong is collected, so the app can say it instead of quietly showing defaults.
 
+use crate::lock::Lock;
 use serde::{de::DeserializeOwned, Serialize};
 use std::{
     fs,
@@ -31,12 +32,12 @@ static NOTICES: Mutex<Vec<Notice>> = Mutex::new(Vec::new());
 
 /// Everything that was damaged so far.
 pub fn notices() -> Vec<Notice> {
-    NOTICES.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    NOTICES.hold().clone()
 }
 
 pub(crate) fn note(path: &Path, restored: bool) {
     let n = Notice { file: path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default(), restored };
-    let mut all = NOTICES.lock().unwrap_or_else(|e| e.into_inner());
+    let mut all = NOTICES.hold();
     if !all.contains(&n) {
         all.push(n);
     }

@@ -1,5 +1,6 @@
 //! The engine loop: watch the clipboard's sequence number, read what changed, filter and store it.
 
+use crate::lock::Lock;
 use super::image::{self, RawImage, MAX_PIXELS};
 use super::sensitive::looks_sensitive;
 use super::storage::Storage;
@@ -82,7 +83,7 @@ pub fn run_loop<S: ClipboardSource>(
     now_ms: impl Fn() -> u64,
 ) {
     {
-        let mut s = store.lock().unwrap();
+        let mut s = store.hold();
         if s.config().persist {
             let items = storage.load();
             s.load(items);
@@ -98,11 +99,11 @@ pub fn run_loop<S: ClipboardSource>(
     let mut busy_retries = 0u32;
     let mut last_save = 0u64;
     let emit = |store: &Arc<Mutex<Store>>, active: bool, on_change: &mut dyn FnMut(&Status)| {
-        let st = store.lock().unwrap().status(active);
+        let st = store.hold().status(active);
         on_change(&st);
     };
     {
-        let cfg = store.lock().unwrap().config().clone();
+        let cfg = store.hold().config().clone();
         if recording(&cfg) {
             active = true;
             last_seq = Some(source.sequence()); // what was already there before VEX started is not read
@@ -124,7 +125,7 @@ pub fn run_loop<S: ClipboardSource>(
             }
             Err(RecvTimeoutError::Timeout) => {}
             Ok(Msg::Config(cfg)) => {
-                let wipe = store.lock().unwrap().set_config(cfg);
+                let wipe = store.hold().set_config(cfg);
                 if wipe {
                     storage.clear();
                     last_save = 0;
@@ -132,14 +133,14 @@ pub fn run_loop<S: ClipboardSource>(
                 changed = true;
             }
             Ok(Msg::Copy(id, reply)) => {
-                let content = store.lock().unwrap().content_of(id);
+                let content = store.hold().content_of(id);
                 let result = match content {
                     None => Err("That entry is no longer in the history.".to_string()),
                     Some(Content::Text(t)) => source.write_text(&t),
                     Some(Content::Image(d)) => image::decode_png(&d.png).and_then(|raw| source.write_image(&raw, &d.png)),
                 };
                 if result.is_ok() {
-                    store.lock().unwrap().touch(id, now_ms());
+                    store.hold().touch(id, now_ms());
                     if active {
                         last_seq = Some(source.sequence()); // our own write is not a new copy
                     }
@@ -151,7 +152,7 @@ pub fn run_loop<S: ClipboardSource>(
                 let result = source.write_text(&text);
                 if result.is_ok() && active {
                     last_seq = Some(source.sequence());
-                    let mut s = store.lock().unwrap();
+                    let mut s = store.hold();
                     if !(s.config().skip_sensitive && looks_sensitive(&text)) {
                         s.add_text(text, now_ms());
                         changed = true;
@@ -160,19 +161,19 @@ pub fn run_loop<S: ClipboardSource>(
                 let _ = reply.send(result);
             }
             Ok(Msg::Pin(id, pinned, reply)) => {
-                let r = store.lock().unwrap().pin(id, pinned).map_err(String::from);
+                let r = store.hold().pin(id, pinned).map_err(String::from);
                 changed = r.is_ok();
                 let _ = reply.send(r);
             }
-            Ok(Msg::Delete(id)) => changed = store.lock().unwrap().delete(id),
+            Ok(Msg::Delete(id)) => changed = store.hold().delete(id),
             Ok(Msg::Clear(keep_pinned)) => {
-                store.lock().unwrap().clear(keep_pinned);
+                store.hold().clear(keep_pinned);
                 changed = true;
             }
         }
 
         // Start or stop recording, taking a fresh baseline so nothing copied while off is ever read.
-        let want = recording(store.lock().unwrap().config());
+        let want = recording(store.hold().config());
         if want != active {
             active = want;
             busy_retries = 0;
@@ -184,7 +185,7 @@ pub fn run_loop<S: ClipboardSource>(
             let seq = source.sequence();
             if Some(seq) != last_seq {
                 let (images, skip_sensitive) = {
-                    let s = store.lock().unwrap();
+                    let s = store.hold();
                     (s.config().images, s.config().skip_sensitive)
                 };
                 match source.read(images) {
@@ -196,19 +197,19 @@ pub fn run_loop<S: ClipboardSource>(
                     Captured::Failed(e) => {
                         busy_retries = 0;
                         last_seq = Some(seq);
-                        store.lock().unwrap().set_note(Some(format!("Could not read the clipboard: {e}")));
+                        store.hold().set_note(Some(format!("Could not read the clipboard: {e}")));
                         changed = true;
                     }
                     Captured::Sensitive => {
                         busy_retries = 0;
                         last_seq = Some(seq);
-                        store.lock().unwrap().note_sensitive_skip();
+                        store.hold().note_sensitive_skip();
                         changed = true;
                     }
                     Captured::Text(t) => {
                         busy_retries = 0;
                         last_seq = Some(seq);
-                        let mut s = store.lock().unwrap();
+                        let mut s = store.hold();
                         if skip_sensitive && looks_sensitive(&t) {
                             s.note_sensitive_skip();
                             changed = true;
@@ -223,17 +224,17 @@ pub fn run_loop<S: ClipboardSource>(
                         if !images {
                             // images are off: ignore
                         } else if raw.rgba.len() / 4 > MAX_PIXELS {
-                            store.lock().unwrap().set_note(Some("An image was too large to keep.".into()));
+                            store.hold().set_note(Some("An image was too large to keep.".into()));
                             changed = true;
                         } else {
                             let hash = image::hash_image(&raw);
                             match ImageData::from_raw(&raw) {
                                 Ok(data) => {
-                                    let out = store.lock().unwrap().add_image(hash, data, now_ms());
+                                    let out = store.hold().add_image(hash, data, now_ms());
                                     changed |= !matches!(out, AddOutcome::SameAsLatest);
                                 }
                                 Err(e) => {
-                                    store.lock().unwrap().set_note(Some(format!("Could not store an image: {e}")));
+                                    store.hold().set_note(Some(format!("Could not store an image: {e}")));
                                     changed = true;
                                 }
                             }
@@ -252,7 +253,7 @@ pub fn run_loop<S: ClipboardSource>(
 
 /// Write the history to disk when persistence is on, the history changed, and it has been a moment.
 fn flush(store: &Arc<Mutex<Store>>, storage: &mut dyn Storage, force: bool, last_save: &mut u64, now: u64) {
-    let mut s = store.lock().unwrap();
+    let mut s = store.hold();
     if !s.config().persist || !s.dirty || (!force && now.saturating_sub(*last_save) < SAVE_EVERY_MS) {
         return;
     }
@@ -281,10 +282,10 @@ mod tests {
     struct Fake(Arc<Mutex<Shared>>);
     impl ClipboardSource for Fake {
         fn sequence(&mut self) -> u32 {
-            self.0.lock().unwrap().seq
+            self.0.hold().seq
         }
         fn read(&mut self, want_images: bool) -> Captured {
-            let mut s = self.0.lock().unwrap();
+            let mut s = self.0.hold();
             s.reads += 1;
             s.last_want_images = Some(want_images);
             if s.next.is_empty() {
@@ -294,7 +295,7 @@ mod tests {
             }
         }
         fn write_text(&mut self, text: &str) -> Result<(), String> {
-            let mut s = self.0.lock().unwrap();
+            let mut s = self.0.hold();
             if s.write_fails {
                 return Err("clipboard busy".into());
             }
@@ -303,7 +304,7 @@ mod tests {
             Ok(())
         }
         fn write_image(&mut self, image: &RawImage, png: &[u8]) -> Result<(), String> {
-            let mut s = self.0.lock().unwrap();
+            let mut s = self.0.hold();
             s.written_images.push((image.width, image.height, png.len()));
             s.seq += 1;
             Ok(())
@@ -326,10 +327,10 @@ mod tests {
             let (tx, rx) = mpsc::channel();
             let storage: Box<dyn Storage> = Box::new(FileStorage::new(dir.unwrap_or_else(|| std::env::temp_dir().join("vex-clip-test-unused"))));
             let (s2, st2, ss2) = (shared.clone(), store.clone(), statuses.clone());
-            let join = std::thread::spawn(move || run_loop(Fake(s2), st2, storage, rx, move |s| ss2.lock().unwrap().push(s.clone()), || 1_000_000));
+            let join = std::thread::spawn(move || run_loop(Fake(s2), st2, storage, rx, move |s| ss2.hold().push(s.clone()), || 1_000_000));
             // The first status event means the loop has taken its baseline; copies made before that would be "already there".
             for _ in 0..500 {
-                if !statuses.lock().unwrap().is_empty() {
+                if !statuses.hold().is_empty() {
                     break;
                 }
                 std::thread::sleep(Duration::from_millis(2));
@@ -338,14 +339,14 @@ mod tests {
         }
         /// Simulate another program copying something.
         fn copy(&self, c: Captured) {
-            let mut s = self.shared.lock().unwrap();
+            let mut s = self.shared.hold();
             // The real clipboard holds only the latest content: a new copy replaces the old one.
             s.next = vec![c];
             s.seq += 1;
         }
         fn wait_for(&self, what: &str, f: impl Fn(&Store) -> bool) {
             for _ in 0..400 {
-                if f(&self.store.lock().unwrap()) {
+                if f(&self.store.hold()) {
                     return;
                 }
                 std::thread::sleep(Duration::from_millis(10));
@@ -353,7 +354,7 @@ mod tests {
             panic!("timed out waiting for: {what}");
         }
         fn texts(&self) -> Vec<String> {
-            self.store.lock().unwrap().items().iter().filter_map(|i| if let Content::Text(t) = &i.content { Some(t.clone()) } else { None }).collect()
+            self.store.hold().items().iter().filter_map(|i| if let Content::Text(t) = &i.content { Some(t.clone()) } else { None }).collect()
         }
         fn settle(&self) {
             std::thread::sleep(POLL_INTERVAL * 2 + Duration::from_millis(100));
@@ -377,7 +378,7 @@ mod tests {
         let rig = Rig::new(cfg(), None);
         // The loop's baseline was taken at start, so a seq that was already current reads nothing.
         std::thread::sleep(Duration::from_millis(60));
-        assert_eq!(rig.shared.lock().unwrap().reads, 0);
+        assert_eq!(rig.shared.hold().reads, 0);
         rig.copy(Captured::Text("first".into()));
         rig.wait_for("first", |s| s.len() == 1);
         rig.copy(Captured::Text("second".into()));
@@ -391,20 +392,20 @@ mod tests {
         let rig = Rig::new(Clipboard::default(), None); // disabled
         rig.copy(Captured::Text("while off".into()));
         rig.settle();
-        assert_eq!(rig.shared.lock().unwrap().reads, 0);
+        assert_eq!(rig.shared.hold().reads, 0);
 
         rig.tx.send(Msg::Config(cfg())).unwrap(); // enable: baseline now
         rig.settle();
-        assert_eq!(rig.shared.lock().unwrap().reads, 0, "what was copied before enabling is not read");
+        assert_eq!(rig.shared.hold().reads, 0, "what was copied before enabling is not read");
         rig.copy(Captured::Text("after enabling".into()));
         rig.wait_for("recorded", |s| s.len() == 1);
 
         rig.tx.send(Msg::Config(Clipboard { paused: true, ..cfg() })).unwrap();
         rig.settle();
-        let reads = rig.shared.lock().unwrap().reads;
+        let reads = rig.shared.hold().reads;
         rig.copy(Captured::Text("while paused".into()));
         rig.settle();
-        assert_eq!(rig.shared.lock().unwrap().reads, reads, "paused means no clipboard reads at all");
+        assert_eq!(rig.shared.hold().reads, reads, "paused means no clipboard reads at all");
 
         rig.tx.send(Msg::Config(cfg())).unwrap(); // resume
         rig.settle();
@@ -423,7 +424,7 @@ mod tests {
         rig.settle();
         rig.copy(Captured::Text("an ordinary note".into()));
         rig.wait_for("ordinary", |s| s.len() == 1);
-        let st = rig.store.lock().unwrap().status(true);
+        let st = rig.store.hold().status(true);
         assert_eq!(st.skipped_sensitive, 2);
         assert_eq!(rig.texts(), vec!["an ordinary note"]);
 
@@ -434,7 +435,7 @@ mod tests {
         rig.wait_for("token kept when the filter is off", |s| s.len() == 2);
         rig.copy(Captured::Sensitive);
         rig.settle();
-        assert_eq!(rig.store.lock().unwrap().len(), 2);
+        assert_eq!(rig.store.hold().len(), 2);
         rig.stop();
     }
 
@@ -445,7 +446,7 @@ mod tests {
             rig.copy(Captured::Text(t.into()));
             rig.settle();
         }
-        let items = rig.store.lock().unwrap().list("");
+        let items = rig.store.hold().list("");
         assert_eq!(items.len(), 2);
         assert_eq!(items[0].preview, "a"); // newest
         rig.stop();
@@ -456,15 +457,15 @@ mod tests {
         let rig = Rig::new(cfg(), None);
         rig.copy(Captured::Image(pic(3)));
         rig.wait_for("image", |s| s.len() == 1);
-        let v = rig.store.lock().unwrap().list("");
+        let v = rig.store.hold().list("");
         assert_eq!((v[0].kind, v[0].width, v[0].height), ("image", 16, 12));
 
         rig.tx.send(Msg::Config(Clipboard { images: false, ..cfg() })).unwrap();
         rig.wait_for("purged", |s| s.is_empty());
         rig.copy(Captured::Image(pic(5)));
         rig.settle();
-        assert!(rig.store.lock().unwrap().is_empty());
-        assert_eq!(rig.shared.lock().unwrap().last_want_images, Some(false), "the source is told not to read images");
+        assert!(rig.store.hold().is_empty());
+        assert_eq!(rig.shared.hold().last_want_images, Some(false), "the source is told not to read images");
         rig.stop();
     }
 
@@ -472,12 +473,12 @@ mod tests {
     fn busy_clipboard_is_retried_then_given_up_on() {
         let rig = Rig::new(cfg(), None);
         {
-            let mut s = rig.shared.lock().unwrap();
+            let mut s = rig.shared.hold();
             s.next = vec![Captured::Busy, Captured::Busy, Captured::Text("got it eventually".into())];
             s.seq += 1;
         }
         rig.wait_for("retry succeeded", |s| s.len() == 1);
-        assert_eq!(rig.shared.lock().unwrap().reads, 3);
+        assert_eq!(rig.shared.hold().reads, 3);
         rig.stop();
     }
 
@@ -488,24 +489,24 @@ mod tests {
         rig.wait_for("alpha", |s| s.len() == 1);
         rig.copy(Captured::Text("beta".into()));
         rig.wait_for("beta", |s| s.len() == 2);
-        let alpha = rig.store.lock().unwrap().items()[0].id;
+        let alpha = rig.store.hold().items()[0].id;
         let (rtx, rrx) = mpsc::channel();
         rig.tx.send(Msg::Copy(alpha, rtx)).unwrap();
         assert_eq!(rrx.recv_timeout(Duration::from_secs(2)).unwrap(), Ok(()));
         rig.settle();
-        assert_eq!(rig.shared.lock().unwrap().written_text, vec!["alpha"]);
-        assert_eq!(rig.store.lock().unwrap().len(), 2, "our own write was not recorded again");
-        assert_eq!(rig.store.lock().unwrap().list("")[0].id, alpha);
+        assert_eq!(rig.shared.hold().written_text, vec!["alpha"]);
+        assert_eq!(rig.store.hold().len(), 2, "our own write was not recorded again");
+        assert_eq!(rig.store.hold().list("")[0].id, alpha);
 
         // An image goes back at full quality (the PNG is handed to the source untouched).
         rig.copy(Captured::Image(pic(7)));
         rig.wait_for("image", |s| s.len() == 3);
-        let img_id = rig.store.lock().unwrap().list("")[0].id;
+        let img_id = rig.store.hold().list("")[0].id;
         let (rtx, rrx) = mpsc::channel();
         rig.tx.send(Msg::Copy(img_id, rtx)).unwrap();
         rrx.recv_timeout(Duration::from_secs(2)).unwrap().unwrap();
-        assert_eq!(rig.shared.lock().unwrap().written_images.len(), 1);
-        assert_eq!(rig.shared.lock().unwrap().written_images[0].0, 16);
+        assert_eq!(rig.shared.hold().written_images.len(), 1);
+        assert_eq!(rig.shared.hold().written_images[0].0, 16);
         rig.stop();
     }
 
@@ -521,13 +522,13 @@ mod tests {
         };
         assert_eq!(write("ALPHA"), Ok(()));
         rig.settle();
-        assert_eq!(rig.store.lock().unwrap().len(), 2, "recorded once, not twice");
+        assert_eq!(rig.store.hold().len(), 2, "recorded once, not twice");
         rig.tx.send(Msg::Config(Clipboard { paused: true, ..cfg() })).unwrap();
         assert_eq!(write("Alpha"), Ok(()));
         rig.settle();
-        assert_eq!(rig.store.lock().unwrap().len(), 2, "a paused history records nothing");
-        assert_eq!(rig.shared.lock().unwrap().written_text, vec!["ALPHA", "Alpha"]);
-        rig.shared.lock().unwrap().write_fails = true;
+        assert_eq!(rig.store.hold().len(), 2, "a paused history records nothing");
+        assert_eq!(rig.shared.hold().written_text, vec!["ALPHA", "Alpha"]);
+        rig.shared.hold().write_fails = true;
         assert_eq!(write("x"), Err("clipboard busy".into()));
         rig.stop();
     }
@@ -537,8 +538,8 @@ mod tests {
         let rig = Rig::new(cfg(), None);
         rig.copy(Captured::Text("x".into()));
         rig.wait_for("x", |s| s.len() == 1);
-        let id = rig.store.lock().unwrap().items()[0].id;
-        rig.shared.lock().unwrap().write_fails = true;
+        let id = rig.store.hold().items()[0].id;
+        rig.shared.hold().write_fails = true;
         let (rtx, rrx) = mpsc::channel();
         rig.tx.send(Msg::Copy(id, rtx)).unwrap();
         assert_eq!(rrx.recv_timeout(Duration::from_secs(2)).unwrap(), Err("clipboard busy".into()));
@@ -555,7 +556,7 @@ mod tests {
             rig.copy(Captured::Text(t.into()));
             rig.settle();
         }
-        let ids: Vec<u64> = rig.store.lock().unwrap().items().iter().map(|i| i.id).collect();
+        let ids: Vec<u64> = rig.store.hold().items().iter().map(|i| i.id).collect();
         let (rtx, rrx) = mpsc::channel();
         rig.tx.send(Msg::Pin(ids[0], true, rtx)).unwrap();
         assert_eq!(rrx.recv_timeout(Duration::from_secs(2)).unwrap(), Ok(()));
@@ -563,7 +564,7 @@ mod tests {
         rig.wait_for("deleted", |s| s.len() == 2);
         rig.tx.send(Msg::Clear(true)).unwrap();
         rig.wait_for("only pinned left", |s| s.len() == 1);
-        assert_eq!(rig.store.lock().unwrap().items()[0].id, ids[0]);
+        assert_eq!(rig.store.hold().items()[0].id, ids[0]);
         rig.tx.send(Msg::Clear(false)).unwrap();
         rig.wait_for("empty", |s| s.is_empty());
         rig.stop();
@@ -573,10 +574,10 @@ mod tests {
     fn status_events_describe_recording_state() {
         let rig = Rig::new(cfg(), None);
         rig.settle();
-        assert!(rig.statuses.lock().unwrap().first().unwrap().recording);
+        assert!(rig.statuses.hold().first().unwrap().recording);
         rig.tx.send(Msg::Config(Clipboard { paused: true, ..cfg() })).unwrap();
         rig.settle();
-        let last = rig.statuses.lock().unwrap().last().cloned().unwrap();
+        let last = rig.statuses.hold().last().cloned().unwrap();
         assert!(last.enabled && last.paused && !last.recording);
         rig.stop();
     }
@@ -607,7 +608,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert!(!root.exists());
-        assert_eq!(rig.store.lock().unwrap().len(), 2);
+        assert_eq!(rig.store.hold().len(), 2);
         rig.stop();
         assert!(!root.exists(), "stopping with persistence off writes nothing");
 
@@ -617,7 +618,7 @@ mod tests {
         let rig = Rig::new(cfg(), Some(root.clone()));
         rig.settle();
         assert!(!root.exists());
-        assert!(rig.store.lock().unwrap().is_empty());
+        assert!(rig.store.hold().is_empty());
         rig.stop();
     }
 
@@ -628,10 +629,10 @@ mod tests {
         rig.wait_for("recorded", |s| s.len() == 1);
         rig.tx.send(Msg::Config(Clipboard::default())).unwrap();
         rig.wait_for("forgotten", |s| s.is_empty());
-        let reads = rig.shared.lock().unwrap().reads;
+        let reads = rig.shared.hold().reads;
         rig.copy(Captured::Text("ignored".into()));
         rig.settle();
-        assert_eq!(rig.shared.lock().unwrap().reads, reads);
+        assert_eq!(rig.shared.hold().reads, reads);
         rig.stop();
     }
 }

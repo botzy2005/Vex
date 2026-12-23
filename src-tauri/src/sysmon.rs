@@ -1,6 +1,7 @@
 //! System Monitor: one command the page calls on a timer, only while the widget is visible.
 //! Nothing runs in the background. The previous reading is kept so rates can be computed from the difference.
 
+use vex_core::lock::Lock;
 use std::sync::Mutex;
 use vex_core::sysmon::{compute, Raw, Snapshot};
 
@@ -16,10 +17,10 @@ impl SysmonHandle {
     /// Forget the previous reading (the page calls this when the widget is shown again after a pause,
     /// so a long gap does not produce one misleading average).
     pub fn reset(&self) {
-        *self.prev.lock().unwrap() = None;
+        *self.prev.hold() = None;
         #[cfg(windows)]
         {
-            *self.loads.lock().unwrap() = None;
+            *self.loads.hold() = None;
         }
     }
 
@@ -30,10 +31,10 @@ impl SysmonHandle {
             Err(e) => return Snapshot::unavailable(&e),
         };
         #[cfg(windows)]
-        if let Some(l) = self.loads.lock().unwrap().get_or_insert_with(crate::loads_windows::Loads::open) {
+        if let Some(l) = self.loads.hold().get_or_insert_with(crate::loads_windows::Loads::open) {
             (cur.gpu, cur.disk) = l.read();
         }
-        let mut prev = self.prev.lock().unwrap();
+        let mut prev = self.prev.hold();
         let snap = compute(prev.as_ref(), &cur);
         *prev = Some(cur);
         snap

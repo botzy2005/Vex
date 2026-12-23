@@ -11,6 +11,7 @@
 //! (zero CPU); with running timers it wakes at the earliest end, and at least every 30 s so a sleep/wake or
 //! clock change is noticed promptly.
 
+use vex_core::lock::Lock;
 use serde::Serialize;
 use std::{
     collections::BTreeMap,
@@ -35,7 +36,7 @@ fn unix_ms() -> u64 {
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
+    m.hold()
 }
 
 struct Inner {
@@ -97,7 +98,7 @@ impl HubHandle {
 
     fn save_timers(&self, t: &Timers) {
         if let Err(e) = jsonfile::save(&self.inner.timers_path, t) {
-            eprintln!("vex: could not save timers.json: {e}");
+            note!("could not save timers.json: {e}");
         }
     }
 

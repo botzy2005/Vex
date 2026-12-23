@@ -4,6 +4,7 @@
 //! on-disk location and the channel. Clipboard data never travels in an event: `clipboard-changed`
 //! carries only the status, and the UI asks for the list when it is shown.
 
+use vex_core::lock::Lock;
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
@@ -27,13 +28,12 @@ fn now_ms() -> u64 {
 impl ClipboardHandle {
     pub fn status(&self) -> Status {
         self.status
-            .lock()
-            .unwrap()
+            .hold()
             .clone()
-            .unwrap_or_else(|| self.store.lock().unwrap().status(false))
+            .unwrap_or_else(|| self.store.hold().status(false))
     }
     pub fn list(&self, query: &str) -> Vec<ItemView> {
-        self.store.lock().unwrap().list(query)
+        self.store.hold().list(query)
     }
     pub fn configure(&self, cfg: Clipboard) {
         let _ = self.tx.send(Msg::Config(cfg));
@@ -57,21 +57,21 @@ impl ClipboardHandle {
         Ok(previews(&self.text(id)?))
     }
     fn text(&self, id: u64) -> Result<String, String> {
-        self.store.lock().unwrap().text_of(id).ok_or_else(|| "That entry is no longer in the history.".to_string())
+        self.store.hold().text_of(id).ok_or_else(|| "That entry is no longer in the history.".to_string())
     }
     pub fn text_of(&self, id: u64) -> Option<String> {
-        self.store.lock().unwrap().text_of(id)
+        self.store.hold().text_of(id)
     }
     /// A copied picture, as PNG.
     pub fn picture(&self, id: u64) -> Result<Vec<u8>, String> {
-        match self.store.lock().unwrap().content_of(id) {
+        match self.store.hold().content_of(id) {
             Some(vex_core::clipboard::store::Content::Image(d)) => Ok(d.png.clone()),
             Some(_) => Err("That entry is not a picture.".into()),
             None => Err("That entry is no longer in the history.".into()),
         }
     }
     pub fn text_for_ai(&self, id: u64) -> Result<String, String> {
-        self.store.lock().unwrap().text_for_ai(id)
+        self.store.hold().text_for_ai(id)
     }
     pub fn copy_as(&self, id: u64, t: Transform) -> Result<(), String> {
         let out = apply(t, &self.text(id)?).ok_or("That does not apply to this entry.")?;
@@ -104,7 +104,7 @@ pub fn start(app: AppHandle, initial: Clipboard, dir: std::path::PathBuf) -> Cli
         .name("vex-clipboard".into())
         .spawn(move || {
             let on_change = move |st: &Status| {
-                *s_status.lock().unwrap() = Some(st.clone());
+                *s_status.hold() = Some(st.clone());
                 let _ = app.emit("clipboard-changed", st);
             };
             run_loop(

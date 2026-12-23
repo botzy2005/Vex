@@ -5,6 +5,7 @@
 //! (keyboard keys, other apps, the Windows flyout, a different default device) as a message, so there is no
 //! polling. The pure rules (rounding, clamping, stepping) live in `vex_core::volume`.
 
+use vex_core::lock::Lock;
 use std::sync::{mpsc, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
@@ -36,7 +37,7 @@ pub struct VolumeHandle {
 
 impl VolumeHandle {
     fn sender(&self, app: &AppHandle) -> mpsc::Sender<Msg> {
-        let mut guard = self.tx.lock().unwrap();
+        let mut guard = self.tx.hold();
         if let Some(tx) = guard.as_ref() {
             return tx.clone();
         }
@@ -75,7 +76,7 @@ fn start(app: AppHandle) -> mpsc::Sender<Msg> {
         let mut audio = match crate::volume_windows::Audio::new(events) {
             Ok(a) => a,
             Err(e) => {
-                eprintln!("vex: Windows volume control is unavailable: {e}");
+                note!("Windows volume control is unavailable: {e}");
                 let st = VolumeState::unavailable("Volume control is unavailable");
                 publish(&app, &mut last, &st);
                 for msg in rx {

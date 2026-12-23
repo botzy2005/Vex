@@ -135,6 +135,8 @@ export interface Harness {
   /** Simulate another program copying text or an image (recorded only while the module is on and not paused). */
   clipboardCopyExternal(c: { kind: 'text'; text: string } | { kind: 'image'; seed?: number; sensitive?: boolean }): void;
   /** What a "copy back" last put on the simulated clipboard. */
+  /** Errors of this page that went to VEX's log. */
+  readonly problems: string[];
   readonly clipboardWrites: Array<{ kind: 'text' | 'image'; text?: string; id: number }>;
   /** Entries the user sent to the AI provider. */
   readonly clipboardAiSends: Array<{ id: number; kind: LauncherAiKind; language: string | null }>;
@@ -365,6 +367,7 @@ export function createTestBackend(): Backend {
   let nextCid = 1;
   let skippedSensitive = 0;
   let clipNote: string | null = null;
+  const problems: string[] = [];
   const clipboardWrites: Array<{ kind: 'text' | 'image'; text?: string; id: number }> = [];
   const clipboardAiSends: Array<{ id: number; kind: LauncherAiKind; language: string | null }> = [];
   // A few of the conversions, enough to drive the page. The real ones are `vex_core::clipboard::transform`.
@@ -716,6 +719,7 @@ export function createTestBackend(): Backend {
     },
     notificationOpens,
     clipboardWrites,
+    problems,
     clipboardAiSends,
     failNextClipboardCopy(m) {
       failCopy = m;
@@ -970,6 +974,7 @@ export function createTestBackend(): Backend {
     },
     onAiEvent: (cb) => sub(aiSubs, cb),
     aiMetrics: async () => metrics,
+    pageProblem: async (text) => void problems.push(text),
     startTimes: async () => [{ name: 'window shown', ms: 310 }, { name: 'island drawn', ms: 640 }],
     aiMetricsClear: async () => {
       metrics = { requests: [], requestsSent: metrics.requestsSent };

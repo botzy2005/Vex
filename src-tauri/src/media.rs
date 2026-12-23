@@ -1,5 +1,6 @@
 //! Runs the media engine on its own thread and bridges it to Tauri.
 
+use vex_core::lock::Lock;
 use vex_core::media::{
     run_loop, MediaEngine, MediaState, Msg, TransportCommand, UnavailableSource,
 };
@@ -37,7 +38,7 @@ fn now_ms() -> u64 {
 
 impl MediaHandle {
     pub fn state(&self) -> MediaState {
-        self.state.lock().unwrap().clone()
+        self.state.hold().clone()
     }
 
     /// Send a command to the player and wait (briefly) for its verdict.
@@ -52,12 +53,12 @@ impl MediaHandle {
     }
 
     pub fn timing_status(&self) -> TimingStatus {
-        self.timing.lock().unwrap().clone()
+        self.timing.hold().clone()
     }
 
     /// Start or stop the developer timing log. A new log is a new CSV file in VEX's log folder.
     pub fn set_timing(&self, app: &AppHandle, enabled: bool) -> Result<TimingStatus, String> {
-        let mut status = self.timing.lock().unwrap();
+        let mut status = self.timing.hold();
         if enabled == status.enabled {
             return Ok(status.clone());
         }
@@ -88,7 +89,7 @@ impl MediaHandle {
 
     /// Add a row to the timing log ("line": the island showed a new lyric line, "heard": the listener heard one start).
     pub fn timing_event(&self, kind: &str, note: &str) {
-        if self.timing.lock().unwrap().enabled {
+        if self.timing.hold().enabled {
             let _ = self.tx.send(Msg::LogEvent(kind.to_string(), note.to_string()));
         }
     }
@@ -103,7 +104,7 @@ pub fn start(app: AppHandle) -> MediaHandle {
         .name("vex-media".into())
         .spawn(move || {
             let on_state = move |s: &MediaState| {
-                *shared.lock().unwrap() = s.clone();
+                *shared.hold() = s.clone();
                 let _ = app.emit("media-state", s);
             };
             #[cfg(windows)]
@@ -112,7 +113,7 @@ pub fn start(app: AppHandle) -> MediaHandle {
                 match crate::media_windows::WindowsSource::new() {
                     Ok(source) => run_loop(MediaEngine::new(source), rx, on_state, now_ms),
                     Err(e) => {
-                        eprintln!("vex: Windows media sessions are unavailable: {e}");
+                        note!("Windows media sessions are unavailable: {e}");
                         let msg = format!("Windows media sessions are unavailable: {e}");
                         run_loop(
                             MediaEngine::new(UnavailableSource(msg)),

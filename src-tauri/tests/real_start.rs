@@ -162,7 +162,14 @@ fn vex_starts_and_answers_its_shortcuts() {
     let mut vex = start(true);
     let pid = vex.id();
     let err = vex.stderr.take().unwrap();
-    std::thread::spawn(move || BufReader::new(err).lines().map_while(Result::ok).for_each(|l| println!("REAL START says: {l}")));
+    let said = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let hear = said.clone();
+    std::thread::spawn(move || {
+        BufReader::new(err).lines().map_while(Result::ok).for_each(|l| {
+            println!("REAL START says: {l}");
+            hear.lock().unwrap().push_str(&l);
+        })
+    });
     all.0.push(vex);
 
     assert!(appears(pid, "VEX", 60_000).is_some(), "the island never came");
@@ -227,6 +234,24 @@ fn vex_starts_and_answers_its_shortcuts() {
     picture("lens");
     let (n, mem, _) = cost(pid);
     println!("REAL START: with everything open {n} processes, {mem} MB private");
+    press(&[VK_ESCAPE.0]);
+    wait(500);
+
+    // The processes that draw VEX's pages die: the pages come back by themselves.
+    let kill = "Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | Where-Object { $_.CommandLine -like '*--type=renderer*' -and $_.CommandLine -like '*com.vex.desktop*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force; 'ended ' + $_.ProcessId }";
+    let done = Command::new("powershell").args(["-NoProfile", "-Command", kill]).creation_flags(NO_WINDOW).output().unwrap();
+    println!("REAL START: {}", String::from_utf8_lossy(&done.stdout).replace(['\r', '\n'], " "));
+    wait(6000);
+    press(&[ctrl, alt, b'I' as u16]);
+    wait(1500);
+    picture("came-back");
+    if !said.lock().unwrap().contains("the island page has ended; bringing it back: true") {
+        println!("REAL START: the end of the island's page WAS NOT NOTICED");
+        failed.push("the island after its page died".into());
+    }
+    if let Some(dir) = std::env::var_os("APPDATA") {
+        println!("REAL START: vex.log\n{}", std::fs::read_to_string(std::path::Path::new(&dir).join("com.vex.desktop/vex.log")).unwrap_or_default());
+    }
     assert!(all.0[1].try_wait().unwrap().is_none(), "VEX is no longer running");
     assert!(failed.is_empty(), "missing: {failed:?}");
 }

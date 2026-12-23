@@ -764,6 +764,7 @@ pub fn chat_clear_all(service: State<Arc<AiService>>) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vex_core::lock::Lock;
     use serde_json::{json, Value};
     use std::io::{Read, Write};
     use std::net::TcpListener;
@@ -835,7 +836,7 @@ mod tests {
                     }
                     let body = String::from_utf8_lossy(&buf[header_end..]).to_string();
                     let req = Req { path, headers, body };
-                    log.lock().unwrap().push(req.clone());
+                    log.hold().push(req.clone());
                     let r = handler(&req);
                     let _ = write!(stream, "HTTP/1.1 {} X\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n", r.status);
                     let _ = stream.flush();
@@ -903,7 +904,7 @@ mod tests {
         let n = Arc::new(Mutex::new(0));
         let n2 = n.clone();
         let (port, log) = serve(Arc::new(move |_| {
-            let mut c = n2.lock().unwrap();
+            let mut c = n2.hold();
             *c += 1;
             if *c == 1 {
                 reply(200, &[(0, &ndjson("Hel", false)), (150, &ndjson("lo ", false)), (150, &ndjson("there", false)), (0, &ndjson("", true))])
@@ -924,7 +925,7 @@ mod tests {
         // follow-up in the same conversation: the model must receive the earlier turns
         let ev2 = chat(&h, &cfg, Some(conv.clone()), "and then?", None).unwrap();
         assert_eq!(text_of(&ev2), "Sure");
-        let sent = log.lock().unwrap().last().unwrap().json();
+        let sent = log.hold().last().unwrap().json();
         let msgs = sent["messages"].as_array().unwrap();
         let roles: Vec<_> = msgs.iter().map(|m| m["role"].as_str().unwrap()).collect();
         assert_eq!(roles, vec!["system", "user", "assistant", "user"]);
@@ -952,13 +953,13 @@ mod tests {
             let v: serde_json::Value = serde_json::from_str(body).unwrap();
             v["messages"].as_array().unwrap().iter().filter(|m| m["role"] == "user").map(|m| m["content"].as_str().unwrap_or("").to_string()).collect::<Vec<_>>().join("\n")
         };
-        let plain = log.lock().unwrap().last().unwrap().body.clone();
+        let plain = log.hold().last().unwrap().body.clone();
         assert!(!user_text(&plain).contains("Context from the VEX app"), "no context unless the user asked for it");
         assert!(plain.contains("never claim you cannot see it"), "the system prompt tells the model how to treat shared context");
 
         let ctx = ContextPayload { label: "Now playing".into(), text: "Song X by Artist Y (playing)".into() };
         chat(&h, &cfg, None, "what song is this?", Some(ctx)).unwrap();
-        let with = log.lock().unwrap().last().unwrap().body.clone();
+        let with = log.hold().last().unwrap().body.clone();
         assert!(user_text(&with).contains("Song X by Artist Y") && user_text(&with).contains("what song is this?"));
         assert!(user_text(&with).contains("[Context from the VEX app"), "shared context is clearly marked for the model");
         let conv = h.svc.chat_list();
@@ -976,7 +977,7 @@ mod tests {
             let prep = h.svc.prepare_lens(&cfg, conv, &r, picture.map(Arc::from)).unwrap();
             let id = prep.conversation_id.clone();
             h.svc.execute(prep, &mut |_| {});
-            (id, log.lock().unwrap().last().unwrap().json())
+            (id, log.hold().last().unwrap().json())
         };
         use vex_core::lens::Task;
         let (id, sent) = ask(None, &Task::Identify, Some("UElDVFVSRQ"));
@@ -989,7 +990,7 @@ mod tests {
         assert!(last(&sent)["images"].is_null() && last(&sent)["content"].as_str().unwrap().contains("What colour?"));
         // an ordinary chat never gets it, and nothing is on disk until the user keeps it
         chat(&h, &cfg, None, "hi", None).unwrap();
-        assert!(!log.lock().unwrap().last().unwrap().body.contains("UElDVFVSRQ"));
+        assert!(!log.hold().last().unwrap().body.contains("UElDVFVSRQ"));
         let disk = || std::fs::read_to_string(h.dir.path().join("chats.json")).unwrap();
         assert!(!disk().contains("What colour?") && !h.svc.chat_list().iter().any(|c| c.id == id));
         h.svc.chat_keep(&id).unwrap();
@@ -1041,7 +1042,7 @@ mod tests {
         let e = &ev.last().unwrap().1;
         assert_eq!(e.error_kind, Some(ErrorKind::ModelMissing));
         assert!(e.message.as_ref().unwrap().contains("ollama pull ghost"));
-        assert!(log.lock().unwrap().iter().all(|r| r.path == "/api/chat"), "VEX must never call /api/pull");
+        assert!(log.hold().iter().all(|r| r.path == "/api/chat"), "VEX must never call /api/pull");
     }
 
     #[test]
@@ -1066,13 +1067,13 @@ mod tests {
         h.svc.set_key(AiProvider::OpenAiCompatible, "  sk-live-test-key ").unwrap();
         let ok = chat(&h, &cfg, None, "hi", None).unwrap();
         assert_eq!(text_of(&ok), "authed");
-        assert!(!log.lock().unwrap().last().unwrap().body.contains("sk-live-test-key"), "key must not be in the body");
+        assert!(!log.hold().last().unwrap().body.contains("sk-live-test-key"), "key must not be in the body");
 
         h.svc.clear_key(AiProvider::OpenAiCompatible).unwrap();
         assert!(!h.svc.key_status(AiProvider::OpenAiCompatible).unwrap());
         let after = chat(&h, &cfg, None, "hi", None).unwrap();
         assert_eq!(after.last().unwrap().1.error_kind, Some(ErrorKind::Auth), "after clearing, requests carry no credentials");
-        assert!(log.lock().unwrap().last().unwrap().header("authorization").is_none());
+        assert!(log.hold().last().unwrap().header("authorization").is_none());
     }
 
     #[test]
@@ -1108,7 +1109,7 @@ mod tests {
         };
         assert_eq!(again(), ["why is the sky blue?", "first"], "the try failed: nothing is lost");
         assert_eq!(again(), ["why is the sky blue?", "second"]);
-        let bodies: Vec<_> = seen.lock().unwrap().iter().map(|r| r.body.clone()).collect();
+        let bodies: Vec<_> = seen.hold().iter().map(|r| r.body.clone()).collect();
         assert_eq!(bodies[0], bodies[2], "the old answer is not sent along");
         assert!(h.svc.prepare_ask(&c, Ask::Again { conversation_id: "gone" }).is_err());
         assert!(chat(&h, &c, Some(id), "and now?", None).is_ok(), "a refused try leaves the chat usable");
@@ -1134,9 +1135,9 @@ mod tests {
         assert_eq!(text_of(&chat(&h, &cfg, None, "a", None).unwrap()), "from ollama");
         cfg.provider = AiProvider::OpenAiCompatible;
         assert_eq!(text_of(&chat(&h, &cfg, None, "b", None).unwrap()), "from compat");
-        assert_eq!(l_ollama.lock().unwrap().last().unwrap().json()["model"], "llama3.2");
-        assert_eq!(l_compat.lock().unwrap().last().unwrap().json()["model"], "other-model");
-        assert_eq!(l_compat.lock().unwrap().last().unwrap().path, "/v1/chat/completions");
+        assert_eq!(l_ollama.hold().last().unwrap().json()["model"], "llama3.2");
+        assert_eq!(l_compat.hold().last().unwrap().json()["model"], "other-model");
+        assert_eq!(l_compat.hold().last().unwrap().path, "/v1/chat/completions");
     }
 
     #[test]
@@ -1197,7 +1198,7 @@ mod tests {
         let spec = ai::chat_request(provider, &base, model, "sys", &[ai::ChatTurn::user("hello")], key).unwrap();
         let t = UreqTransport::new(Duration::from_secs(5));
         let run = ai::run_chat(&t, provider, &base, model, key, &spec, &AtomicBool::new(false), &mut |_| {});
-        let reqs = log.lock().unwrap().clone();
+        let reqs = log.hold().clone();
         (run, reqs)
     }
 
@@ -1324,7 +1325,7 @@ mod tests {
         let (port, log) = thinking_ollama();
         let h = harness();
         let ev = chat(&h, &cfg(AiProvider::Ollama, port, "qwen"), None, "hi", None).unwrap();
-        let sent = log.lock().unwrap().last().unwrap().json();
+        let sent = log.hold().last().unwrap().json();
         assert_eq!(sent["think"], json!(false));
         assert_eq!(sent["keep_alive"], json!("30m"));
         assert_eq!(sent["options"]["num_ctx"], json!(4096));
@@ -1390,7 +1391,7 @@ mod tests {
             let ev = chat(&h, &c, conv.clone(), &long, None).unwrap();
             conv = Some(ev[0].1.conversation_id.clone());
         }
-        let sent = log.lock().unwrap().last().unwrap().json();
+        let sent = log.hold().last().unwrap().json();
         let history: usize = sent["messages"].as_array().unwrap().iter().filter(|m| m["role"] != "system").map(|m| m["content"].as_str().unwrap().chars().count()).sum();
         let (_, budget) = ai::history_budget(AiProvider::Ollama, 4096);
         assert!(history <= budget + 1500, "history {history} must stay near the {budget}-char budget, not grow with the chat");
@@ -1398,7 +1399,7 @@ mod tests {
 
         let big = ContextPayload { label: "Lyrics".into(), text: "l".repeat(20_000) };
         chat(&h, &c, None, "explain these lyrics", Some(big)).unwrap();
-        let body = log.lock().unwrap().last().unwrap().body.clone();
+        let body = log.hold().last().unwrap().body.clone();
         assert!(body.matches('l').count() < 5000 && body.len() < 9000, "shared context is capped for a small window ({} bytes)", body.len());
     }
 
@@ -1463,7 +1464,7 @@ mod tests {
         assert!(vex.payload_bytes > direct.payload_bytes, "VEX also sends its system prompt");
         assert!(rows[3].first_thinking_ms.is_some() && rows[3].first_token_ms.unwrap() >= rows[3].first_thinking_ms.unwrap());
         assert!(rows[5].error.as_deref().unwrap().contains("never downloads"), "{:?}", rows[5].error);
-        let reqs = log.lock().unwrap();
+        let reqs = log.hold();
         assert!(reqs.iter().all(|r| !r.path.contains("pull") && !r.path.contains("create")), "nothing is ever downloaded");
         // generation is capped so a benchmark cannot run away
         let chat_req = reqs.iter().find(|r| r.path == "/api/chat").unwrap().json();

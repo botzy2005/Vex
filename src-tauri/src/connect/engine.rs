@@ -4,6 +4,7 @@
 //! VEX Link protocol (`vex-link`) over any byte stream. `mod.rs` wraps it for the app; the tests below drive it with an
 //! in-memory stream and a real TLS socket, with a Rust "phone" playing the other side.
 
+use vex_core::lock::Lock;
 use super::hub::{parse_key, Dir, FileRec, FreeSpaceFn, Hub, Record, St, MAX_ACTIVE_PER_DEVICE};
 use super::tls::TlsMaterial;
 use super::xfer::{Out, OutTx, Post, SessionXfer, XCmd};
@@ -52,7 +53,7 @@ pub type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
 pub type AddrFn = Arc<dyn Fn() -> Vec<IpAddr> + Send + Sync>;
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
+    m.hold()
 }
 
 /// Why a connection ended. Only used to decide what to do next; details are never sent to the peer.

@@ -1,6 +1,7 @@
 //! Looking after the user's own data: saving settings without holding up the interface, saying when something went
 //! wrong with a file, and backups. What a backup may contain and how a file is checked is in `vex_core::backup`.
 
+use vex_core::lock::Lock;
 use serde::Serialize;
 use std::{
     path::{Path, PathBuf},
@@ -23,7 +24,7 @@ const SHORTCUTS: usize = 4;
 pub const REST: Duration = Duration::from_millis(250);
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
+    m.hold()
 }
 
 fn unix_ms() -> u64 {
@@ -68,7 +69,7 @@ impl Saver {
             }
         });
         if let Err(e) = spawned {
-            eprintln!("vex: settings cannot be saved: {e}");
+            note!("settings cannot be saved: {e}");
         }
         me
     }

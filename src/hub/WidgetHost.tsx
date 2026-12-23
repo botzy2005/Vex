@@ -27,9 +27,6 @@ class Boundary extends Component<BoundaryProps, { error: Error | null }> {
   static getDerivedStateFromError(error: Error) {
     return { error };
   }
-  componentDidCatch(error: Error) {
-    console.error('widget failed:', error);
-  }
   render() {
     if (!this.state.error) return this.props.children;
     return (

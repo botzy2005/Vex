@@ -2,6 +2,7 @@
 //!
 //! This is only the *record*. The tasks that move bytes live in `xfer.rs`; they call into the hub to report progress.
 
+use vex_core::lock::Lock;
 use serde::{Deserialize, Serialize};
 use std::{
     path::{Path, PathBuf},
@@ -32,7 +33,7 @@ const SPEED_WINDOW: Duration = Duration::from_millis(500);
 const NOTIFY_EVERY: Duration = Duration::from_millis(250);
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
+    m.hold()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]

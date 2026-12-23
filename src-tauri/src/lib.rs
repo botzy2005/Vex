@@ -2,6 +2,8 @@
 //! shortcuts, provides the tray menu and exposes the commands the UI calls. Each feature lives in its own module; the
 //! rules that do not need Windows live in `vex-core`, where they are unit-tested.
 
+#[macro_use]
+mod log;
 mod ai;
 mod clipboard;
 mod connect;
@@ -35,7 +37,7 @@ mod began;
 mod sysmon;
 #[cfg(windows)]
 mod sysmon_windows;
-mod web_memory;
+mod web;
 mod welcome;
 mod volume;
 #[cfg(windows)]
@@ -52,6 +54,7 @@ mod media_windows;
 #[cfg(windows)]
 mod notifications_windows;
 
+use vex_core::lock::Lock;
 use vex_core::{
     lyrics::{LyricsResult, TrackQuery},
     media::{MediaState, TransportCommand},
@@ -129,15 +132,15 @@ fn apply_island_geometry(app: &AppHandle) {
         return;
     };
     let state = app.state::<AppState>();
-    let (w, h) = *state.island_size.lock().unwrap();
-    let s = state.settings.lock().unwrap().clone();
+    let (w, h) = *state.island_size.hold();
+    let s = state.settings.hold().clone();
 
     let (rects, primary_idx) = monitor_rects(app);
     let Some((_, monitor)) = pick_monitor(&rects, primary_idx, s.island.monitor_index) else {
         return;
     };
-    let offset = (*state.island_drag.lock().unwrap()).unwrap_or(s.island.offset_x);
-    let hidden = *state.island_hidden.lock().unwrap() && s.island.visibility == Visibility::Auto;
+    let offset = (*state.island_drag.hold()).unwrap_or(s.island.offset_x);
+    let hidden = *state.island_hidden.hold() && s.island.visibility == Visibility::Auto;
     let r = if hidden {
         strip_rect(&monitor, w, offset)
     } else {
@@ -150,7 +153,7 @@ fn apply_island_geometry(app: &AppHandle) {
 /// Bring a hidden island back (shortcut, tray "Show VEX"). The page is told even when it is already
 /// visible, so it restarts its hide timer instead of vanishing a moment later.
 pub(crate) fn reveal_island(app: &AppHandle) {
-    let was_hidden = std::mem::replace(&mut *app.state::<AppState>().island_hidden.lock().unwrap(), false);
+    let was_hidden = std::mem::replace(&mut *app.state::<AppState>().island_hidden.hold(), false);
     if was_hidden {
         apply_island_geometry(app);
     }
@@ -166,9 +169,9 @@ fn toggle_island(app: &AppHandle) {
 /// strip, or a screenshot confirmation). Hiding is only honoured in Auto-Hide mode. Returns whether the island is hidden now.
 #[tauri::command]
 fn set_island_hidden(app: AppHandle, state: State<AppState>, hidden: bool) -> bool {
-    let allowed = state.settings.lock().unwrap().island.visibility == Visibility::Auto;
+    let allowed = state.settings.hold().island.visibility == Visibility::Auto;
     let now = hidden && allowed;
-    let changed = std::mem::replace(&mut *state.island_hidden.lock().unwrap(), now) != now;
+    let changed = std::mem::replace(&mut *state.island_hidden.hold(), now) != now;
     if changed {
         apply_island_geometry(&app);
     }
@@ -242,12 +245,12 @@ fn register_hotkeys(app: &AppHandle, s: &Settings) -> Vec<String> {
 
 #[tauri::command]
 fn get_settings(state: State<AppState>) -> Settings {
-    state.settings.lock().unwrap().clone()
+    state.settings.hold().clone()
 }
 
 #[tauri::command]
 fn update_settings(app: AppHandle, state: State<AppState>, patch: Value) -> Result<UpdateResult, String> {
-    let next = state.settings.lock().unwrap().with_patch(&patch).map_err(|e| e.to_string())?;
+    let next = state.settings.hold().with_patch(&patch).map_err(|e| e.to_string())?;
     apply_settings(&app, next.clone());
     Ok(UpdateResult { settings: next })
 }
@@ -256,12 +259,12 @@ fn update_settings(app: AppHandle, state: State<AppState>, patch: Value) -> Resu
 pub(crate) fn apply_settings(app: &AppHandle, next: Settings) {
     let state = app.state::<AppState>();
     let (old_shortcuts, old_notifications, old_clipboard, old_history, old_launcher) = {
-        let current = state.settings.lock().unwrap();
+        let current = state.settings.hold();
         ((current.island.hotkey.clone(), current.screenshot.hotkey.clone(), current.screenshot.hotkey_mode, current.launcher.hotkey.clone(), current.launcher.enabled, current.lens.hotkey.clone(), current.lens.enabled), current.notifications.clone(), current.clipboard.clone(), current.screenshot.history, current.launcher.clone())
     };
 
     state.saver.save(next.clone());
-    *state.settings.lock().unwrap() = next.clone();
+    *state.settings.hold() = next.clone();
 
     if next.notifications != old_notifications {
         app.state::<notifications::NotificationHandle>().configure(next.notifications.clone());
@@ -287,7 +290,7 @@ pub(crate) fn apply_settings(app: &AppHandle, next: Settings) {
     if (next.island.hotkey.clone(), next.screenshot.hotkey.clone(), next.screenshot.hotkey_mode, next.launcher.hotkey.clone(), next.launcher.enabled, next.lens.hotkey.clone(), next.lens.enabled) != old_shortcuts {
         data::shortcut_problems(app, register_hotkeys(app, &next));
     }
-    if next.island.visibility != Visibility::Auto && std::mem::replace(&mut *state.island_hidden.lock().unwrap(), false) {
+    if next.island.visibility != Visibility::Auto && std::mem::replace(&mut *state.island_hidden.hold(), false) {
         // Switching to Always Visible while hidden brings the island back at once.
         let _ = app.emit("island-reveal", ());
     }
@@ -322,7 +325,7 @@ fn list_monitors(app: AppHandle) -> Vec<MonitorInfo> {
 fn set_island_size(app: AppHandle, state: State<AppState>, width: f64, height: f64) {
     if width.is_finite() && height.is_finite() && width > 0.0 && height > 0.0 {
         began::mark(began::DRAWN);
-        *state.island_size.lock().unwrap() = (width.min(1600.0), height.min(900.0));
+        *state.island_size.hold() = (width.min(1600.0), height.min(900.0));
         apply_island_geometry(&app);
     }
 }
@@ -332,18 +335,18 @@ fn set_island_size(app: AppHandle, state: State<AppState>, width: f64, height: f
 /// window inside the chosen monitor.
 #[tauri::command]
 fn set_island_offset(app: AppHandle, state: State<AppState>, offset_x: i32, commit: bool) -> i32 {
-    let (w, _) = *state.island_size.lock().unwrap();
-    let saved = state.settings.lock().unwrap().clone();
+    let (w, _) = *state.island_size.hold();
+    let saved = state.settings.hold().clone();
     let (rects, primary_idx) = monitor_rects(&app);
     let Some((_, monitor)) = pick_monitor(&rects, primary_idx, saved.island.monitor_index) else {
         return saved.island.offset_x;
     };
     let offset = clamp_offset(&monitor, w, offset_x.clamp(-4000, 4000));
     if commit {
-        *state.island_drag.lock().unwrap() = None;
+        *state.island_drag.hold() = None;
         let _ = update_settings(app.clone(), app.state::<AppState>(), json!({ "island": { "offsetX": offset } }));
     } else {
-        *state.island_drag.lock().unwrap() = Some(offset);
+        *state.island_drag.hold() = Some(offset);
         apply_island_geometry(&app);
     }
     offset
@@ -351,7 +354,7 @@ fn set_island_offset(app: AppHandle, state: State<AppState>, offset_x: i32, comm
 
 /// Put the island back in the centre (Settings and the tray both use this).
 pub(crate) fn reset_island_position(app: &AppHandle) {
-    *app.state::<AppState>().island_drag.lock().unwrap() = None;
+    *app.state::<AppState>().island_drag.hold() = None;
     let _ = update_settings(app.clone(), app.state::<AppState>(), json!({ "island": { "offsetX": 0 } }));
 }
 
@@ -479,7 +482,7 @@ async fn volume_step(
     volume: State<'_, volume::VolumeHandle>,
     direction: i64,
 ) -> Result<vex_core::volume::VolumeState, String> {
-    let step = state.settings.lock().unwrap().island.volume_step as i64;
+    let step = state.settings.hold().island.volume_step as i64;
     volume.run(&app, volume::Cmd::Step(direction.signum() * step))
 }
 
@@ -659,8 +662,10 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(web::watch())
         .setup(|app| {
             let dir = app.path().app_config_dir()?;
+            log::start(&dir, &app.package_info().version.to_string());
             let store = SettingsStore::new(dir.join("settings.json"));
             let loaded = store.load();
             let new_here = welcome::is_new(loaded.first_run, &dir);
@@ -699,7 +704,7 @@ pub fn run() {
                 Ok(h) => {
                     app.manage(h);
                 }
-                Err(e) => eprintln!("vex: VEX Connect is unavailable: {e}"),
+                Err(e) => note!("VEX Connect is unavailable: {e}"),
             }
 
             let launcher_cfg = startup_settings.launcher.clone();
@@ -716,7 +721,7 @@ pub fn run() {
                     // The island first: the introduction points at it.
                     std::thread::sleep(std::time::Duration::from_millis(900));
                     if let Err(e) = welcome::open(&app) {
-                        eprintln!("vex: the introduction could not be shown: {e}");
+                        note!("the introduction could not be shown: {e}");
                     }
                 });
             }
@@ -802,7 +807,7 @@ pub fn run() {
                 if let Ok(hwnd) = w.hwnd() {
                     let handle = app.handle().clone();
                     if !display_windows::watch(hwnd.0, move || apply_island_geometry(&handle)) {
-                        eprintln!("vex: could not watch for display changes; the island is re-placed only when its size or settings change");
+                        note!("could not watch for display changes; the island is re-placed only when its size or settings change");
                     }
                 }
             }
@@ -834,6 +839,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             began::start_times,
+            log::page_problem,
             get_settings,
             update_settings,
             list_monitors,

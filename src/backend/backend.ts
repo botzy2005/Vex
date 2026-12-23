@@ -197,6 +197,8 @@ export interface Backend {
   /** Timing of the most recent chat requests (numbers only). */
   aiMetrics(): Promise<MetricsView>;
   aiMetricsClear(): Promise<void>;
+  /** An error inside this page, for VEX's log on this PC. */
+  pageProblem(text: string): Promise<void>;
   /** How long after its start VEX reached each step. */
   startTimes(): Promise<Array<{ name: string; ms: number }>>;
   /** Load an installed Ollama model into memory now (never downloads). */

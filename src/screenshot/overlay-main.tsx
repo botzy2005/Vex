@@ -1,19 +1,7 @@
-import { createRoot } from 'react-dom/client';
-import { createBackend } from '../backend';
-import { BackendContext } from '../backend/hooks';
+import { mount } from '../shared/mount';
 import { Overlay } from './Overlay';
 import '../styles/tokens.css';
 import './overlay.css';
 
-createBackend()
-  .then((backend) => {
-    document.documentElement.dataset.backend = backend.kind;
-    createRoot(document.getElementById('root')!).render(
-      <BackendContext.Provider value={backend}>
-        <Overlay />
-      </BackendContext.Provider>,
-    );
-  })
-  .catch((e) => {
-    document.body.textContent = String(e);
-  });
+// It covers the whole screen, so it must never stay there broken.
+mount(Overlay, { whenBroken: (backend) => void backend.screenshotRegionCancel().catch(() => undefined) });

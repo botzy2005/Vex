@@ -1,5 +1,6 @@
 //! Runs the notification engine on its own thread and bridges it to Tauri.
 
+use vex_core::lock::Lock;
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
@@ -22,7 +23,7 @@ fn now_ms() -> u64 {
 
 impl NotificationHandle {
     pub fn view(&self) -> Option<View> {
-        self.view.lock().unwrap().clone()
+        self.view.hold().clone()
     }
     pub fn send(&self, msg: Msg) {
         let _ = self.tx.send(msg);
@@ -33,8 +34,7 @@ impl NotificationHandle {
     /// The application id that posted entry `id`, if it is still in the history.
     pub fn app_id_of(&self, id: u64) -> Option<String> {
         self.launch
-            .lock()
-            .unwrap()
+            .hold()
             .iter()
             .find(|(i, _)| *i == id)
             .map(|(_, a)| a.clone())
@@ -52,9 +52,9 @@ pub fn start(app: AppHandle, initial: Notifications) -> NotificationHandle {
         .name("vex-notifications".into())
         .spawn(move || {
             let on_view = move |v: &View| {
-                *shared_launch.lock().unwrap() =
+                *shared_launch.hold() =
                     v.entries.iter().map(|e| (e.id, e.app_id.clone())).collect();
-                *shared.lock().unwrap() = Some(v.clone());
+                *shared.hold() = Some(v.clone());
                 let _ = app.emit("notifications-view", v);
             };
             let source: Box<dyn NotificationSource> = make_source(wake);

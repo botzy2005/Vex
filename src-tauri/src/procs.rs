@@ -1,6 +1,7 @@
 //! Running apps: one reading per call, only while the widget is visible. The page names a program; the processes behind
 //! that name are looked up again here, so a page can never end a process by number.
 
+use vex_core::lock::Lock;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -53,12 +54,12 @@ impl Procs {
     pub fn list(&self) -> Result<Vec<App>, String> {
         let procs = platform::read()?;
         let now = Instant::now();
-        let last = self.before.lock().unwrap().replace((now, remember(&procs)));
+        let last = self.before.hold().replace((now, remember(&procs)));
         let elapsed = last.as_ref().map_or(0, |(t, _)| now.duration_since(*t).as_millis() as u64);
         let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
         let mut apps = busiest(group(&procs, last.as_ref().map(|(_, b)| b), elapsed, cores, &own_exe()), SHOWN);
         let pids = platform::pids(&procs);
-        let mut names = self.names.lock().unwrap();
+        let mut names = self.names.hold();
         for a in &mut apps {
             let key = a.exe.to_lowercase();
             if let Some(pid) = pids.get(&key) {
@@ -72,7 +73,7 @@ impl Procs {
 
     /// Forget the last reading, so the first numbers after a pause are not an average over it.
     pub fn reset(&self) {
-        *self.before.lock().unwrap() = None;
+        *self.before.hold() = None;
     }
 
     pub fn end(&self, exe: &str) -> Result<Ended, String> {

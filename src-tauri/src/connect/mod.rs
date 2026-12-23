@@ -6,6 +6,7 @@ pub mod hub;
 pub mod xfer;
 pub mod tls;
 
+use vex_core::lock::Lock;
 use engine::{Engine, EngineConfig};
 use std::{
     net::{IpAddr, SocketAddr},
@@ -22,7 +23,7 @@ pub const CONNECT: &str = "connect";
 pub const SERVICE_TYPE: &str = "_vexconnect._tcp.local.";
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
+    m.hold()
 }
 
 fn unix_secs() -> u64 {

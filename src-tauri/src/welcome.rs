@@ -1,5 +1,6 @@
 //! The first-run window: a short introduction, shown once when VEX has never run for this user, and again when asked.
 
+use vex_core::lock::Lock;
 use std::path::Path;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
@@ -31,7 +32,7 @@ pub fn open(app: &AppHandle) -> tauri::Result<()> {
 /// Closed in any way: the settings are saved, so the next start knows VEX has been here.
 pub fn seen(app: &AppHandle) {
     let state = app.state::<crate::AppState>();
-    let s = state.settings.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let s = state.settings.hold().clone();
     state.saver.save(s);
 }
 

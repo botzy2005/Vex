@@ -1,0 +1,4 @@
+/* Shown in place of a part that failed. Loaded by every page, so it brings everything it needs. */
+.vx-oops { box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 12px; margin: 6px auto; width: fit-content; max-width: 100%; padding: 10px 14px; border-radius: var(--r-md); background: var(--vex-elevated); color: var(--vex-text); font-family: var(--font); font-size: var(--fs-sm); text-align: center; pointer-events: auto; }
+.vx-oops button { border: 0; border-radius: var(--r-xs); padding: 5px 10px; background: var(--vex-hover); color: inherit; font: inherit; font-weight: var(--fw-semi); cursor: pointer; }
+.vx-oops button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

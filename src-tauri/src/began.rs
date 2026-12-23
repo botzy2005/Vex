@@ -1,5 +1,6 @@
 //! How long VEX takes to be there after it was started. Shown on the Developer page; never saved or sent.
 
+use vex_core::lock::Lock;
 use serde::Serialize;
 use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -21,31 +22,35 @@ pub fn began() {
     let _ = BEGAN.set(Instant::now());
 }
 
+/// How long VEX has been running.
+#[cfg(windows)]
+pub fn up_for() -> Duration {
+    BEGAN.get().map(|t| t.elapsed()).unwrap_or_default()
+}
+
 /// Note that `name` has been reached. Only the first time counts.
 pub fn mark(name: &'static str) {
     let Some(t) = BEGAN.get() else { return };
-    let mut all = MARKS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut all = MARKS.hold();
     if all.iter().any(|m| m.name == name) {
         return;
     }
     let ms = t.elapsed().as_millis() as u64;
-    if cfg!(debug_assertions) {
-        eprintln!("vex: {name} after {ms} ms");
-    }
+    note!("{name} after {ms} ms");
     all.push(Mark { name, ms });
     REACHED.notify_all();
 }
 
 /// Wait until `name` has been reached, or `most` has passed.
 pub fn wait_for(name: &str, most: Duration) -> bool {
-    let all = MARKS.lock().unwrap_or_else(|e| e.into_inner());
+    let all = MARKS.hold();
     let (all, _) = REACHED.wait_timeout_while(all, most, |a| !a.iter().any(|m| m.name == name)).unwrap_or_else(|e| e.into_inner());
     all.iter().any(|m| m.name == name)
 }
 
 #[tauri::command]
 pub fn start_times() -> Vec<Mark> {
-    MARKS.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    MARKS.hold().clone()
 }
 
 #[cfg(test)]

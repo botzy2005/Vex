@@ -4,6 +4,7 @@
 //! commands and events. Pixels are captured here (GDI, physical pixels) and stay on this PC: the
 //! webview only ever receives a thumbnail or, for the editor, the image the user chose to open.
 
+use vex_core::lock::Lock;
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
@@ -91,7 +92,7 @@ impl Shots {
         Self { history: Mutex::new(h), pending: Mutex::new(None) }
     }
     pub fn set_history_mode(&self, mode: ShotHistory) {
-        self.history.lock().unwrap().set_mode(mode);
+        self.history.hold().set_mode(mode);
     }
 }
 
@@ -104,7 +105,7 @@ pub struct ShotSource {
 }
 
 fn settings_of(app: &AppHandle) -> vex_core::settings::Screenshot {
-    app.state::<AppState>().settings.lock().unwrap().screenshot.clone()
+    app.state::<AppState>().settings.hold().screenshot.clone()
 }
 
 fn monitors(app: &AppHandle) -> Vec<(Rect, f64)> {
@@ -144,8 +145,8 @@ pub fn finish(app: &AppHandle, img: RawImage) -> Result<ShotView, String> {
     let png = encode_png(&img)?;
     let thumb = encode_png(&thumbnail(&img, THUMB_EDGE * 2))?;
     let shots = app.state::<Shots>();
-    let id = shots.history.lock().unwrap().add(png, img.width, img.height, &thumb, now_ms());
-    let view = shots.history.lock().unwrap().view(id).ok_or("The screenshot could not be stored.")?;
+    let id = shots.history.hold().add(png, img.width, img.height, &thumb, now_ms());
+    let view = shots.history.hold().view(id).ok_or("The screenshot could not be stored.")?;
     let _ = app.emit("screenshot-captured", &view);
     Ok(view)
 }
@@ -186,7 +187,7 @@ fn capture_inner(app: &AppHandle, mode: CaptureMode) -> Result<(), String> {
 
 /// Choose an area for VEX Lens to look at.
 pub fn select_for_lens(app: &AppHandle) -> Result<(), String> {
-    if !app.state::<crate::AppState>().settings.lock().unwrap().lens.enabled {
+    if !app.state::<crate::AppState>().settings.hold().lens.enabled {
         let off = "Lens is switched off in Settings > Lens.";
         let _ = app.emit("screenshot-error", off);
         return Err(off.into());
@@ -215,12 +216,12 @@ fn select_region(app: &AppHandle, mons: &[(Rect, f64)], purpose: Purpose) -> Res
             .collect::<Result<Vec<_>, _>>()
     })?;
     close_overlays(app);
-    *app.state::<Shots>().pending.lock().unwrap() = Some(Pending { displays: frozen, windows, purpose });
+    *app.state::<Shots>().pending.hold() = Some(Pending { displays: frozen, windows, purpose });
     let handle = app.clone();
     // Building windows must not happen on the event-handler thread on Windows.
     std::thread::spawn(move || {
         if let Err(e) = open_overlays(&handle, purpose) {
-            *handle.state::<Shots>().pending.lock().unwrap() = None;
+            *handle.state::<Shots>().pending.hold() = None;
             if purpose == Purpose::Lens {
                 crate::lens::show_again(&handle);
             }
@@ -274,7 +275,7 @@ fn open_overlays(app: &AppHandle, purpose: Purpose) -> Result<(), String> {
 
 /// The overlays are open and nothing has been chosen yet.
 pub fn selecting(app: &AppHandle) -> bool {
-    app.state::<Shots>().pending.lock().unwrap().is_some()
+    app.state::<Shots>().pending.hold().is_some()
 }
 
 fn close_overlays(app: &AppHandle) {
@@ -304,7 +305,7 @@ pub struct Spot {
 /// The windows that can be picked with a click on this display, front to back.
 #[tauri::command]
 pub fn screenshot_windows(shots: State<Shots>, monitor: usize) -> Vec<Spot> {
-    let pending = shots.pending.lock().unwrap();
+    let pending = shots.pending.hold();
     let Some((m, all)) = pending.as_ref().and_then(|p| Some((p.displays.get(monitor)?, &p.windows))) else { return Vec::new() };
     let css = |v: f64| v / m.scale;
     windows_on(&m.rect, all)
@@ -326,7 +327,7 @@ pub async fn screenshot_region_window(app: AppHandle, monitor: usize, index: usi
 }
 
 async fn selected(app: AppHandle, monitor: usize, area: impl FnOnce(&Frozen, &[Rect]) -> Result<Rect, String> + Send + 'static) -> Result<(), String> {
-    let frozen = app.state::<Shots>().pending.lock().unwrap().take();
+    let frozen = app.state::<Shots>().pending.hold().take();
     close_overlays(&app);
     let (handle, for_lens) = (app.clone(), frozen.as_ref().is_some_and(|p| p.purpose == Purpose::Lens));
     let result = tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
@@ -351,22 +352,27 @@ async fn selected(app: AppHandle, monitor: usize, area: impl FnOnce(&Frozen, &[R
 
 #[tauri::command]
 pub fn screenshot_region_cancel(app: AppHandle) {
-    let given_up = app.state::<Shots>().pending.lock().unwrap().take();
-    close_overlays(&app);
+    give_up(&app);
+}
+
+/// End the selection without a picture.
+pub fn give_up(app: &AppHandle) {
+    let given_up = app.state::<Shots>().pending.hold().take();
+    close_overlays(app);
     if given_up.is_some_and(|p| p.purpose == Purpose::Lens) {
-        crate::lens::show_again(&app);
+        crate::lens::show_again(app);
     }
 }
 
 #[tauri::command]
 pub fn screenshot_list(shots: State<Shots>) -> Vec<ShotView> {
-    shots.history.lock().unwrap().list()
+    shots.history.hold().list()
 }
 
 /// The full-size image as a PNG data URL (for the editor and quick preview).
 #[tauri::command]
 pub async fn screenshot_image(shots: State<'_, Shots>, id: u64) -> Result<String, String> {
-    let png = shots.history.lock().unwrap().png(id).ok_or("That screenshot is no longer available.")?;
+    let png = shots.history.hold().png(id).ok_or("That screenshot is no longer available.")?;
     Ok(data_url(&png))
 }
 
@@ -376,12 +382,12 @@ pub fn data_url(png: &[u8]) -> String {
 
 #[tauri::command]
 pub fn screenshot_delete(shots: State<Shots>, id: u64) {
-    shots.history.lock().unwrap().delete(id);
+    shots.history.hold().delete(id);
 }
 
 #[tauri::command]
 pub fn screenshot_clear(shots: State<Shots>) {
-    shots.history.lock().unwrap().clear();
+    shots.history.hold().clear();
 }
 
 /// A capture from the history, for Lens.
@@ -399,7 +405,7 @@ fn load_source(shots: &Shots, src: &ShotSource) -> Result<(RawImage, Vec<u8>), S
             }
             STANDARD.decode(b64).map_err(|_| "The image data was not valid.".to_string())?
         }
-        (None, Some(id)) => shots.history.lock().unwrap().png(id).ok_or("That screenshot is no longer available.")?,
+        (None, Some(id)) => shots.history.hold().png(id).ok_or("That screenshot is no longer available.")?,
         (None, None) => return Err("No screenshot was chosen.".into()),
     };
     let img = decode_png_limit(&png, MAX_CAPTURE_PIXELS)?;

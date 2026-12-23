@@ -26,7 +26,7 @@ fn apply(window: &WebviewWindow, mica: bool, dark: bool) -> &'static str {
         match window_vibrancy::apply_mica(window, Some(dark)) {
             Ok(()) => "mica",
             Err(e) => {
-                eprintln!("[vex] Mica unavailable: {e}");
+                note!("Mica unavailable: {e}");
                 "solid"
             }
         }

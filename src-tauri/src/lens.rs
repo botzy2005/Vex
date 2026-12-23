@@ -5,6 +5,7 @@
 //! this PC. A picture or its text goes to an AI provider only when the user picks an AI action, and to one that is not on
 //! this PC only after they allowed it; the same goes for the optional web search with Google Cloud Vision.
 
+use vex_core::lock::Lock;
 use serde::Serialize;
 use std::{
     collections::{HashMap, HashSet},
@@ -116,7 +117,7 @@ const GONE: &str = "There is nothing to look at any more. Press the shortcut aga
 
 fn settings(app: &AppHandle) -> (LensSettings, Ai) {
     let state = app.state::<AppState>();
-    let s = state.settings.lock().unwrap();
+    let s = state.settings.hold();
     let mut ai = s.ai.clone();
     if !s.lens.model.is_empty() {
         ai.models.insert(ai.provider.id().to_string(), s.lens.model.clone());
@@ -131,7 +132,7 @@ fn is_local(ai: &Ai) -> bool {
 
 impl Lens {
     fn with<T>(&self, f: impl FnOnce(&mut Held) -> T) -> Result<T, String> {
-        self.held.lock().unwrap().as_mut().map(f).ok_or_else(|| GONE.to_string())
+        self.held.hold().as_mut().map(f).ok_or_else(|| GONE.to_string())
     }
 
     /// Ollama is asked once per model. Other providers do not say, and refuse by themselves with a clear message.
@@ -141,12 +142,12 @@ impl Lens {
             return true;
         }
         let name = format!("{} {model}", ai.ollama_endpoint);
-        if let Some(known) = self.sees.lock().unwrap().get(&name) {
+        if let Some(known) = self.sees.hold().get(&name) {
             return *known;
         }
         let told = svc.fetch(&lens::show_request(&ai.ollama_endpoint, model), false).ok().filter(|r| r.0 == 200).and_then(|r| lens::parse_sees(&r.1));
         if let Some(known) = told {
-            self.sees.lock().unwrap().insert(name, known);
+            self.sees.hold().insert(name, known);
         }
         told.unwrap_or(true)
     }
@@ -196,13 +197,13 @@ pub fn show(app: &AppHandle, picture: RawImage, area: Option<(Rect, (Rect, f64))
 fn hold(app: &AppHandle, picture: Arc<RawImage>, whole: Option<Arc<RawImage>>) {
     forget(app);
     let l = app.state::<Lens>();
-    *l.held.lock().unwrap() = Some(Held { id: l.next.fetch_add(1, Ordering::SeqCst) + 1, picture, whole, found: None, links: HashSet::new(), conversation: None });
+    *l.held.hold() = Some(Held { id: l.next.fetch_add(1, Ordering::SeqCst) + 1, picture, whole, found: None, links: HashSet::new(), conversation: None });
     let _ = app.emit_to(LENS, "lens-new", ());
 }
 
 fn window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let l = app.state::<Lens>();
-    let _one = l.making.lock().unwrap_or_else(|e| e.into_inner());
+    let _one = l.making.hold();
     if let Some(w) = app.get_webview_window(LENS) {
         return Ok(w);
     }
@@ -248,7 +249,7 @@ pub fn show_again(app: &AppHandle) {
 
 /// Drop the picture, and the conversation about it, with an answer that may still be coming in.
 pub fn forget(app: &AppHandle) {
-    let held = app.state::<Lens>().held.lock().unwrap().take();
+    let held = app.state::<Lens>().held.hold().take();
     if let Some(id) = held.and_then(|h| h.conversation) {
         let svc = app.state::<Arc<AiService>>();
         svc.cancel_in(&id);
@@ -450,7 +451,7 @@ pub fn lens_open(lens: State<Lens>, url: String) -> Result<(), String> {
 
 #[tauri::command]
 pub fn lens_search(app: AppHandle, text: String) -> Result<(), String> {
-    let l = app.state::<AppState>().settings.lock().unwrap().launcher.clone();
+    let l = app.state::<AppState>().settings.hold().launcher.clone();
     let words: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(300).collect();
     let url = vex_core::launcher::commands::web_search_url(l.web_engine, &l.custom_engine, &words).ok_or("There is nothing to search for.")?;
     crate::launcher::open_link(&url)
@@ -536,7 +537,7 @@ mod tests {
     fn links_come_only_from_what_was_found() {
         let l = Lens::default();
         assert!(l.read().is_err() && l.with(|_| ()).is_err());
-        *l.held.lock().unwrap() = Some(Held { id: 1, picture: Arc::new(RawImage::new(40, 40, vec![255; 6400]).unwrap()), whole: None, found: None, links: HashSet::new(), conversation: None });
+        *l.held.hold() = Some(Held { id: 1, picture: Arc::new(RawImage::new(40, 40, vec![255; 6400]).unwrap()), whole: None, found: None, links: HashSet::new(), conversation: None });
         let found = l.read().unwrap();
         assert!(found.codes.is_empty() && found.text.is_empty());
         assert!(!l.with(|h| h.links.contains("https://evil.example/")).unwrap());
@@ -553,7 +554,7 @@ mod tests {
         crate::ocr_windows::tests::draw_on_screen(&area, "Lens reads this line", "https://example.com/from-the-screen");
         let picture = crate::screenshot_windows::capture_rect(&area).unwrap();
         let l = Lens::default();
-        *l.held.lock().unwrap() = Some(Held { id: 1, picture: Arc::new(picture), whole: None, found: None, links: HashSet::new(), conversation: None });
+        *l.held.hold() = Some(Held { id: 1, picture: Arc::new(picture), whole: None, found: None, links: HashSet::new(), conversation: None });
         let found = l.read().unwrap();
         println!("LENS ON THE REAL SCREEN: codes {:?}, text {:?}, problem {:?}", found.codes, found.text, found.text_problem);
         assert_eq!(found.codes.iter().map(|c| c.code.clone()).collect::<Vec<_>>(), [Code::Link { url: "https://example.com/from-the-screen".into() }]);

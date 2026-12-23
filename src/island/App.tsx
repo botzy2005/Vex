@@ -35,6 +35,7 @@ import { pickStatus, statusText } from './status';
 import { computeLayout, resolveCompactView, type Tab } from './layout';
 import { MediaBackdrop } from './MediaBackdrop';
 import { Artwork, MusicPanel } from './MusicPanel';
+import { Boundary } from '../shared/mount';
 import { Transport } from './Transport';
 import { Visualizer } from './Visualizer';
 import { CompactTransfer, TransfersPanel } from './TransferViews';
@@ -450,6 +451,7 @@ export function IslandApp() {
                 />
               )}
               <main className="body" key={tab}>
+                <Boundary>
                 {tab === 'music' && <MusicPanel session={session} music={music} getPos={getPos} peek={<LyricPeek lyrics={lyrics} activeIndex={activeIndex} getPos={getPos} music={music} playing={playing} />} />}
                 {tab === 'lyrics' && (
                   <div className="lyrics-tab" data-testid="lyrics-tab">
@@ -488,6 +490,7 @@ export function IslandApp() {
                     buildContext={(wants) => buildContext(wants, { session, lyrics: lyrics.doc, plainLyrics: lyrics.plain, activeIndex, positionMs: getPos() })}
                   />
                 )}
+                </Boundary>
               </main>
             </div>
           )}

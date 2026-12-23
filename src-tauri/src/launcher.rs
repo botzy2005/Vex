@@ -10,6 +10,7 @@
 //! The launcher window is built once at startup (hidden) and then shown and hidden, so opening it is
 //! a `show()` and a state reset in the page, not a page load.
 
+use vex_core::lock::Lock;
 use serde::Serialize;
 use std::{
     collections::HashMap,
@@ -178,14 +179,14 @@ impl LauncherHandle {
 
     fn ensure_fresh(&self, app: &AppHandle, s: &LauncherSettings) {
         if s.apps {
-            let age = self.inner.apps_updated.lock().unwrap().map(|u| unix_now().saturating_sub(u)).unwrap_or(u64::MAX);
+            let age = self.inner.apps_updated.hold().map(|u| unix_now().saturating_sub(u)).unwrap_or(u64::MAX);
             if age > APPS_STALE.as_secs() {
                 self.refresh_apps(app);
             }
         }
         if s.files {
             self.refresh_recent(app);
-            let age = self.inner.files.lock().unwrap().updated.map(|u| unix_now().saturating_sub(u)).unwrap_or(u64::MAX);
+            let age = self.inner.files.hold().updated.map(|u| unix_now().saturating_sub(u)).unwrap_or(u64::MAX);
             if age > FILES_STALE.as_secs() {
                 self.refresh_files(app, s);
             }
@@ -203,8 +204,8 @@ impl LauncherHandle {
             // An empty result (PowerShell failed, no Start Menu) must not wipe a good list.
             if !found.is_empty() {
                 let now = unix_now();
-                *inner.apps.lock().unwrap() = found.clone();
-                *inner.apps_updated.lock().unwrap() = Some(now);
+                *inner.apps.hold() = found.clone();
+                *inner.apps_updated.hold() = Some(now);
                 inner.apps_ready.store(true, Ordering::SeqCst);
                 if let Ok(text) = serde_json::to_string(&AppsDisk { updated: now, apps: found }) {
                     let tmp = inner.apps_path.with_extension("json.tmp");
@@ -217,7 +218,7 @@ impl LauncherHandle {
                 }
             } else {
                 // Try again later rather than every time the launcher opens.
-                *inner.apps_updated.lock().unwrap() = Some(unix_now());
+                *inner.apps_updated.hold() = Some(unix_now());
                 inner.apps_ready.store(true, Ordering::SeqCst);
             }
             inner.apps_refreshing.store(false, Ordering::SeqCst);
@@ -234,7 +235,7 @@ impl LauncherHandle {
         std::thread::spawn(move || {
             let mut found = sys::recent_files();
             found.retain(|f| !is_runnable(Path::new(&f.path)));
-            let mut cache = inner.recent_files.lock().unwrap();
+            let mut cache = inner.recent_files.hold();
             if *cache != found {
                 *cache = found;
                 drop(cache);
@@ -254,7 +255,7 @@ impl LauncherHandle {
             let _quiet = sys::Quietly::begin();
             let report = files::scan(&roots, ScanLimits::default());
             {
-                let mut cache = inner.files.lock().unwrap();
+                let mut cache = inner.files.hold();
                 cache.entries = report.entries;
                 cache.unreadable = report.unreadable;
                 cache.truncated = report.truncated;
@@ -270,7 +271,7 @@ impl LauncherHandle {
 
     /// The installed apps, and whether the list is still being made. Routines need it even with the launcher switched off.
     pub fn apps(&self, app: &AppHandle) -> (Vec<AppEntry>, bool) {
-        let list = self.inner.apps.lock().unwrap().clone();
+        let list = self.inner.apps.hold().clone();
         if list.is_empty() {
             self.refresh_apps(app);
         }
@@ -279,7 +280,7 @@ impl LauncherHandle {
 
     /// Open an installed app by its id. Only what VEX itself found installed can be opened this way.
     pub fn open_app(&self, app: &AppHandle, id: &str) -> Result<(), String> {
-        let find = || self.inner.apps.lock().unwrap().iter().find(|a| a.id == id).cloned();
+        let find = || self.inner.apps.hold().iter().find(|a| a.id == id).cloned();
         let mut entry = find();
         if entry.is_none() {
             // Right after signing in the list may not exist yet.
@@ -296,12 +297,12 @@ impl LauncherHandle {
     }
 
     pub fn export_pins(&self) -> Vec<Remembered> {
-        self.inner.state.lock().unwrap().pins.clone()
+        self.inner.state.hold().pins.clone()
     }
 
     pub fn import_pins(&self, app: &AppHandle, pins: Vec<Remembered>) -> Result<(), String> {
         {
-            let mut s = self.inner.state.lock().unwrap();
+            let mut s = self.inner.state.hold();
             s.pins = pins;
             s.sanitize();
         }
@@ -311,9 +312,9 @@ impl LauncherHandle {
     }
 
     fn save_state(&self) {
-        let state = self.inner.state.lock().unwrap().clone();
+        let state = self.inner.state.hold().clone();
         if let Err(e) = store::save(&self.inner.state_path, &state) {
-            eprintln!("vex: launcher state could not be saved: {e}");
+            note!("launcher state could not be saved: {e}");
         }
     }
 }
@@ -344,16 +345,18 @@ fn folder_path(app: &AppHandle, folder: KnownFolder) -> Result<PathBuf, String> 
 }
 
 fn launcher_settings(app: &AppHandle) -> LauncherSettings {
-    app.state::<AppState>().settings.lock().unwrap().launcher.clone()
+    app.state::<AppState>().settings.hold().launcher.clone()
 }
 
 // ---------------------------------------------------------------- window
 
 static MAKING: Mutex<()> = Mutex::new(());
+/// Counts the openings, so a late "close" never closes the next one.
+static OPENED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 /// The launcher's window, made (hidden) if it is not there yet. Never from the event-handler thread.
 fn own_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
-    let _one = MAKING.lock().unwrap_or_else(|e| e.into_inner());
+    let _one = MAKING.hold();
     if let Some(w) = app.get_webview_window(LAUNCHER) {
         return Ok(w);
     }
@@ -387,10 +390,10 @@ pub fn warm(app: &AppHandle) {
             Ok(w) => {
                 crate::began::mark("launcher ready");
                 if !w.is_visible().unwrap_or(true) {
-                    crate::web_memory::rest(&w, true);
+                    crate::web::rest(&w, true);
                 }
             }
-            Err(e) => eprintln!("vex: could not create the launcher window: {e}"),
+            Err(e) => note!("could not create the launcher window: {e}"),
         }
     });
 }
@@ -433,11 +436,12 @@ pub fn show(app: &AppHandle) {
         let app = app.clone();
         std::thread::spawn(move || match own_window(&app) {
             Ok(_) => show(&app),
-            Err(e) => eprintln!("vex: could not create the launcher window: {e}"),
+            Err(e) => note!("could not create the launcher window: {e}"),
         });
         return;
     };
-    crate::web_memory::rest(&win, false);
+    OPENED.fetch_add(1, Ordering::SeqCst);
+    crate::web::rest(&win, false);
     place(app);
     let _ = win.show();
     let _ = win.set_focus();
@@ -450,6 +454,15 @@ pub fn toggle(app: &AppHandle) {
     let visible = app.get_webview_window(LAUNCHER).and_then(|w| w.is_visible().ok()).unwrap_or(false);
     if visible {
         let _ = app.emit_to(LAUNCHER, "launcher-close", ());
+        // The page closes itself, with its exit animation. One that has failed cannot, and must not stay on top.
+        let app = app.clone();
+        let opened = OPENED.load(Ordering::SeqCst);
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(700));
+            if OPENED.load(Ordering::SeqCst) == opened && app.get_webview_window(LAUNCHER).is_some_and(|w| w.is_visible().unwrap_or(false)) {
+                launcher_hide(app);
+            }
+        });
     } else {
         show(app);
     }
@@ -459,7 +472,7 @@ pub fn toggle(app: &AppHandle) {
 pub fn launcher_hide(app: AppHandle) {
     if let Some(w) = app.get_webview_window(LAUNCHER) {
         let _ = w.hide();
-        crate::web_memory::rest(&w, true);
+        crate::web::rest(&w, true);
     }
 }
 
@@ -506,10 +519,10 @@ fn with_inputs<T>(app: &AppHandle, h: &LauncherHandle, settings: &LauncherSettin
             })
             .unwrap_or_default()
     };
-    let recent_files = h.inner.recent_files.lock().unwrap();
-    let state = h.inner.state.lock().unwrap();
-    let apps = h.inner.apps.lock().unwrap();
-    let files = h.inner.files.lock().unwrap();
+    let recent_files = h.inner.recent_files.hold();
+    let state = h.inner.state.hold();
+    let apps = h.inner.apps.hold();
+    let files = h.inner.files.hold();
     let inputs = Inputs {
         settings,
         state: &state,
@@ -532,7 +545,7 @@ pub async fn launcher_search(app: AppHandle, handle: State<'_, LauncherHandle>, 
     }
     let rows = with_inputs(&app, &handle, &s, |i| search::search(&query, filter.unwrap_or_default(), i));
     let apps_loading = s.apps && !handle.inner.apps_ready.load(Ordering::SeqCst);
-    let files_loading = s.files && handle.inner.files.lock().unwrap().updated.is_none();
+    let files_loading = s.files && handle.inner.files.hold().updated.is_none();
     Ok(SearchResponse { rows, apps_loading, files_loading })
 }
 
@@ -569,7 +582,7 @@ pub async fn launcher_run(
     let key = with_inputs(&app, &handle, &s, |i| search::validate(&input, &target, i).map(|_| search::use_key(&target, i.widgets)))?;
     let out = run_target(&app, &handle, &s, target, reveal)?;
     if let Some(key) = key.filter(|_| s.remember_recents) {
-        handle.inner.state.lock().unwrap().record_use(&key);
+        handle.inner.state.hold().record_use(&key);
         handle.save_state();
     }
     Ok(out)
@@ -580,7 +593,7 @@ fn run_target(app: &AppHandle, handle: &LauncherHandle, s: &LauncherSettings, ta
     match target {
         Target::App { id } => {
             let entry = {
-                let apps = handle.inner.apps.lock().unwrap();
+                let apps = handle.inner.apps.hold();
                 apps.iter().find(|a| a.id == id).cloned()
             };
             let Some(entry) = entry else {
@@ -589,8 +602,8 @@ fn run_target(app: &AppHandle, handle: &LauncherHandle, s: &LauncherSettings, ta
             if let Err(e) = sys::launch_app(&entry) {
                 if entry.kind == AppKind::Desktop && !Path::new(&entry.id).exists() {
                     // The shortcut is gone: drop it everywhere so it stops being offered.
-                    handle.inner.apps.lock().unwrap().retain(|a| a.id != entry.id);
-                    handle.inner.state.lock().unwrap().forget_app(&entry.id);
+                    handle.inner.apps.hold().retain(|a| a.id != entry.id);
+                    handle.inner.state.hold().forget_app(&entry.id);
                     handle.save_state();
                     return Err(format!("{} is no longer installed. I removed it from the list.", entry.name));
                 }
@@ -598,7 +611,7 @@ fn run_target(app: &AppHandle, handle: &LauncherHandle, s: &LauncherSettings, ta
             }
             if s.remember_recents {
                 let now_ms = unix_now() * 1000;
-                handle.inner.state.lock().unwrap().record_launch(Remembered { id: entry.id, name: entry.name, kind: entry.kind }, now_ms);
+                handle.inner.state.hold().record_launch(Remembered { id: entry.id, name: entry.name, kind: entry.kind }, now_ms);
                 handle.save_state();
             }
             Ok(RunOutcome { message: None })
@@ -606,8 +619,8 @@ fn run_target(app: &AppHandle, handle: &LauncherHandle, s: &LauncherSettings, ta
         Target::File { path } => {
             let p = PathBuf::from(&path);
             if !p.exists() {
-                handle.inner.files.lock().unwrap().entries.retain(|f| f.path != path);
-                handle.inner.recent_files.lock().unwrap().retain(|f| f.path != path);
+                handle.inner.files.hold().entries.retain(|f| f.path != path);
+                handle.inner.recent_files.hold().retain(|f| f.path != path);
                 return Err("That file or folder no longer exists. I removed it from the list.".into());
             }
             if reveal.unwrap_or(false) {
@@ -764,7 +777,7 @@ fn window(app: &AppHandle, open: impl FnOnce(&AppHandle) -> tauri::Result<()> + 
     let app = app.clone();
     std::thread::spawn(move || {
         if let Err(e) = open(&app) {
-            eprintln!("vex: a window could not be opened: {e}");
+            note!("a window could not be opened: {e}");
         }
     });
     Ok(RunOutcome { message: None })
@@ -903,7 +916,7 @@ pub async fn launcher_lens(app: AppHandle, handle: State<'_, LauncherHandle>, ta
 pub async fn launcher_run_as_admin(app: AppHandle, handle: State<'_, LauncherHandle>, id: String) -> Result<(), String> {
     let s = launcher_settings(&app);
     with_inputs(&app, &handle, &s, |i| search::validate("", &Target::App { id: id.clone() }, i))?;
-    let entry = handle.inner.apps.lock().unwrap().iter().find(|a| a.id == id).cloned().ok_or("That app is no longer installed.")?;
+    let entry = handle.inner.apps.hold().iter().find(|a| a.id == id).cloned().ok_or("That app is no longer installed.")?;
     // Windows' question waits for the user: not on a thread others need.
     tauri::async_runtime::spawn_blocking(move || sys::run_as_admin(&entry)).await.map_err(|e| e.to_string())?
 }
@@ -940,14 +953,14 @@ pub struct LauncherView {
 
 #[tauri::command]
 pub async fn launcher_state(handle: State<'_, LauncherHandle>) -> Result<LauncherView, String> {
-    let st = handle.inner.state.lock().unwrap().clone();
-    let files = handle.inner.files.lock().unwrap();
+    let st = handle.inner.state.hold().clone();
+    let files = handle.inner.files.hold();
     Ok(LauncherView {
         pins: st.pins,
         recents: st.recents,
         history: st.history,
-        apps_count: handle.inner.apps.lock().unwrap().len(),
-        apps_updated: *handle.inner.apps_updated.lock().unwrap(),
+        apps_count: handle.inner.apps.hold().len(),
+        apps_updated: *handle.inner.apps_updated.hold(),
         files_count: files.entries.len(),
         files_updated: files.updated,
         files_truncated: files.truncated,
@@ -959,9 +972,9 @@ pub async fn launcher_state(handle: State<'_, LauncherHandle>) -> Result<Launche
 #[tauri::command]
 pub async fn launcher_set_pin(handle: State<'_, LauncherHandle>, id: String, pinned: bool) -> Result<(), String> {
     {
-        let mut st = handle.inner.state.lock().unwrap();
+        let mut st = handle.inner.state.hold();
         if pinned {
-            let entry = handle.inner.apps.lock().unwrap().iter().find(|a| a.id == id).cloned();
+            let entry = handle.inner.apps.hold().iter().find(|a| a.id == id).cloned();
             let Some(entry) = entry else {
                 return Err("That app is not in the launcher's list.".into());
             };
@@ -982,7 +995,7 @@ pub async fn launcher_record_search(app: AppHandle, handle: State<'_, LauncherHa
     if !launcher_settings(&app).remember_recents {
         return Ok(());
     }
-    handle.inner.state.lock().unwrap().record_search(&text);
+    handle.inner.state.hold().record_search(&text);
     handle.save_state();
     Ok(())
 }
@@ -990,7 +1003,7 @@ pub async fn launcher_record_search(app: AppHandle, handle: State<'_, LauncherHa
 /// Clear recent launches and search history. Pins stay.
 #[tauri::command]
 pub async fn launcher_clear_history(handle: State<'_, LauncherHandle>) -> Result<(), String> {
-    handle.inner.state.lock().unwrap().clear_history();
+    handle.inner.state.hold().clear_history();
     handle.save_state();
     Ok(())
 }
@@ -1008,12 +1021,12 @@ pub async fn launcher_refresh(app: AppHandle, handle: State<'_, LauncherHandle>)
 /// Small PNG data URL for an app, or None (the page then shows a lettered tile). Looked up lazily and cached.
 #[tauri::command]
 pub async fn launcher_app_icon(handle: State<'_, LauncherHandle>, id: String) -> Result<Option<String>, String> {
-    if let Some(hit) = handle.inner.icons.lock().unwrap().get(&id) {
+    if let Some(hit) = handle.inner.icons.hold().get(&id) {
         return Ok(hit.clone());
     }
-    let entry = handle.inner.apps.lock().unwrap().iter().find(|a| a.id == id).cloned();
+    let entry = handle.inner.apps.hold().iter().find(|a| a.id == id).cloned();
     let icon = entry.and_then(|a| sys::app_icon(&a));
-    handle.inner.icons.lock().unwrap().insert(id, icon.clone());
+    handle.inner.icons.hold().insert(id, icon.clone());
     Ok(icon)
 }
 

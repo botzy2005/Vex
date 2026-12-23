@@ -113,7 +113,7 @@ export function DataPage() {
         </Row>
       )}
 
-      <Row label="Data folder" hint="Settings, notes, timers, chats and saved history are here, on this PC only. VEX keeps the version before the last change and goes back to it if a file is ever damaged.">
+      <Row label="Data folder" hint="Settings, notes, timers, chats and saved history are here, on this PC only. VEX keeps the version before the last change and goes back to it if a file is ever damaged. If something goes wrong, vex.log in it says what.">
         <button type="button" className="btn" data-testid="open-data" onClick={() => void backend.appOpenDataDir().catch((e) => setSaved({ ok: false, text: text(e) }))}>Open folder</button>
       </Row>
       {dir && <div className="status-line" data-testid="data-dir">{dir}</div>}

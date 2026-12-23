@@ -13,6 +13,8 @@ pub mod hub;
 pub mod jsonfile;
 pub mod launcher;
 pub mod lens;
+pub mod lock;
+pub mod logfile;
 pub mod lyrics;
 pub mod lyricsfile;
 pub mod media;
