@@ -13,6 +13,6 @@ pub mod naming;
 pub mod text;
 
 pub use encode::{encode_as, encode_jpeg, JPEG_QUALITY};
-pub use geometry::{crop, from_drag, monitor_at, place_beside, plan_window_capture, Rect, MAX_CAPTURE_PIXELS, MIN_REGION};
+pub use geometry::{crop, from_drag, monitor_at, place_beside, plan_window_capture, windows_on, Rect, MAX_CAPTURE_PIXELS, MIN_REGION};
 pub use history::{History, ShotView};
 pub use naming::{default_dir, file_name, format_for_path, unique_path, with_format_extension, Stamp};

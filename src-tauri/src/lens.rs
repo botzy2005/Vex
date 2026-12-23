@@ -13,24 +13,28 @@ use std::{
         Arc, Mutex,
     },
 };
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use vex_core::{
     ai,
     clipboard::{
         image::{encode_png, thumbnail},
         RawImage,
     },
-    lens::{self, Code, Task, WebMatches},
-    screenshot::{place_beside, Rect},
+    lens::{self, Code, CodeAt, Task, WebMatches},
+    screenshot::{
+        crop, place_beside,
+        text::{Area, WordAt},
+        Rect,
+    },
     secrets::clean_key,
     settings::{Ai, AiProvider, Lens as LensSettings},
 };
 
-use crate::{ai::AiService, screenshot, AppState};
+use crate::{ai as ai_service, ai::AiService, screenshot, AppState};
 
 pub const LENS: &str = "lens";
 const WIDTH: f64 = 460.0;
-const HEIGHT: f64 = 660.0;
+const HEIGHT: f64 = 700.0;
 /// The picture shown in the window; the full one stays here.
 const SHOWN_EDGE: u32 = 1000;
 
@@ -38,6 +42,8 @@ const SHOWN_EDGE: u32 = 1000;
 pub struct Lens {
     held: Mutex<Option<Held>>,
     next: AtomicU64,
+    /// The window is being made: two at once would be refused.
+    making: Mutex<()>,
     /// Which Ollama models take pictures, once asked.
     sees: Mutex<HashMap<String, bool>>,
 }
@@ -45,6 +51,8 @@ pub struct Lens {
 struct Held {
     id: u64,
     picture: Arc<RawImage>,
+    /// The whole selection, while a part of it is looked at.
+    whole: Option<Arc<RawImage>>,
     found: Option<Found>,
     /// The only addresses `lens_open` opens.
     links: HashSet<String>,
@@ -58,6 +66,8 @@ pub struct View {
     image: String,
     width: u32,
     height: u32,
+    /// This is a part of what was selected on the screen.
+    part: bool,
 }
 
 #[derive(Clone, Default, Serialize)]
@@ -66,7 +76,9 @@ pub struct Found {
     text: String,
     /// Why no text could be read, when that is not simply because there is none.
     text_problem: Option<String>,
-    codes: Vec<Code>,
+    /// Where each word is on the picture.
+    words: Vec<WordAt>,
+    codes: Vec<CodeAt>,
     links: Vec<String>,
 }
 
@@ -147,14 +159,14 @@ impl Lens {
         }
         let mut found = Found { codes: lens::read_codes(&picture), ..Default::default() };
         match screenshot::recognize(&picture) {
-            Ok(r) => found.text = r.text,
+            Ok(r) => (found.text, found.words) = (r.text, r.at),
             Err(e) => found.text_problem = Some(e),
         }
         found.links = lens::links_in(&found.text);
         self.with(|h| {
             if h.id == id {
                 h.links.extend(found.links.iter().cloned());
-                h.links.extend(found.codes.iter().filter_map(|c| if let Code::Link { url } = c { Some(url.clone()) } else { None }));
+                h.links.extend(found.codes.iter().filter_map(|c| if let Code::Link { url } = &c.code { Some(url.clone()) } else { None }));
                 h.found = Some(found.clone());
             }
         })?;
@@ -164,25 +176,8 @@ impl Lens {
 
 /// Show a picture in the Lens window, in place of whatever it held. `area` is where it was on which screen.
 pub fn show(app: &AppHandle, picture: RawImage, area: Option<(Rect, (Rect, f64))>) -> Result<(), String> {
-    forget(app);
-    let l = app.state::<Lens>();
-    *l.held.lock().unwrap() = Some(Held { id: l.next.fetch_add(1, Ordering::SeqCst) + 1, picture: Arc::new(picture), found: None, links: HashSet::new(), conversation: None });
-
-    let window = match app.get_webview_window(LENS) {
-        Some(w) => w,
-        None => WebviewWindowBuilder::new(app, LENS, WebviewUrl::App("lens.html".into()))
-            .title("VEX Lens")
-            .inner_size(WIDTH, HEIGHT)
-            .min_inner_size(380.0, 420.0)
-            .decorations(false)
-            .transparent(true)
-            .always_on_top(true)
-            .shadow(false)
-            .visible(false)
-            .center()
-            .build()
-            .map_err(|e| format!("The Lens window could not be opened: {e}"))?,
-    };
+    hold(app, Arc::new(picture), None);
+    let window = window(app).map_err(|e| format!("The Lens window could not be opened: {e}"))?;
     if let Some((area, (screen, scale))) = area {
         let (w, h) = ((WIDTH * scale) as u32, (HEIGHT * scale) as u32);
         let (x, y) = place_beside(&area, &screen, w, h, (12.0 * scale) as i32);
@@ -194,13 +189,58 @@ pub fn show(app: &AppHandle, picture: RawImage, area: Option<(Rect, (Rect, f64))
     }
     let _ = window.show();
     let _ = window.set_focus();
-    let _ = app.emit_to(LENS, "lens-new", ());
     Ok(())
 }
 
-/// A new selection was given up: the window comes back with what it had.
+/// Look at this from now on. What was held before, and the conversation about it, is gone.
+fn hold(app: &AppHandle, picture: Arc<RawImage>, whole: Option<Arc<RawImage>>) {
+    forget(app);
+    let l = app.state::<Lens>();
+    *l.held.lock().unwrap() = Some(Held { id: l.next.fetch_add(1, Ordering::SeqCst) + 1, picture, whole, found: None, links: HashSet::new(), conversation: None });
+    let _ = app.emit_to(LENS, "lens-new", ());
+}
+
+fn window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    let l = app.state::<Lens>();
+    let _one = l.making.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(w) = app.get_webview_window(LENS) {
+        return Ok(w);
+    }
+    WebviewWindowBuilder::new(app, LENS, WebviewUrl::App("lens.html".into()))
+        .title("VEX Lens")
+        .inner_size(WIDTH, HEIGHT)
+        .min_inner_size(380.0, 420.0)
+        .decorations(false)
+        .transparent(true)
+        .always_on_top(true)
+        .shadow(false)
+        .visible(false)
+        .center()
+        .build()
+}
+
+/// Have the window ready, hidden, while the user is still selecting. If the selection was given up before the window
+/// was there, it goes again; the waits are for a selection that is just being handed over.
+pub fn warm(app: &AppHandle) {
+    let _ = window(app);
+    for _ in 0..2 {
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        if screenshot::selecting(app) || app.state::<Lens>().with(|_| ()).is_ok() {
+            return;
+        }
+    }
+    if let Some(w) = app.get_webview_window(LENS) {
+        let _ = w.close();
+    }
+}
+
+/// A new selection was given up: the window comes back with what it had, or closes if it had nothing.
 pub fn show_again(app: &AppHandle) {
     if let Some(w) = app.get_webview_window(LENS) {
+        if app.state::<Lens>().with(|_| ()).is_err() {
+            let _ = w.close();
+            return;
+        }
         let _ = w.show();
         let _ = w.set_focus();
     }
@@ -236,8 +276,51 @@ pub async fn lens_open_shot(app: AppHandle, shots: State<'_, screenshot::Shots>,
 
 #[tauri::command]
 pub async fn lens_view(lens: State<'_, Lens>) -> Result<View, String> {
-    let (id, p) = lens.with(|h| (h.id, h.picture.clone()))?;
-    blocking(move || Ok(View { id, image: screenshot::data_url(&encode_png(&thumbnail(&p, SHOWN_EDGE))?), width: p.width, height: p.height })).await
+    let (id, p, part) = lens.with(|h| (h.id, h.picture.clone(), h.whole.is_some()))?;
+    blocking(move || Ok(View { id, part, image: screenshot::data_url(&encode_png(&thumbnail(&p, SHOWN_EDGE))?), width: p.width, height: p.height })).await
+}
+
+/// Look at a part of the picture only. The rest is kept, so the user can go back to it.
+#[tauri::command]
+pub async fn lens_focus(app: AppHandle, area: Area) -> Result<(), String> {
+    blocking(move || {
+        let (picture, whole) = app.state::<Lens>().with(|h| (h.picture.clone(), h.whole.clone()))?;
+        let part = crop(&picture, (0, 0), &part_of(picture.width, picture.height, area)?).ok_or("That part is outside the picture.")?;
+        hold(&app, Arc::new(part), Some(whole.unwrap_or(picture)));
+        Ok(())
+    })
+    .await
+}
+
+/// Back to everything that was selected.
+#[tauri::command]
+pub async fn lens_whole(app: AppHandle) -> Result<(), String> {
+    blocking(move || {
+        let whole = app.state::<Lens>().with(|h| h.whole.clone())?.ok_or("This is all that was selected.")?;
+        hold(&app, whole, None);
+        Ok(())
+    })
+    .await
+}
+
+/// Parts of a picture's width and height, as whole pixels. Too small a part is refused.
+fn part_of(w: u32, h: u32, a: Area) -> Result<Rect, String> {
+    let small = || "Choose a larger part.".to_string();
+    if ![a.x, a.y, a.w, a.h].iter().all(|v| v.is_finite()) {
+        return Err(small());
+    }
+    let at = |v: f32, n: u32| (v.clamp(0.0, 1.0) * n as f32).round() as i32;
+    let (x0, y0, x1, y1) = (at(a.x, w), at(a.y, h), at(a.x + a.w, w), at(a.y + a.h, h));
+    if x1 - x0 < 8 || y1 - y0 < 8 {
+        return Err(small());
+    }
+    Ok(Rect::new(x0, y0, (x1 - x0) as u32, (y1 - y0) as u32))
+}
+
+/// Keep text from the picture as a note.
+#[tauri::command]
+pub async fn lens_note(app: AppHandle, text: String) -> Result<(), String> {
+    blocking(move || app.state::<crate::hub::HubHandle>().add_note(&app, &text)).await
 }
 
 #[tauri::command]
@@ -284,18 +367,40 @@ pub async fn lens_ask(app: AppHandle, task: Task, once: bool) -> Result<Asked, S
         let prep = svc.prepare_lens(&ai, conversation, &r, jpg)?;
         let (request_id, id) = (prep.request_id, prep.conversation_id.clone());
         l.with(|h| h.conversation = Some(id))?;
-        let (worker, handle) = (svc.clone(), app.clone());
-        let started = std::thread::Builder::new().name("vex-lens-ai".into()).spawn(move || {
-            worker.execute(prep, &mut |ev| {
-                let _ = handle.emit_to(LENS, "lens-ai-event", ev);
-            });
-        });
-        if let Err(e) = started {
-            svc.cancel();
-            svc.release_active();
-            return Err(format!("Couldn't start the request: {e}"));
-        }
+        run(&app, svc, prep)?;
         Ok(Asked { request_id, message: r.message, picture: r.picture, cut: r.cut })
+    })
+    .await
+}
+
+fn run(app: &AppHandle, svc: Arc<AiService>, prep: ai_service::Prepared) -> Result<(), String> {
+    let (worker, handle) = (svc.clone(), app.clone());
+    let started = std::thread::Builder::new().name("vex-lens-ai".into()).spawn(move || {
+        worker.execute(prep, &mut |ev| {
+            let _ = handle.emit_to(LENS, "lens-ai-event", ev);
+        });
+    });
+    started.map(|_| ()).map_err(|e| {
+        svc.cancel();
+        svc.release_active();
+        format!("Couldn't start the request: {e}")
+    })
+}
+
+/// Answer the last question once more. It sends what was sent for it, so it needs the same permission.
+#[tauri::command]
+pub async fn lens_again(app: AppHandle, once: bool) -> Result<u64, String> {
+    blocking(move || {
+        let (cfg, ai) = settings(&app);
+        if !(is_local(&ai) || cfg.cloud || once) {
+            return Err(format!("VEX has not been allowed to send this to {}.", ai::display_name(ai.provider)));
+        }
+        let id = app.state::<Lens>().with(|h| h.conversation.clone())?.ok_or("Ask something first.")?;
+        let svc = app.state::<Arc<AiService>>().inner().clone();
+        let prep = svc.prepare_again(&ai, &id)?;
+        let request_id = prep.request_id;
+        run(&app, svc, prep)?;
+        Ok(request_id)
     })
     .await
 }
@@ -426,10 +531,18 @@ mod tests {
     }
 
     #[test]
+    fn a_part_is_cut_in_whole_pixels() {
+        let a = |x, y, w, h| part_of(200, 100, Area { x, y, w, h });
+        assert_eq!(a(0.25, 0.1, 0.5, 0.5).unwrap(), Rect::new(50, 10, 100, 50));
+        assert_eq!(a(-1.0, 0.0, 9.0, 9.0).unwrap(), Rect::new(0, 0, 200, 100), "never outside the picture");
+        assert!(a(0.5, 0.5, 0.01, 0.4).is_err() && a(f32::NAN, 0.0, 1.0, 1.0).is_err() && a(1.0, 1.0, 1.0, 1.0).is_err());
+    }
+
+    #[test]
     fn links_come_only_from_what_was_found() {
         let l = Lens::default();
         assert!(l.read().is_err() && l.with(|_| ()).is_err());
-        *l.held.lock().unwrap() = Some(Held { id: 1, picture: Arc::new(RawImage::new(40, 40, vec![255; 6400]).unwrap()), found: None, links: HashSet::new(), conversation: None });
+        *l.held.lock().unwrap() = Some(Held { id: 1, picture: Arc::new(RawImage::new(40, 40, vec![255; 6400]).unwrap()), whole: None, found: None, links: HashSet::new(), conversation: None });
         let found = l.read().unwrap();
         assert!(found.codes.is_empty() && found.text.is_empty());
         assert!(!l.with(|h| h.links.contains("https://evil.example/")).unwrap());
@@ -446,11 +559,13 @@ mod tests {
         crate::ocr_windows::tests::draw_on_screen(&area, "Lens reads this line", "https://example.com/from-the-screen");
         let picture = crate::screenshot_windows::capture_rect(&area).unwrap();
         let l = Lens::default();
-        *l.held.lock().unwrap() = Some(Held { id: 1, picture: Arc::new(picture), found: None, links: HashSet::new(), conversation: None });
+        *l.held.lock().unwrap() = Some(Held { id: 1, picture: Arc::new(picture), whole: None, found: None, links: HashSet::new(), conversation: None });
         let found = l.read().unwrap();
         println!("LENS ON THE REAL SCREEN: codes {:?}, text {:?}, problem {:?}", found.codes, found.text, found.text_problem);
-        assert_eq!(found.codes, [Code::Link { url: "https://example.com/from-the-screen".into() }]);
+        assert_eq!(found.codes.iter().map(|c| c.code.clone()).collect::<Vec<_>>(), [Code::Link { url: "https://example.com/from-the-screen".into() }]);
         assert!(found.text.contains("Lens reads this line"), "{:?} {:?}", found.text, found.text_problem);
+        println!("LENS ON THE REAL SCREEN: the code is at {:?}, the first word at {:?}", found.codes[0].area, found.words[0]);
+        assert!(found.codes[0].area.x > 0.4 && found.words[0].area.x < 0.1, "the code was drawn on the right, the text on the left");
         assert!(l.with(|h| h.links.contains("https://example.com/from-the-screen")).unwrap(), "it may be opened");
     }
 }

@@ -54,6 +54,7 @@ import type {
   StartupState,
   SysSnapshot,
   VolumeState,
+  Area,
   LensAsked,
   LensFound,
   LensInfo,
@@ -249,6 +250,9 @@ export interface Backend {
   screenshotCapture(mode: CaptureMode): Promise<void>;
   /** From the selection overlay: a drag in page pixels, measured from that overlay's top-left corner. */
   screenshotRegionSelect(monitor: number, x0: number, y0: number, x1: number, y1: number): Promise<void>;
+  /** The windows on that display that can be picked with a click, front to back, in the same page pixels. */
+  screenshotWindows(monitor: number): Promise<Area[]>;
+  screenshotRegionWindow(monitor: number, index: number): Promise<void>;
   screenshotRegionCancel(): Promise<void>;
   /** Newest first. */
   screenshotList(): Promise<ShotView[]>;
@@ -382,9 +386,15 @@ export interface Backend {
   lensView(): Promise<LensView>;
   /** Text and QR codes, read on this PC. */
   lensRead(): Promise<LensFound>;
+  /** Look at a part of the picture only, and go back to the whole. Both start afresh and are announced by `onLensNew`. */
+  lensFocus(area: Area): Promise<void>;
+  lensWhole(): Promise<void>;
+  lensNote(text: string): Promise<void>;
   lensInfo(): Promise<LensInfo>;
   /** `once`: the user allowed this picture to be sent, without allowing it for all. The answer streams through `onLensAi`. */
   lensAsk(task: LensTask, once: boolean): Promise<LensAsked>;
+  /** Answer the last question once more. Returns the number of the request. */
+  lensAgain(once: boolean): Promise<number>;
   lensStop(): Promise<void>;
   /** Save the conversation as a chat (without the picture) and open it in the assistant. */
   lensKeep(): Promise<void>;

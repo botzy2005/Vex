@@ -155,6 +155,22 @@ unsafe extern "system" fn first_window(hwnd: HWND, lparam: LPARAM) -> windows::c
     }
 }
 
+unsafe extern "system" fn every_window(hwnd: HWND, lparam: LPARAM) -> windows::core::BOOL {
+    if let Some(r) = candidate(hwnd, true) {
+        (*(lparam.0 as *mut Vec<Rect>)).push(r);
+    }
+    windows::core::BOOL(1)
+}
+
+/// Every ordinary window that is on the screen, front to back.
+pub fn window_rects() -> Vec<Rect> {
+    let mut found: Vec<Rect> = Vec::new();
+    unsafe {
+        let _ = EnumWindows(Some(every_window), LPARAM(&mut found as *mut Vec<Rect> as isize));
+    }
+    found
+}
+
 /// The window the user is working in: the foreground window, or, when that is VEX itself (or the
 /// desktop), the topmost ordinary window.
 pub fn active_window_rect() -> Result<Rect, String> {

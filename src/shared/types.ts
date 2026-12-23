@@ -830,7 +830,27 @@ export interface LensView {
   image: string;
   width: number;
   height: number;
+  /** A part of what was selected on the screen; `lensWhole` goes back to all of it. */
+  part: boolean;
 }
+
+/** A place on a picture, as parts of its width and height (0 to 1). */
+export interface Area {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** A word on the picture. Words come in reading order. */
+export interface LensWord extends Area {
+  text: string;
+  line: number;
+  /** Written without a space before it. */
+  glued: boolean;
+}
+
+export type LensCodeAt = LensCode & { area: Area };
 
 export type LensCode =
   | { type: 'link'; url: string }
@@ -843,7 +863,8 @@ export interface LensFound {
   text: string;
   /** Why no text could be read, when it is not simply because there is none. */
   textProblem: string | null;
-  codes: LensCode[];
+  words: LensWord[];
+  codes: LensCodeAt[];
   links: string[];
 }
 
@@ -857,7 +878,7 @@ export interface LensInfo {
   web: boolean;
 }
 
-export type LensTask = { type: 'identify' | 'explain' | 'summarize' } | { type: 'translate'; language: string } | { type: 'ask'; question: string };
+export type LensTask = { type: 'identify' | 'explain' | 'summarize' } | { type: 'translate'; language: string; /** Only this part of the text. */ text?: string } | { type: 'ask'; question: string };
 
 export interface LensAsked {
   requestId: number;

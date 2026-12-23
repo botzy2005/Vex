@@ -5,7 +5,7 @@
 //! webview only ever receives a thumbnail or, for the editor, the image the user chose to open.
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindowBuilder};
@@ -13,7 +13,7 @@ use tauri_plugin_dialog::DialogExt;
 use vex_core::clipboard::image::{decode_png_limit, encode_png, thumbnail, THUMB_EDGE};
 use vex_core::clipboard::RawImage;
 use vex_core::screenshot::{
-    crop, default_dir, encode_as, file_name, format_for_path, from_drag, monitor_at, plan_window_capture, unique_path, with_format_extension, History,
+    crop, default_dir, encode_as, file_name, format_for_path, from_drag, monitor_at, plan_window_capture, unique_path, windows_on, with_format_extension, History,
     Rect, ShotView, MAX_CAPTURE_PIXELS,
 };
 use vex_core::screenshot::text::Recognized;
@@ -43,6 +43,9 @@ mod platform {
     pub fn active_window_rect() -> Result<Rect, String> {
         Err(MSG.into())
     }
+    pub fn window_rects() -> Vec<Rect> {
+        Vec::new()
+    }
 }
 
 const OVERLAY_PREFIX: &str = "overlay-";
@@ -63,6 +66,8 @@ enum Purpose {
 
 struct Pending {
     displays: Vec<Frozen>,
+    /// The windows that were open, front to back, so one can be picked with a click.
+    windows: Vec<Rect>,
     purpose: Purpose,
 }
 
@@ -203,13 +208,14 @@ pub fn select_for_lens(app: &AppHandle) -> Result<(), String> {
 fn select_region(app: &AppHandle, mons: &[(Rect, f64)], purpose: Purpose) -> Result<(), String> {
     // Freeze every display now, so what you select is what you saw when you pressed the shortcut,
     // and the selection overlay can never end up in the picture.
+    let windows = platform::window_rects();
     let frozen = without_island(app, || {
         mons.iter()
             .map(|(rect, scale)| platform::capture_rect(rect).map(|image| Frozen { rect: *rect, scale: *scale, image }))
             .collect::<Result<Vec<_>, _>>()
     })?;
     close_overlays(app);
-    *app.state::<Shots>().pending.lock().unwrap() = Some(Pending { displays: frozen, purpose });
+    *app.state::<Shots>().pending.lock().unwrap() = Some(Pending { displays: frozen, windows, purpose });
     let handle = app.clone();
     // Building windows must not happen on the event-handler thread on Windows.
     std::thread::spawn(move || {
@@ -219,6 +225,9 @@ fn select_region(app: &AppHandle, mons: &[(Rect, f64)], purpose: Purpose) -> Res
                 crate::lens::show_again(&handle);
             }
             let _ = handle.emit("screenshot-error", e);
+        } else if purpose == Purpose::Lens {
+            // While the user selects, so that the answer is there right after.
+            crate::lens::warm(&handle);
         }
     });
     Ok(())
@@ -227,7 +236,13 @@ fn select_region(app: &AppHandle, mons: &[(Rect, f64)], purpose: Purpose) -> Res
 fn open_overlays(app: &AppHandle, purpose: Purpose) -> Result<(), String> {
     let lens = if purpose == Purpose::Lens { "&lens=1" } else { "" };
     let mons = monitors(app);
-    for (i, (rect, _)) in mons.iter().enumerate() {
+    // The display with the pointer first: that is where the user is looking, and its overlay gets the keyboard.
+    let rects: Vec<Rect> = mons.iter().map(|(r, _)| *r).collect();
+    let first = platform::cursor_pos().and_then(|(x, y)| monitor_at(&rects, x, y)).unwrap_or(0);
+    let mut order: Vec<usize> = (0..mons.len()).collect();
+    order.sort_by_key(|i| *i != first);
+    for i in order {
+        let rect = rects[i];
         let label = format!("{OVERLAY_PREFIX}{i}");
         let win = WebviewWindowBuilder::new(app, &label, WebviewUrl::App(format!("overlay.html?i={i}{lens}").into()))
             .title("VEX screenshot")
@@ -242,17 +257,24 @@ fn open_overlays(app: &AppHandle, purpose: Purpose) -> Result<(), String> {
             .map_err(|e| format!("Could not open the selection overlay: {e}"))?;
         // Place it on its own display in device pixels; a second pass fixes the size Windows may have
         // rescaled when the window crossed a display with different scaling.
-        for _ in 0..2 {
+        let place = || {
             let _ = win.set_position(PhysicalPosition::new(rect.x, rect.y));
             let _ = win.set_size(PhysicalSize::new(rect.w, rect.h));
-            std::thread::sleep(Duration::from_millis(40));
-        }
+        };
+        place();
+        std::thread::sleep(Duration::from_millis(40));
+        place();
         let _ = win.show();
-        if i == 0 {
+        if i == first {
             let _ = win.set_focus();
         }
     }
     Ok(())
+}
+
+/// The overlays are open and nothing has been chosen yet.
+pub fn selecting(app: &AppHandle) -> bool {
+    app.state::<Shots>().pending.lock().unwrap().is_some()
 }
 
 fn close_overlays(app: &AppHandle) {
@@ -270,18 +292,47 @@ pub async fn screenshot_capture(app: AppHandle, mode: CaptureMode) -> Result<(),
     tauri::async_runtime::spawn_blocking(move || capture(&app, mode)).await.map_err(|e| e.to_string())?
 }
 
+/// A place on one display, in the page's own (CSS) pixels.
+#[derive(Serialize)]
+pub struct Spot {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+}
+
+/// The windows that can be picked with a click on this display, front to back.
+#[tauri::command]
+pub fn screenshot_windows(shots: State<Shots>, monitor: usize) -> Vec<Spot> {
+    let pending = shots.pending.lock().unwrap();
+    let Some((m, all)) = pending.as_ref().and_then(|p| Some((p.displays.get(monitor)?, &p.windows))) else { return Vec::new() };
+    let css = |v: f64| v / m.scale;
+    windows_on(&m.rect, all)
+        .iter()
+        .map(|r| Spot { x: css(f64::from(r.x - m.rect.x)), y: css(f64::from(r.y - m.rect.y)), w: css(f64::from(r.w)), h: css(f64::from(r.h)) })
+        .collect()
+}
+
 /// The overlay reports a finished drag: page (CSS) pixels from its own top-left corner.
 #[tauri::command]
 pub async fn screenshot_region_select(app: AppHandle, monitor: usize, x0: f64, y0: f64, x1: f64, y1: f64) -> Result<(), String> {
+    selected(app, monitor, move |m, _| from_drag(&m.rect, m.scale, x0, y0, x1, y1).ok_or_else(|| "The selection was too small.".into())).await
+}
+
+/// One of `screenshot_windows` was clicked.
+#[tauri::command]
+pub async fn screenshot_region_window(app: AppHandle, monitor: usize, index: usize) -> Result<(), String> {
+    selected(app, monitor, move |m, all| windows_on(&m.rect, all).get(index).copied().ok_or_else(|| "That window is no longer there.".into())).await
+}
+
+async fn selected(app: AppHandle, monitor: usize, area: impl FnOnce(&Frozen, &[Rect]) -> Result<Rect, String> + Send + 'static) -> Result<(), String> {
     let frozen = app.state::<Shots>().pending.lock().unwrap().take();
     close_overlays(&app);
     let (handle, for_lens) = (app.clone(), frozen.as_ref().is_some_and(|p| p.purpose == Purpose::Lens));
     let result = tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
-        let Pending { displays, purpose } = frozen.ok_or("The selection has expired. Press the shortcut again.")?;
+        let Pending { displays, windows, purpose } = frozen.ok_or("The selection has expired. Press the shortcut again.")?;
         let m = displays.get(monitor).ok_or("That display is no longer available.")?;
-        let Some(region) = from_drag(&m.rect, m.scale, x0, y0, x1, y1) else {
-            return Err("The selection was too small.".into());
-        };
+        let region = area(m, &windows)?;
         let img = crop(&m.image, (m.rect.x, m.rect.y), &region).ok_or("The selection was outside the screen.")?;
         let screen = (m.rect, m.scale);
         drop(displays);

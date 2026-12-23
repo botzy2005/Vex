@@ -17,7 +17,7 @@ def check(name, fn):
 
 with sync_playwright() as p:
     b = p.chromium.launch()
-    ctx = b.new_context(viewport={"width": 460, "height": 660}, permissions=["clipboard-read", "clipboard-write"])
+    ctx = b.new_context(viewport={"width": 460, "height": 700}, permissions=["clipboard-read", "clipboard-write"])
     errors = []
 
     def watch(pg):
@@ -54,6 +54,28 @@ with sync_playwright() as p:
         assert asks() == [] and not any(c["do"] == "web" for c in calls()), (asks(), calls())
     check("opening Lens asks no AI and no web service by itself", nothing_sent_by_itself)
 
+    def on_picture():
+        bx = T("lens-canvas").bounding_box()
+        def drag(a, z):
+            pg.mouse.move(bx["x"] + bx["width"] * a[0], bx["y"] + bx["height"] * a[1]); pg.mouse.down()
+            pg.mouse.move(bx["x"] + bx["width"] * z[0], bx["y"] + bx["height"] * z[1], steps=4); pg.mouse.up(); pg.wait_for_timeout(60)
+        drag((.1, .43), (.1, .43)); T("pick-copy").click(); pg.wait_for_timeout(80); assert clip() == "Geöffnet", clip()
+        drag((.1, .43), (.1, .43)); T("pick-copy").click(); pg.wait_for_timeout(80)  # the same word again: its line
+        assert clip() == "Geöffnet Dienstag bis Sonntag, 10 bis 18 Uhr.", clip()
+        drag((.1, .43), (.16, .54)); expect(T("lens-picked")).to_have_count(2)
+        T("pick-copy").click(); pg.wait_for_timeout(80); assert clip() == "Geöffnet Dienstag bis Sonntag, 10 bis 18 Uhr.\nFührungen", clip()
+        T("pick-search").click(); T("pick-note").click(); pg.wait_for_timeout(80)
+        assert [c["do"] for c in calls()[-2:]] == ["search", "note"] and calls()[-1]["arg"].endswith("Führungen"), calls()
+        pg.keyboard.press("Escape"); expect(T("lens-picked")).to_have_count(0); assert calls()[-1]["do"] == "note", "Escape dropped the selection, not the window"
+        pg.keyboard.press("Control+a"); expect(T("lens-picked")).to_have_count(4); pg.keyboard.press("Control+c"); pg.wait_for_timeout(80); assert clip().startswith("Bahnhof Museum\n"), clip()
+        pg.keyboard.press("Escape")
+        # beside the text a part can be drawn, looked at alone, and left again
+        drag((.6, .05), (.95, .25)); expect(T("lens-area")).to_be_visible(); T("lens-focus").click()
+        expect(T("lens-whole")).to_be_visible(); c = calls()[-1]; assert c["do"] == "focus" and all(abs(float(v) - w) < .02 for v, w in zip(c["arg"].split(), (.6, .05, .35, .2))), c
+        T("lens-whole").click(); expect(T("lens-whole")).to_have_count(0); expect(T("lens-area")).to_have_count(0)
+        assert asks() == []
+    check("on the picture: words and lines are selected, copied, searched and noted, and a part is looked at alone", on_picture)
+
     def identify():
         T("lens-identify").click()
         expect(T("lens-question")).to_have_text("What is this?")
@@ -64,12 +86,26 @@ with sync_playwright() as p:
         T("lens-copy-answer").click(); pg.wait_for_timeout(100)
         assert clip() == "A sign for the **Bahnhof Museum**, open Tuesday to Sunday.", clip()
         expect(T("lens-where")).to_contain_text("on this PC")
-    check("an object is identified, with a web search for it", identify)
+        expect(T("lens-text")).to_have_count(0); T("lens-text-toggle").click(); expect(T("lens-text")).to_be_visible()  # folded while talking
+        T("lens-answer-again").click(); pg.wait_for_timeout(300)
+        expect(T("lens-answer")).to_have_count(1); expect(T("lens-question")).to_have_count(1); assert calls()[-1] == {"do": "again"}
+        T("lens-follow").first.click(); pg.wait_for_timeout(300)
+        assert asks()[-1]["task"] == {"type": "ask", "question": "Make that shorter."}; expect(T("lens-answer")).to_have_count(2)
+    check("an object is identified, with a web search for it, another answer and a follow-up", identify)
+
+    def only_the_marked_text():
+        T("lens-canvas").scroll_into_view_if_needed(); bx = T("lens-canvas").bounding_box()
+        pg.mouse.click(bx["x"] + bx["width"] * .1, bx["y"] + bx["height"] * .43)
+        n = len(asks()); T("pick-translate").click(); pg.wait_for_timeout(250); T("pick-explain").click(); pg.wait_for_timeout(250)
+        assert [a["task"] for a in asks()[n:]] == [{"type": "translate", "language": "English", "text": "Geöffnet"}, {"type": "ask", "question": "What does “Geöffnet” mean here?"}], asks()[n:]
+        pg.keyboard.press("Escape"); J("window.__harness.lens.show({found:{text:'Hello'}})"); pg.wait_for_timeout(200)
+        T("lens-explain").click(); expect(T("lens-answer")).to_have_count(1)
+    check("only the marked words are translated or explained", only_the_marked_text)
 
     def follow_up():
-        J("window.__harness.lens.setScript({chunks:['Ten to ','six.']})")
+        n = T("lens-answer").count(); J("window.__harness.lens.setScript({chunks:['Ten to ','six.']})")
         T("lens-input").fill("When is it open?"); T("lens-input").press("Enter")
-        expect(T("lens-answer")).to_have_count(2); expect(T("lens-answer").last).to_contain_text("Ten to six.")
+        expect(T("lens-answer")).to_have_count(n + 1); expect(T("lens-answer").last).to_contain_text("Ten to six.")
         assert asks()[-1]["task"] == {"type": "ask", "question": "When is it open?"} and T("lens-input").input_value() == ""
         T("lens-keep").click(); pg.wait_for_timeout(100)
         assert calls()[-1] == {"do": "keep"}
@@ -94,9 +130,9 @@ with sync_playwright() as p:
         assert "five" not in T("lens-answer").last.inner_text()
         J("window.__harness.lens.setScript({chunks:[], error:'The model is not installed.'})")
         T("lens-explain").click(); expect(T("lens-error")).to_contain_text("The model is not installed.")
-        n = len(asks()); J("window.__harness.lens.setScript({chunks:['Fine.']})"); T("lens-retry").click()
+        n = len(asks()); q = T("lens-question").count(); J("window.__harness.lens.setScript({chunks:['Fine.']})"); T("lens-retry").click()
         expect(T("lens-answer").last).to_contain_text("Fine."); expect(T("lens-error")).to_have_count(0)
-        assert len(asks()) == n + 1
+        assert len(asks()) == n and calls()[-1] == {"do": "again"}; expect(T("lens-question")).to_have_count(q)  # the question is not put twice
     check("an answer can be stopped, and an error explained and tried again", stop_and_error)
 
     def codes():
@@ -105,6 +141,8 @@ with sync_playwright() as p:
         expect(T("lens-no-text")).to_have_count(0)
         assert "secret-pw" not in pg.inner_text("body"), "a password is not put on the screen"
         T("lens-code-copy").nth(1).click(); pg.wait_for_timeout(100); assert clip() == "secret-pw"
+        T("lens-code-mark").nth(1).click(); pg.wait_for_timeout(100); assert clip() == "secret-pw"
+        T("lens-code-mark").first.click(); pg.wait_for_timeout(100); assert calls()[-1]["do"] == "open"
         T("lens-code-open").click(); pg.wait_for_timeout(100)
         assert calls()[-1] == {"do": "open", "arg": "https://example.com/menu"}
     check("QR codes: links open after a click, a Wi-Fi password is copied but not shown; a new picture starts afresh", codes)
@@ -214,6 +252,23 @@ with sync_playwright() as p:
         assert len(c) == 1 and (c[0]["monitor"], c[0]["x0"], c[0]["y0"], c[0]["x1"], c[0]["y1"]) == (1, 0, 0, 800, 500), c
         op.close()
     check("the selection layer says what it is for, and Enter takes the whole screen", overlay)
+
+    def pick_window():
+        op = watch(ctx.new_page()); op.set_viewport_size({"width": 800, "height": 500})
+        url = BASE + "/overlay.html?i=0&windows=[[100,100,200,150],[250,120,300,300],[0,0,800,500]]"
+        O = lambda i: op.locator(f'[data-testid="{i}"]')
+        done = lambda: [(x["type"], x.get("index")) for x in op.evaluate("window.__harness.screenshotCalls")]
+        op.goto(url); O("overlay").wait_for(); expect(O("overlay-hint")).to_contain_text("a window")
+        op.mouse.move(270, 200); expect(O("overlay-size")).to_have_text("200 × 150")  # the front one of two
+        op.mouse.move(400, 300); expect(O("overlay-size")).to_have_text("300 × 300")
+        op.mouse.down(); op.mouse.up(); op.wait_for_timeout(100); assert done() == [("regionWindow", 1)], done()
+        op.goto(url); O("overlay").wait_for(); op.wait_for_timeout(100)
+        op.keyboard.press("Tab"); op.keyboard.press("Tab"); expect(O("overlay-size")).to_have_text("300 × 300")
+        op.keyboard.press("Shift+Tab"); op.keyboard.press("Enter"); op.wait_for_timeout(100); assert done()[-1] == ("regionWindow", 0), done()
+        op.goto(url); O("overlay").wait_for(); op.mouse.move(150, 150); op.mouse.down(); op.mouse.move(420, 380, steps=4)
+        expect(O("overlay-selection")).to_be_visible(); op.mouse.up(); op.wait_for_timeout(100); assert done()[-1][0] == "regionSelect", "a drag over a window is still an area"
+        op.close()
+    check("a window is picked with a click or with Tab and Enter", pick_window)
 
     # ---------------- island ----------------
     def island():

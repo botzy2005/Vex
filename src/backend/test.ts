@@ -1118,6 +1118,12 @@ export function createTestBackend(): Backend {
       if (w < 4 || h < 4) throw new Error('The selection was too small.');
       addShot(w, h);
     },
+    screenshotWindows: async () => (JSON.parse(new URLSearchParams(location.search).get('windows') ?? '[]') as number[][]).map(([x, y, w, h]) => ({ x, y, w, h })),
+    async screenshotRegionWindow(monitor, index) {
+      screenshotCalls.push({ type: 'regionWindow', monitor, index });
+      shotFail();
+      addShot(400, 300);
+    },
     async screenshotRegionCancel() {
       screenshotCalls.push({ type: 'regionCancel' });
     },

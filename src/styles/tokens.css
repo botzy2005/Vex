@@ -112,6 +112,9 @@
   --ov-chip: rgba(20, 20, 24, 0.85);
   --ov-chip-strong: rgba(20, 20, 24, 0.9);
   --ov-text: var(--paper-0);
+  --ov-text-dim: rgba(var(--rgb-white), 0.72);
+  --ov-key: rgba(var(--rgb-white), 0.16);
+  --ov-sweep: rgba(var(--rgb-white), 0.14);
   /* Browser test harness backdrop (the real island window is transparent). */
   --harness-backdrop: #3b4252;
   --harness-note: rgba(var(--rgb-white), 0.55);

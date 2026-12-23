@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { actionsFor, codeText, hostOf, languagesWith, splitSearch } from '../src/lens/model';
+import { actionsFor, bars, codeText, explainPart, followUps, hostOf, languagesWith, lineOf, pickedText, splitSearch, wordAt, wordNear } from '../src/lens/model';
 import { sentNote } from '../src/lens/useLensChat';
 import type { LensInfo } from '../src/shared/types';
 
@@ -44,4 +44,28 @@ it('says when less than the picture was sent', () => {
   const a = { requestId: 1, message: '', picture: true, cut: false };
   expect(sentNote(a)).toBeUndefined();
   expect(sentNote({ ...a, picture: false, cut: true })).toBe('Only the text was sent. The text was long, so only the beginning was sent');
+});
+
+describe('text on the picture', () => {
+  const w = (text: string, x: number, line: number, glued = false) => ({ text, line, glued, x, y: 0.1 + line * 0.2, w: 0.1, h: 0.1 });
+  const words = [w('Open', 0.1, 0), w('daily', 0.25, 0), w('東', 0.1, 1), w('京', 0.2, 1, true), w('駅', 0.1, 2, true)];
+  it('is found under the pointer, and near it while dragging', () => {
+    expect([wordAt(words, 0.3, 0.15), wordAt(words, 0.22, 0.15), wordAt(words, 0.22, 0.15, 0.03, 0.02), wordAt([], 0, 0)]).toEqual([1, -1, 0, -1]);
+    expect(wordNear(words, 0.9, 0.33)).toBe(3); // far to the right of the second line
+    expect(wordNear(words, 0.9, 0.99)).toBe(4);
+  });
+  it('is read in order whichever way it was dragged', () => {
+    for (const p of [{ a: 1, b: 4 }, { a: 4, b: 1 }]) expect(pickedText(words, p)).toBe('daily\n東京\n駅');
+    expect(lineOf(words, 3)).toEqual({ a: 2, b: 3 });
+    const b = bars(words, { a: 1, b: 3 });
+    expect(b).toHaveLength(2);
+    expect(b[1].x).toBeCloseTo(0.1);
+    expect(b[1].w).toBeCloseTo(0.2);
+  });
+  it('can be explained, and answers followed up', () => {
+    expect(explainPart(' daily ')).toBe('What does “daily” mean here?');
+    expect(explainPart('x'.repeat(5000)).length).toBeLessThan(1600);
+    expect(followUps({ type: 'identify' }, 'German').map((f) => f.label)).toEqual(['Shorter', 'More detail', 'In German']);
+    expect(followUps({ type: 'translate', language: 'German' }, 'German')).toHaveLength(2);
+  });
 });

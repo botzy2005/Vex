@@ -1,7 +1,30 @@
 html, body, #root { margin: 0; height: 100%; width: 100%; overflow: hidden; background: transparent; user-select: none; }
-.ov { position: fixed; inset: 0; cursor: crosshair; background: var(--ov-dim); font: var(--fs-md) var(--font); color: var(--ov-text); touch-action: none; }
-.ov-hint { position: absolute; top: 18px; left: 50%; transform: translateX(-50%); background: var(--ov-chip); padding: 8px 14px; border-radius: var(--r-pill); pointer-events: none; }
-/* The hole: a huge shadow darkens everything except the selection. */
-.ov-sel { position: absolute; box-sizing: border-box; border: 1.5px solid var(--ov-text); outline: 1px solid var(--ov-outline); box-shadow: 0 0 0 100vmax var(--ov-dim-out); background: var(--ov-sel-fill); pointer-events: none; }
-.ov-size { position: absolute; background: var(--ov-chip-strong); padding: 3px 8px; border-radius: var(--r-xs); font-variant-numeric: tabular-nums; pointer-events: none; }
+.ov { position: fixed; inset: 0; cursor: crosshair; background: var(--ov-dim); font: var(--fs-md) var(--font); color: var(--ov-text); touch-action: none; animation: ov-in var(--d-micro) var(--ease-std) both; }
+@keyframes ov-in { from { opacity: 0; } }
 .ov[data-selecting='true'] { background: var(--hit-layer); }
+/* Chosen: everything steps back at once, although the picture takes a moment. */
+.ov[data-done] { opacity: 0; transition: opacity var(--d-micro) var(--ease-std); cursor: default; }
+/* Lens looks at the screen once: a single line of light from top to bottom. */
+.ov[data-lens]::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 22vh; pointer-events: none; background: linear-gradient(to bottom, transparent, var(--ov-sweep)); transform: translateY(-100%); animation: ov-sweep 760ms 60ms var(--ease-std) both; }
+@keyframes ov-sweep { to { transform: translateY(100vh); } }
+
+/* The hole: a huge shadow darkens everything except the selection. */
+.ov-sel { position: absolute; box-sizing: border-box; border-radius: var(--r-xs); outline: 1px solid var(--ov-outline); box-shadow: 0 0 0 100vmax var(--ov-dim-out); background: var(--ov-sel-fill); pointer-events: none; }
+.ov-sel[data-kind='window'] { border-radius: var(--r-sm); transition: left var(--d-micro) var(--ease-out), top var(--d-micro) var(--ease-out), width var(--d-micro) var(--ease-out), height var(--d-micro) var(--ease-out); }
+.ov-sel[data-fills] { box-shadow: none; outline: none; }
+/* Four corners: a frame with the middle of every side masked out. */
+.ov-sel b { --c: min(22px, 40%); position: absolute; inset: -2px; border: 3px solid var(--ov-text); border-radius: inherit; mask: conic-gradient(var(--mask) 0 0) 0 0 / var(--c) var(--c), conic-gradient(var(--mask) 0 0) 100% 0 / var(--c) var(--c), conic-gradient(var(--mask) 0 0) 0 100% / var(--c) var(--c), conic-gradient(var(--mask) 0 0) 100% 100% / var(--c) var(--c); mask-repeat: no-repeat; }
+.ov-sel[data-fills] b { inset: 8px; border-radius: var(--r-sm); }
+.ov-size { position: absolute; background: var(--ov-chip-strong); padding: 3px 8px; border-radius: var(--r-xs); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; pointer-events: none; }
+
+.ov-hint { position: absolute; top: 24px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: var(--sp-4); height: 44px; box-sizing: border-box; padding: 0 var(--sp-4); background: var(--ov-chip-strong); border-radius: var(--r-pill); box-shadow: var(--shadow-2); white-space: nowrap; pointer-events: none; transition: opacity var(--d-micro) var(--ease-std); animation: ov-drop var(--d-panel) var(--ease-out) both; }
+.ov-hint[data-low] { top: auto; bottom: 48px; animation-name: ov-rise; }
+@keyframes ov-drop { from { opacity: 0; transform: translate(-50%, -10px); } }
+@keyframes ov-rise { from { opacity: 0; transform: translate(-50%, 10px); } }
+.ov-hint svg { flex: none; margin-right: -6px; }
+.ov-hint span { color: var(--ov-text-dim); font-size: var(--fs-sm); }
+.ov-hint .ov-main { color: var(--ov-text); font-size: var(--fs-md); font-weight: var(--fw-medium); }
+.ov-hint kbd { font: var(--fw-semi) var(--fs-xs) / 1.6 var(--font); display: inline-block; padding: 0 6px; margin-right: 3px; border-radius: var(--r-2xs); background: var(--ov-key); color: var(--ov-text); }
+
+.ov[data-motion='off'], .ov[data-motion='off'] *, .ov[data-motion='off']::before { animation: none !important; transition: none !important; }
+@media (prefers-reduced-motion: reduce) { .ov, .ov *, .ov::before { animation: none !important; transition: none !important; } }

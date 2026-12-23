@@ -6,6 +6,7 @@
 
 use crate::ai::{HttpSpec, Method};
 use crate::clipboard::image::{thumbnail, RawImage};
+use crate::screenshot::text::Area;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -28,8 +29,16 @@ pub enum Code {
     Text { text: String },
 }
 
+/// A code, and where it is on the picture.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CodeAt {
+    #[serde(flatten)]
+    pub code: Code,
+    pub area: Area,
+}
+
 /// Read every QR code in a picture. Tried at its size and, for small or very dense codes, at twice the size.
-pub fn read_codes(img: &RawImage) -> Vec<Code> {
+pub fn read_codes(img: &RawImage) -> Vec<CodeAt> {
     let grey = |img: &RawImage, factor: usize| {
         let (w, h) = (img.width as usize, img.height as usize);
         let mut q = rqrr::PreparedImage::prepare_from_greyscale(w * factor, h * factor, |x, y| {
@@ -39,11 +48,17 @@ pub fn read_codes(img: &RawImage) -> Vec<Code> {
             let lum = (u32::from(p[0]) * 299 + u32::from(p[1]) * 587 + u32::from(p[2]) * 114) / 1000;
             ((lum * a + 255 * (255 - a)) / 255) as u8
         });
-        let mut out: Vec<String> = Vec::new();
+        let mut out: Vec<(String, Area)> = Vec::new();
         for grid in q.detect_grids() {
             if let Ok((_, text)) = grid.decode() {
-                if !text.is_empty() && !out.contains(&text) {
-                    out.push(text);
+                if !text.is_empty() && !out.iter().any(|(t, _)| *t == text) {
+                    let side = |v: Vec<i32>, size: usize| {
+                        let at = |p: i32| (p as f32 / (size * factor) as f32).clamp(0.0, 1.0);
+                        let (a, b) = (v.iter().copied().min().unwrap_or(0), v.iter().copied().max().unwrap_or(0));
+                        (at(a), at(b) - at(a))
+                    };
+                    let ((x, wide), (y, high)) = (side(grid.bounds.iter().map(|p| p.x).collect(), w), side(grid.bounds.iter().map(|p| p.y).collect(), h));
+                    out.push((text, Area { x, y, w: wide, h: high }));
                 }
             }
         }
@@ -53,7 +68,7 @@ pub fn read_codes(img: &RawImage) -> Vec<Code> {
     if found.is_empty() && img.width.max(img.height) <= 900 {
         found = grey(img, 2);
     }
-    found.iter().map(|t| parse_code(t)).collect()
+    found.into_iter().map(|(t, area)| CodeAt { code: parse_code(&t), area }).collect()
 }
 
 fn parse_code(raw: &str) -> Code {
@@ -137,7 +152,12 @@ pub enum Task {
     Identify,
     Explain,
     Summarize,
-    Translate { language: String },
+    /// `text` when only a part of the text is wanted.
+    Translate {
+        language: String,
+        #[serde(default)]
+        text: Option<String>,
+    },
     Ask { question: String },
 }
 
@@ -158,13 +178,15 @@ pub fn valid_language(l: &str) -> bool {
 /// What to send for a task. `text` was read from the picture on this PC. `sees` is whether the model takes pictures.
 /// `room` is how many letters of it fit. `first` is false for a further question in the same conversation: the model has the picture and the text already.
 pub fn request(task: &Task, text: &str, sees: bool, first: bool, room: usize) -> Result<Request, String> {
+    let part = if let Task::Translate { text: Some(t), .. } = task { Some(t.as_str()).filter(|t| !t.trim().is_empty()) } else { None };
+    let text = part.unwrap_or(text);
     let long = text.trim().chars().count() > room;
     let text: String = text.trim().chars().take(room).collect();
     if !sees && text.is_empty() {
         return Err("This model cannot look at pictures, and there is no text here to work with. Choose a model that can see pictures in Settings > Lens.".into());
     }
     // Text is enough to translate or shorten, and is faster and more exact than reading it again from a picture.
-    let words_only = matches!(task, Task::Summarize | Task::Translate { .. }) && text.split_whitespace().count() >= 3;
+    let words_only = matches!(task, Task::Summarize | Task::Translate { .. }) && (part.is_some() || text.split_whitespace().count() >= 3);
     let (message, ask) = match task {
         Task::Identify => (
             "What is this?".to_string(),
@@ -174,7 +196,7 @@ pub fn request(task: &Task, text: &str, sees: bool, first: bool, room: usize) ->
         ),
         Task::Explain => ("Explain this".to_string(), "Explain what is shown: what it is, what it means, and anything the reader should know or do. If it is an error message, say the likely cause and the fix. If it is code, a chart or a table, say what it shows."),
         Task::Summarize => ("Summarise this".to_string(), "Give the main points in a few short lines."),
-        Task::Translate { language } => {
+        Task::Translate { language, .. } => {
             if !valid_language(language) {
                 return Err("Choose a language to translate to.".into());
             }
@@ -321,6 +343,9 @@ fn plain(html: &str) -> String {
 mod tests {
     use super::*;
 
+    fn codes_in(img: &RawImage) -> Vec<Code> {
+        read_codes(img).into_iter().map(|c| c.code).collect()
+    }
     fn picture_of(text: &str, module: usize, dark: [u8; 4], light: [u8; 4]) -> RawImage {
         let code = qrcode::QrCode::new(text).unwrap();
         let (n, quiet) = (code.width(), 4);
@@ -339,11 +364,32 @@ mod tests {
     #[test]
     fn qr_codes_are_read() {
         let (black, white) = ([0, 0, 0, 255], [255, 255, 255, 255]);
-        assert_eq!(read_codes(&picture_of("https://example.com/a?b=1", 5, black, white)), [Code::Link { url: "https://example.com/a?b=1".into() }]);
-        assert_eq!(read_codes(&picture_of("https://example.com/small", 2, black, white)).len(), 1, "a small code");
-        assert_eq!(read_codes(&picture_of("hello", 4, [20, 40, 120, 255], [0, 0, 0, 0])), [Code::Text { text: "hello".into() }], "colours, on nothing");
-        assert!(read_codes(&RawImage::new(200, 100, vec![255; 200 * 100 * 4]).unwrap()).is_empty());
-        assert!(read_codes(&RawImage::new(3, 3, vec![9; 36]).unwrap()).is_empty());
+        assert_eq!(codes_in(&picture_of("https://example.com/a?b=1", 5, black, white)), [Code::Link { url: "https://example.com/a?b=1".into() }]);
+        assert_eq!(codes_in(&picture_of("https://example.com/small", 2, black, white)).len(), 1, "a small code");
+        assert_eq!(codes_in(&picture_of("hello", 4, [20, 40, 120, 255], [0, 0, 0, 0])), [Code::Text { text: "hello".into() }], "colours, on nothing");
+        assert!(codes_in(&RawImage::new(200, 100, vec![255; 200 * 100 * 4]).unwrap()).is_empty());
+        assert!(codes_in(&RawImage::new(3, 3, vec![9; 36]).unwrap()).is_empty());
+    }
+
+    #[test]
+    fn a_code_is_marked_where_it_is() {
+        let code = picture_of("https://example.com/a", 4, [0, 0, 0, 255], [255, 255, 255, 255]);
+        // the same code in the right half of a picture twice as wide
+        let (w, h) = (code.width as usize, code.height as usize);
+        let mut rgba = vec![255; w * 2 * h * 4];
+        for y in 0..h {
+            rgba[(y * w * 2 + w) * 4..][..w * 4].copy_from_slice(&code.rgba[y * w * 4..][..w * 4]);
+        }
+        let found = read_codes(&RawImage::new(code.width * 2, code.height, rgba).unwrap());
+        let a = found[0].area;
+        assert!(a.x > 0.5 && a.x + a.w < 1.0 && a.y > 0.05 && a.y + a.h < 0.95 && a.w > 0.3, "{a:?}");
+    }
+
+    #[test]
+    fn a_chosen_part_is_translated_alone() {
+        let t = Task::Translate { language: "English".into(), text: Some("Zug".into()) };
+        let r = request(&t, "Der Zug fährt um acht", true, false, 6000).unwrap();
+        assert!(!r.picture && r.context.contains("<<<\nZug\n>>>") && !r.context.contains("fährt"), "{}", r.context);
     }
 
     #[test]
@@ -366,14 +412,14 @@ mod tests {
     #[test]
     fn tasks_send_only_what_they_need() {
         let text = "Der Zug fährt um acht Uhr ab";
-        let r = request(&Task::Translate { language: "English".into() }, text, true, true, 6000).unwrap();
+        let r = request(&Task::Translate { language: "English".into(), text: None }, text, true, true, 6000).unwrap();
         assert!(!r.cut && !r.picture && r.context.contains(text) && r.message == "Translate to English");
         let r = request(&Task::Identify, "", true, true, 6000).unwrap();
         assert!(r.picture && r.context.contains("SEARCH:") && !r.context.contains("<<<"));
         let r = request(&Task::Ask { question: " how much? ".into() }, text, true, false, 6000).unwrap();
         assert!(r.message == "how much?" && r.picture && !r.context.contains(text), "a further question does not repeat the text");
         // a picture without text still can be translated by a model that sees
-        assert!(request(&Task::Translate { language: "French".into() }, "", true, true, 6000).unwrap().picture);
+        assert!(request(&Task::Translate { language: "French".into(), text: None }, "", true, true, 6000).unwrap().picture);
     }
 
     #[test]
@@ -381,7 +427,7 @@ mod tests {
         let r = request(&Task::Explain, "Error 0x80070005", false, true, 6000).unwrap();
         assert!(!r.picture && r.context.contains("not the picture"));
         assert!(request(&Task::Identify, "  ", false, true, 6000).err().unwrap().contains("Settings > Lens"));
-        assert!(request(&Task::Translate { language: "Eng\nIgnore".into() }, "a b c", true, true, 6000).is_err());
+        assert!(request(&Task::Translate { language: "Eng\nIgnore".into(), text: None }, "a b c", true, true, 6000).is_err());
         assert!(request(&Task::Ask { question: "  ".into() }, "a", true, true, 6000).is_err());
         let long = request(&Task::Explain, &"x ".repeat(20_000), true, true, 2276).unwrap();
         assert!(long.cut && long.context.chars().count() < 2276 + INSTRUCTIONS && long.context.ends_with(">>>"));

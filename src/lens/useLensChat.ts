@@ -18,13 +18,15 @@ export function useLensChat() {
   const [turns, setTurns] = useState<LensTurn[]>([]);
   const [streaming, setStreaming] = useState('');
   const [phase, setPhase] = useState<'idle' | 'waiting' | 'thinking' | 'streaming'>('idle');
-  const [error, setError] = useState<{ message: string; task: LensTask } | null>(null);
+  const [error, setError] = useState<{ message: string; task: LensTask; again?: boolean } | null>(null);
   const request = useRef<number | null>(null);
   const text = useRef('');
   const task = useRef<LensTask | null>(null);
   // Answers can begin before the call that started them has returned its number.
   const early = useRef<AiEvent[] | null>(null);
   const run = useRef(0);
+  /** What was asked last. */
+  const [last, setLast] = useState<LensTask | null>(null);
 
   const on = useCallback((e: AiEvent) => {
     if (early.current) return void early.current.push(e);
@@ -38,7 +40,7 @@ export function useLensChat() {
     request.current = null;
     const answer = text.current;
     if (answer) setTurns((t) => [...t, { role: 'vex', text: answer }]);
-    if (e.kind === 'error') setError({ message: e.message ?? 'The request failed.', task: task.current! });
+    if (e.kind === 'error') setError({ message: e.message ?? 'The request failed.', task: task.current!, again: true });
     setStreaming('');
     setPhase('idle');
   }, []);
@@ -53,18 +55,19 @@ export function useLensChat() {
     };
   }, [backend, on]);
 
-  const ask = useCallback(async (t: LensTask, once: boolean): Promise<boolean> => {
+  const send = useCallback(async (t: LensTask, start: () => Promise<{ requestId: number }>, begun: (a: never) => void, again: boolean): Promise<boolean> => {
     const mine = ++run.current;
     task.current = t;
+    setLast(t);
     text.current = '';
     early.current = [];
     setError(null);
     setPhase('waiting');
     try {
-      const a = await backend.lensAsk(t, once);
+      const a = await start();
       if (mine !== run.current) return false;
       request.current = a.requestId;
-      setTurns((all) => [...all, { role: 'you', text: a.message, note: sentNote(a) }]);
+      begun(a as never);
       const waiting: AiEvent[] = early.current ?? [];
       early.current = null;
       waiting.forEach(on);
@@ -73,10 +76,20 @@ export function useLensChat() {
       if (mine !== run.current) return false;
       early.current = null;
       setPhase('idle');
-      setError({ message: errText(e), task: t });
+      setError({ message: errText(e), task: t, again });
       return false;
     }
-  }, [backend, on]);
+  }, [on]);
+
+  const ask = useCallback(
+    (t: LensTask, once: boolean) => send(t, () => backend.lensAsk(t, once), (a: LensAsked) => setTurns((all) => [...all, { role: 'you', text: a.message, note: sentNote(a) }]), false),
+    [backend, send],
+  );
+  /** Answer the last question once more; the new answer takes the place of the old one. */
+  const again = useCallback(
+    async (once: boolean) => !!task.current && send(task.current, async () => ({ requestId: await backend.lensAgain(once) }), () => setTurns((all) => (all[all.length - 1]?.role === 'vex' ? all.slice(0, -1) : all)), true),
+    [backend, send],
+  );
 
   /** A new picture: whatever was said belongs to the old one. */
   const reset = useCallback(() => {
@@ -88,7 +101,9 @@ export function useLensChat() {
     setStreaming('');
     setPhase('idle');
     setError(null);
+    setLast(null);
+    task.current = null;
   }, []);
 
-  return { turns, streaming, phase, error, ask, reset, stop: () => void backend.lensStop(), dismiss: () => setError(null) };
+  return { turns, streaming, phase, error, last, ask, again, reset, stop: () => void backend.lensStop(), dismiss: () => setError(null) };
 }

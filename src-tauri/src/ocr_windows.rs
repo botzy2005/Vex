@@ -1,7 +1,7 @@
 //! The text recogniser built into Windows (Windows.Media.Ocr). It works offline: the picture never leaves this PC.
 
 use vex_core::clipboard::RawImage;
-use vex_core::screenshot::text::{layout, prepare, Recognized, Word};
+use vex_core::screenshot::text::{layout, prepare, Prepared, Recognized, Word};
 use windows::Graphics::Imaging::{BitmapPixelFormat, SoftwareBitmap};
 use windows::Media::Ocr::OcrEngine;
 use windows::Storage::Streams::DataWriter;
@@ -16,7 +16,8 @@ pub fn recognize(img: &RawImage) -> Result<Recognized, String> {
     read(&engine, prepare(img, max)).map_err(|e| format!("Windows could not read the picture: {}", e.message()))
 }
 
-fn read(engine: &OcrEngine, mut img: RawImage) -> windows::core::Result<Recognized> {
+fn read(engine: &OcrEngine, mut place: Prepared) -> windows::core::Result<Recognized> {
+    let mut img = std::mem::replace(&mut place.image, RawImage { width: 0, height: 0, rgba: Vec::new() });
     for px in img.rgba.chunks_exact_mut(4) {
         px.swap(0, 2); // RGBA to BGRA
     }
@@ -30,11 +31,11 @@ fn read(engine: &OcrEngine, mut img: RawImage) -> windows::core::Result<Recogniz
         let mut words = Vec::new();
         for w in line.Words()? {
             let r = w.BoundingRect()?;
-            words.push(Word { text: w.Text()?.to_string_lossy(), y: r.Y, h: r.Height });
+            words.push(Word { text: w.Text()?.to_string_lossy(), x: r.X, y: r.Y, w: r.Width, h: r.Height });
         }
         lines.push(words);
     }
-    Ok(layout(&lines))
+    Ok(layout(&lines, &place))
 }
 
 #[cfg(test)]
@@ -127,6 +128,10 @@ pub(crate) mod tests {
                 println!("recognised: {r:?}");
                 assert_eq!(r.text.lines().count(), 2, "{r:?}");
                 assert!(r.text.contains("settings saved") && r.text.contains("Second line"), "{r:?}");
+                // Where the words are: drawn from 12, 12 on 420 x 110, the second line under the first.
+                let (first, second) = (&r.at[0], r.at.iter().find(|w| w.line == 1).unwrap());
+                assert!(first.area.x < 0.06 && first.area.y > 0.05 && first.area.y < 0.3, "{first:?}");
+                assert!(second.area.y > first.area.y + 0.1 && second.area.x < 0.06, "{second:?}");
             }
             Err(e) => {
                 println!("no recogniser on this Windows: {e}");

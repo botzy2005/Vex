@@ -585,6 +585,10 @@ impl AiService {
 
     // ---- Lens
 
+    pub fn prepare_again(&self, cfg: &Ai, conversation_id: &str) -> Result<Prepared, String> {
+        self.prepare_ask(cfg, Ask::Again { conversation_id })
+    }
+
     /// Ask about a picture, in a conversation that is only in memory.
     pub fn prepare_lens(&self, cfg: &Ai, conversation_id: Option<String>, r: &vex_core::lens::Request, picture: Option<Arc<str>>) -> Result<Prepared, String> {
         let context = Some(ContextPayload { label: "a part of the screen".into(), text: r.context.clone() });

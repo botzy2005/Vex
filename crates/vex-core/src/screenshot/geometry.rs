@@ -69,6 +69,18 @@ pub fn monitor_at(monitors: &[Rect], x: i32, y: i32) -> Option<usize> {
         .map(|(i, _)| i)
 }
 
+/// The windows that can be picked on one monitor: what is visible of each there, front to back.
+pub fn windows_on(monitor: &Rect, windows: &[Rect]) -> Vec<Rect> {
+    let mut out: Vec<Rect> = Vec::new();
+    for r in windows.iter().filter_map(|w| w.intersect(monitor)).filter(|r| r.w >= 40 && r.h >= 40) {
+        if !out.contains(&r) {
+            out.push(r);
+        }
+    }
+    out.truncate(60);
+    out
+}
+
 /// A drag on one monitor's overlay window → a rectangle in desktop pixels.
 ///
 /// `x0..y1` are page (CSS) pixels measured from the overlay's top-left corner, `scale` is physical
@@ -223,5 +235,12 @@ mod tests {
         assert_eq!(at(Rect::new(-500, 900, 400, 100)), (-972, 440), "left of it, moved up to fit");
         assert_eq!(at(Rect::new(-1920, 0, 1920, 1080)), (-460, 0), "no room beside a whole screen");
         assert_eq!(place_beside(&Rect::new(0, 0, 10, 10), &Rect::new(0, 0, 300, 300), 460, 640, 12), (0, 0), "a screen smaller than the window");
+    }
+
+    #[test]
+    fn windows_are_cut_to_the_monitor_they_are_picked_on() {
+        let m = Rect::new(1920, 0, 1920, 1080);
+        let w = [Rect::new(1800, 100, 400, 300), Rect::new(0, 0, 800, 600), Rect::new(1930, 5, 20, 900), Rect::new(1920, 0, 1920, 1080), Rect::new(1900, -20, 3000, 2000)];
+        assert_eq!(windows_on(&m, &w), [Rect::new(1920, 100, 280, 300), m], "other monitors, slivers and doubles are left out");
     }
 }
