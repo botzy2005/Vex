@@ -151,3 +151,5 @@ Details in docs/REDESIGN_STAGE3C.md. Open the lyrics tab: its footer says "word 
 - [ ] Pair: refuse the camera twice, then Open Android settings, allow it, go back: scanning starts by itself.
 - [ ] Share a photo from the Gallery while the PC is off: it waits, and can be sent once VEX is open on the PC.
 - [ ] Devices: Rename, Disconnect and Remove are in the menu with three dots; Reconnect appears after disconnecting.
+- [ ] Start sending a large file, switch the phone's Wi-Fi off and on, and send again as soon as it reconnects: the second
+      transfer finishes and is not ended by the first one's "connection was lost".

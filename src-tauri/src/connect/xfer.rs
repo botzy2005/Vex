@@ -35,6 +35,7 @@ use vex_link::{
 /// The reason both sides put in a `Cancel` message when the user cancelled on purpose. Any other reason means "stopped because
 /// something went wrong" (see `on_peer_cancel`). The Android app uses the same text.
 pub const USER_CANCEL: &str = "Cancelled";
+pub const LINK_LOST: &str = "The connection to the phone was lost. Try again to continue where it stopped.";
 
 const ACCEPT_WAIT: Duration = Duration::from_secs(150);
 /// How long a sender waits for the receiver's verdict on a finished file.
@@ -466,8 +467,8 @@ impl SessionXfer {
         self.send.insert(id, SendHandle { tx, task });
     }
 
-    /// The connection ended. Unfinished transfers fail; their partial files stay so a retry can continue.
-    pub async fn on_disconnect(&mut self) {
+    /// The connection ended. Partial files stay, so that a retry can continue; the caller marks the transfers.
+    pub async fn close(&mut self) {
         for (_, h) in self.send.drain() {
             h.task.abort();
         }
@@ -477,7 +478,6 @@ impl SessionXfer {
             }
         }
         self.pending.clear();
-        self.hub.fail_open_for_device(&self.dev, "The connection to the phone was lost. Try again to continue where it stopped.");
     }
 }
 
@@ -544,7 +544,7 @@ enum Stop {
 }
 
 fn lost() -> Stop {
-    Stop::Fail("The connection to the phone was lost. Try again to continue where it stopped.".into())
+    Stop::Fail(LINK_LOST.into())
 }
 
 async fn run_send(ctx: SendCtx, files: Vec<(OfferFile, PathBuf)>, mut rx: mpsc::UnboundedReceiver<SendEv>) {

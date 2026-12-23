@@ -496,6 +496,49 @@ async fn a_changed_source_file_does_not_resume_from_a_stale_partial() {
     assert_eq!(files[0].resume_from, 0);
 }
 
+/// After a Wi-Fi change the old connection can hang for a while with a transfer in it. When it ends at last, only what
+/// belonged to it may fail, not what the phone has started since.
+#[tokio::test]
+async fn an_old_connection_that_ends_late_leaves_the_new_ones_transfers_alone() {
+    let r = rig("x-late");
+    let phone = pair(&r.engine, &tokio::runtime::Handle::current(), "Nord").await;
+    let mut old = link_for(&r, &phone).await;
+    settle().await;
+    // The PC sends more than fits on the way, and nobody reads it: the old connection is stuck.
+    let (id, _) = pc_sends(&r, &mut old, &[("big.bin", data(2_000_000, 5))]).await;
+    old.send_msg(Message::Accept { id, files: vec![vex_link::message::AcceptFile { idx: 0, resume_from: 0 }] }).await;
+    wait_state(&r, &key(&old, id), "active").await;
+    settle().await;
+
+    let mut new = link_for(&r, &phone).await;
+    new.send_msg(Message::Offer { id: 3, files: offer_of("doc.bin", &data(50_000, 6)) }).await;
+    wait_state(&r, &key(&new, 3), "offered").await;
+    wait_state(&r, &key(&old, id), "failed").await;
+    drop(old);
+    settle().await;
+    settle().await;
+    wait_state(&r, &key(&new, 3), "offered").await;
+    r.engine.transfer_action(&key(&new, 3), "accept").unwrap();
+    assert!(matches!(new.next_msg().await, Message::Accept { id: 3, .. }));
+}
+
+/// Removing the phone counts for a connection that is still waiting for the old one to end.
+#[tokio::test]
+async fn removing_the_phone_while_it_reconnects_still_ends_the_new_connection() {
+    let r = rig("x-late-revoke");
+    let phone = pair(&r.engine, &tokio::runtime::Handle::current(), "Nord").await;
+    let mut old = link_for(&r, &phone).await;
+    settle().await;
+    let (id, _) = pc_sends(&r, &mut old, &[("big.bin", data(2_000_000, 5))]).await;
+    old.send_msg(Message::Accept { id, files: vec![vex_link::message::AcceptFile { idx: 0, resume_from: 0 }] }).await;
+    wait_state(&r, &key(&old, id), "active").await;
+    settle().await;
+    let mut new = link_for(&r, &phone).await;
+    settle().await;
+    r.engine.revoke_device(&phone.device_id()).unwrap();
+    assert!(matches!(new.next_msg().await, Message::Revoked));
+}
+
 #[tokio::test]
 async fn a_corrupted_partial_is_detected_by_the_final_hash() {
     let r = rig("x-corrupt");

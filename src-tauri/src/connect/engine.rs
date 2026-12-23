@@ -4,10 +4,11 @@
 //! VEX Link protocol (`vex-link`) over any byte stream. `mod.rs` wraps it for the app; the tests below drive it with an
 //! in-memory stream and a real TLS socket, with a Rust "phone" playing the other side.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use vex_core::lock::Lock;
 use super::hub::{parse_key, Dir, FileRec, FreeSpaceFn, Hub, Record, St, MAX_ACTIVE_PER_DEVICE};
 use super::tls::TlsMaterial;
-use super::xfer::{Out, OutTx, Post, SessionXfer, XCmd};
+use super::xfer::{Out, OutTx, Post, SessionXfer, XCmd, LINK_LOST};
 use std::{
     collections::HashMap,
     net::IpAddr,
@@ -44,6 +45,8 @@ const CONFIRM_TIMEOUT: Duration = Duration::from_secs(90);
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 const PING_EVERY: Duration = Duration::from_secs(15);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(45);
+/// How long a connection that is told to end may take to say goodbye. A dead one never manages to.
+const GOODBYE_TIMEOUT: Duration = Duration::from_millis(1000);
 /// File chunks waiting to be sent per connection. Small on purpose: the sender stops reading the file when it is full.
 const DATA_QUEUE: usize = 8;
 
@@ -173,6 +176,8 @@ pub struct Engine {
     addrs: AddrFn,
     notify: Notifier,
     permits: Arc<Semaphore>,
+    /// How often VEX Connect was turned off: a connection still being made then must not go on.
+    stops: AtomicU64,
     allow_loopback: bool,
     hub: Arc<Hub>,
 }
@@ -245,6 +250,7 @@ impl Engine {
             addrs: cfg.addrs,
             notify: cfg.notify.clone(),
             permits: Arc::new(Semaphore::new(MAX_UNAUTHENTICATED)),
+            stops: AtomicU64::new(0),
             allow_loopback: cfg.allow_loopback,
             hub: Hub::load(cfg.dir.join("connect-transfers.json"), cfg.notify, clock_for_hub, cfg.downloads, cfg.free_space),
         });
@@ -563,6 +569,7 @@ impl Engine {
 
     /// Everything stops (Connect turned off).
     pub fn shutdown_all(&self) {
+        self.stops.fetch_add(1, Ordering::SeqCst);
         for c in lock(&self.conns).values() {
             let _ = c.tx.send(Ctl::Disconnect);
         }
@@ -756,16 +763,39 @@ impl Engine {
         let token = self.fresh_id();
         let (ctl_tx, ctl_rx) = mpsc::unbounded_channel();
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel::<XCmd>();
-        if let Some(old) = lock(&self.conns).insert(id.clone(), Conn { token, tx: ctl_tx, cmd: cmd_tx.clone(), xfer_ok: peer_version >= 2 }) {
-            // The same phone reconnecting (for example after a Wi-Fi change): the old link is stale.
+        let (stops, own) = (self.stops.load(Ordering::SeqCst), ctl_tx.clone());
+        // The same phone reconnecting (for example after a Wi-Fi change): the old link is stale. It ends completely before
+        // this one starts, because ending fails the phone's open transfers and closes their partial files.
+        loop {
+            let old = {
+                let mut conns = lock(&self.conns);
+                match conns.remove(&id) {
+                    Some(old) => old,
+                    None => {
+                        conns.insert(id.clone(), Conn { token, tx: ctl_tx, cmd: cmd_tx.clone(), xfer_ok: peer_version >= 2 });
+                        break;
+                    }
+                }
+            };
             let _ = old.tx.send(Ctl::Disconnect);
+            // Its end of the channel goes when its session is over.
+            if tokio::time::timeout(GOODBYE_TIMEOUT * 3, old.tx.closed()).await.is_err() {
+                self.hub.fail_open_for_device(&id, LINK_LOST);
+            }
         }
+        // It may have waited: what was decided meanwhile counts.
+        if lock(&self.book).find_public(&to_hex(&t.peer_public())).is_none() {
+            let _ = own.send(Ctl::Revoked);
+        } else if self.stops.load(Ordering::SeqCst) != stops {
+            let _ = own.send(Ctl::Disconnect);
+        }
+        drop(own);
         lock(&self.book).touch(&id, self.now() * 1000);
         let _ = self.save_book();
         drop(permit);
         self.notify();
 
-        let result = self.session_loop(io, t, &id, ctl_rx, cmd_rx, cmd_tx).await;
+        let result = self.session_loop(io, t, (&id, token), ctl_rx, cmd_rx, cmd_tx).await;
         {
             let mut c = lock(&self.conns);
             if c.get(&id).map(|x| x.token) == Some(token) {
@@ -784,7 +814,7 @@ impl Engine {
         self: &Arc<Self>,
         io: &mut Framed<S>,
         t: vex_link::transport::Transport,
-        id: &str,
+        (id, token): (&str, u64),
         mut ctl_rx: mpsc::UnboundedReceiver<Ctl>,
         mut cmd_rx: mpsc::UnboundedReceiver<XCmd>,
         cmd_tx: mpsc::UnboundedSender<XCmd>,
@@ -806,6 +836,7 @@ impl Engine {
         let mut ping = tokio::time::interval(PING_EVERY);
         ping.tick().await;
         let mut n = 0u64;
+        let mut leave_by: Option<tokio::time::Instant> = None;
         let result: Result<(), ConnErr> = loop {
             tokio::select! {
                 f = read_frame_from(&mut rd, &mut dec, IDLE_TIMEOUT) => {
@@ -831,10 +862,12 @@ impl Engine {
                     }
                 }
                 Some(c) = cmd_rx.recv() => xfer.on_cmd(c).await,
-                c = ctl_rx.recv() => {
+                () = tokio::time::sleep_until(leave_by.unwrap_or_else(tokio::time::Instant::now)), if leave_by.is_some() => break Err(ConnErr::Timeout),
+                c = ctl_rx.recv(), if leave_by.is_none() => {
                     // Say goodbye; the writer ends after sending it, which ends this loop.
                     let msg = match c { Some(Ctl::Revoked) => Message::Revoked, _ => Message::Bye };
                     let _ = out.ctrl.send(Out::Last(msg));
+                    leave_by = Some(tokio::time::Instant::now() + GOODBYE_TIMEOUT);
                 }
                 w = &mut writer => break w,
                 _ = ping.tick() => {
@@ -843,7 +876,11 @@ impl Engine {
                 }
             }
         };
-        xfer.on_disconnect().await;
+        xfer.close().await;
+        // Not when a newer connection has taken over: what is open then belongs to that one.
+        if lock(&self.conns).get(id).is_none_or(|c| c.token == token) {
+            self.hub.fail_open_for_device(id, LINK_LOST);
+        }
         result
     }
 }
