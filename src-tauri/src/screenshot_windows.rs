@@ -22,7 +22,7 @@ use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowLongW, GetWindowRect, GetWindowTextLengthW,
-    GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetWindowDisplayAffinity, GWL_EXSTYLE, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WS_EX_TOOLWINDOW,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetWindowDisplayAffinity, GWL_EXSTYLE, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
 };
 
 /// Copy a rectangle of the desktop (physical pixels, may span monitors) into an RGBA image.
@@ -109,16 +109,18 @@ fn class_name(hwnd: HWND) -> String {
     String::from_utf16_lossy(&buf[..n.max(0) as usize])
 }
 
-/// The visible bounds of a window VEX may capture, or `None` if it is VEX's own, minimised, hidden,
-/// cloaked (on another virtual desktop), a tool window, or part of the desktop shell.
-fn candidate(hwnd: HWND, require_title: bool) -> Option<Rect> {
+/// The visible bounds of a window VEX may capture, or `None` if it is minimised, hidden, cloaked (on another virtual
+/// desktop), a tool window, or part of the desktop shell. VEX's own windows count only with `own`, and then only the
+/// ordinary ones like Settings: the island, launcher and overlays are always on top.
+fn candidate(hwnd: HWND, require_title: bool, own: bool) -> Option<Rect> {
     unsafe {
         if hwnd.0.is_null() || !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
             return None;
         }
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        if pid == GetCurrentProcessId() {
+        let mine = pid == GetCurrentProcessId();
+        if mine && (!own || (GetWindowLongW(hwnd, GWL_EXSTYLE) as u32) & WS_EX_TOPMOST.0 != 0) {
             return None;
         }
         let mut cloaked = 0u32;
@@ -140,13 +142,15 @@ fn candidate(hwnd: HWND, require_title: bool) -> Option<Rect> {
             GetWindowRect(hwnd, &mut r).ok()?;
         }
         let (w, h) = (r.right - r.left, r.bottom - r.top);
-        (w > 0 && h > 0).then(|| Rect::new(r.left, r.top, w as u32, h as u32))
+        // Some of VEX's libraries keep a tiny window for messages.
+        let least = if mine { 100 } else { 1 };
+        (w >= least && h >= least).then(|| Rect::new(r.left, r.top, w as u32, h as u32))
     }
 }
 
 unsafe extern "system" fn first_window(hwnd: HWND, lparam: LPARAM) -> windows::core::BOOL {
     let slot = &mut *(lparam.0 as *mut Option<Rect>);
-    match candidate(hwnd, true) {
+    match candidate(hwnd, true, false) {
         Some(r) => {
             *slot = Some(r);
             windows::core::BOOL(0) // stop: windows are enumerated top of the z-order first
@@ -156,7 +160,7 @@ unsafe extern "system" fn first_window(hwnd: HWND, lparam: LPARAM) -> windows::c
 }
 
 unsafe extern "system" fn every_window(hwnd: HWND, lparam: LPARAM) -> windows::core::BOOL {
-    if let Some(r) = candidate(hwnd, true) {
+    if let Some(r) = candidate(hwnd, true, true) {
         (*(lparam.0 as *mut Vec<Rect>)).push(r);
     }
     windows::core::BOOL(1)
@@ -174,7 +178,7 @@ pub fn window_rects() -> Vec<Rect> {
 /// The window the user is working in: the foreground window, or, when that is VEX itself (or the
 /// desktop), the topmost ordinary window.
 pub fn active_window_rect() -> Result<Rect, String> {
-    if let Some(r) = candidate(unsafe { GetForegroundWindow() }, false) {
+    if let Some(r) = candidate(unsafe { GetForegroundWindow() }, false, false) {
         return Ok(r);
     }
     let mut found: Option<Rect> = None;
