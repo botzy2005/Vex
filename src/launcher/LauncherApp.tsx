@@ -92,7 +92,7 @@ export function LauncherApp() {
   const { settings } = useSettings();
   const theme = useResolvedTheme(settings?.appearance.theme);
 
-  const [phase, setPhase] = useState<Phase>(backend.kind === 'tauri' ? 'closed' : 'open');
+  const [phase, setPhase] = useState<Phase>(backend.kind === 'tauri' || new URLSearchParams(window.location.search).has('waiting') ? 'closed' : 'open');
   const [query, setQuery] = useState('');
   const [result, setResult] = useState<LauncherSearchResult>(EMPTY);
   /** The text the current rows were produced for. Rows are always run against this, never a newer query. */
@@ -209,7 +209,11 @@ export function LauncherApp() {
 
   useEffect(() => {
     const subs = [backend.onLauncherOpen(open), backend.onLauncherClose(close), backend.onLauncherIndex(() => search(queryRef.current))];
+    // "open" may have been said before anyone here could hear it
+    let live = true;
+    if (phaseRef.current === 'closed') void Promise.all(subs).then(() => backend.launcherWaiting()).then((there) => there && live && phaseRef.current === 'closed' && open(), () => undefined);
     return () => {
+      live = false;
       subs.forEach((p) => void p.then((off) => off()));
     };
   }, [backend, open, close, search]);

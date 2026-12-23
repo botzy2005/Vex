@@ -510,6 +510,7 @@ export function createTestLauncher(getSettings: () => Settings, hub: { api: HubA
       return { message: null };
     },
     launcherHide: async () => void hides++,
+    launcherWaiting: async () => new URLSearchParams(window.location.search).has('waiting'),
     launcherState: async () => view(),
     async launcherSetPin(id, pinned) {
       const st = saved();

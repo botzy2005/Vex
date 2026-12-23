@@ -20,7 +20,7 @@ use std::{
     },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use vex_core::{
     launcher::{
         commands::{format_duration, Action, KnownFolder},
@@ -349,8 +349,14 @@ fn launcher_settings(app: &AppHandle) -> LauncherSettings {
 
 // ---------------------------------------------------------------- window
 
-/// Build the (hidden) launcher window. Called once from `setup`.
-pub fn build_window(app: &AppHandle) -> tauri::Result<()> {
+static MAKING: Mutex<()> = Mutex::new(());
+
+/// The launcher's window, made (hidden) if it is not there yet. Never from the event-handler thread.
+fn own_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    let _one = MAKING.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(w) = app.get_webview_window(LAUNCHER) {
+        return Ok(w);
+    }
     WebviewWindowBuilder::new(app, LAUNCHER, WebviewUrl::App("launcher.html".into()))
         .title("VEX Launcher")
         .inner_size(WIDTH, HEIGHT)
@@ -364,8 +370,35 @@ pub fn build_window(app: &AppHandle) -> tauri::Result<()> {
         .shadow(false)
         .visible(false)
         .focused(false)
-        .build()?;
-    Ok(())
+        .build()
+}
+
+/// Have the window ready before it is first asked for, but only once the island is up: starting two pages at the same
+/// time makes both slower. With the launcher switched off there is no page to keep in memory.
+pub fn warm(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        crate::began::wait_for(crate::began::DRAWN, Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(1200));
+        if !launcher_settings(&app).enabled {
+            return;
+        }
+        match own_window(&app) {
+            Ok(w) => {
+                crate::began::mark("launcher ready");
+                if !w.is_visible().unwrap_or(true) {
+                    crate::web_memory::rest(&w, true);
+                }
+            }
+            Err(e) => eprintln!("vex: could not create the launcher window: {e}"),
+        }
+    });
+}
+
+/// The page has loaded: true if the window is already waiting for it on the screen (the shortcut came before the page).
+#[tauri::command]
+pub fn launcher_waiting(window: WebviewWindow) -> bool {
+    window.is_visible().unwrap_or(false)
 }
 
 /// Centre horizontally in the upper part of the monitor the pointer is on.
@@ -395,7 +428,16 @@ pub fn show(app: &AppHandle) {
     if !s.enabled {
         return;
     }
-    let Some(win) = app.get_webview_window(LAUNCHER) else { return };
+    let Some(win) = app.get_webview_window(LAUNCHER) else {
+        // Asked for before it was ready: make it now, away from the thread that runs the windows.
+        let app = app.clone();
+        std::thread::spawn(move || match own_window(&app) {
+            Ok(_) => show(&app),
+            Err(e) => eprintln!("vex: could not create the launcher window: {e}"),
+        });
+        return;
+    };
+    crate::web_memory::rest(&win, false);
     place(app);
     let _ = win.show();
     let _ = win.set_focus();
@@ -417,6 +459,7 @@ pub fn toggle(app: &AppHandle) {
 pub fn launcher_hide(app: AppHandle) {
     if let Some(w) = app.get_webview_window(LAUNCHER) {
         let _ = w.hide();
+        crate::web_memory::rest(&w, true);
     }
 }
 

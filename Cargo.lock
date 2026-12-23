@@ -5390,6 +5390,7 @@ dependencies = [
  "ureq",
  "vex-core",
  "vex-link",
+ "webview2-com",
  "window-vibrancy",
  "windows",
  "windows-core",

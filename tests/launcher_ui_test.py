@@ -500,6 +500,10 @@ with sync_playwright() as p:
         r = last_run(); assert r["input"] == "search budget 2026.xlsx" and r["target"]["action"]["query"] == "budget 2026.xlsx", r
     check("Ctrl+K and the right arrow open the actions of a row; each of them works", actions_menu)
 
+    def early():
+        p2 = ctx.new_page(); p2.goto(BASE + "/launcher.html?waiting=1"); expect(p2.locator('[data-testid="launcher"]')).to_have_attribute("data-phase", "open", timeout=4000); p2.close()
+    check("a page that loads after the shortcut was pressed opens at once", early)
+
     def large_preview():
         setup(); type_("budget"); inp.press("Control+Space"); expect(T("lx-look")).to_be_visible(); expect(T("lx-look-inside")).to_contain_text("First line of the file")
         assert pg.evaluate("window.__harness.launcher.looks.length") == 1 and pg.evaluate("document.activeElement?.dataset.testid") == "lx-input"

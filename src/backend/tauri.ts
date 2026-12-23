@@ -130,6 +130,7 @@ export function createTauriBackend(): Backend {
     onSettingsPage: (cb) => sub('settings-page', cb),
     launcherRun: (input, target, reveal) => invoke('launcher_run', { input, target, reveal: reveal ?? false }),
     launcherHide: () => invoke('launcher_hide'),
+    launcherWaiting: () => invoke('launcher_waiting'),
     launcherState: () => invoke('launcher_state'),
     launcherSetPin: (id, pinned) => invoke('launcher_set_pin', { id, pinned }),
     launcherRecordSearch: (text) => invoke('launcher_record_search', { text }),

@@ -35,6 +35,7 @@ mod began;
 mod sysmon;
 #[cfg(windows)]
 mod sysmon_windows;
+mod web_memory;
 mod welcome;
 mod volume;
 #[cfg(windows)]
@@ -320,7 +321,7 @@ fn list_monitors(app: AppHandle) -> Vec<MonitorInfo> {
 #[tauri::command]
 fn set_island_size(app: AppHandle, state: State<AppState>, width: f64, height: f64) {
     if width.is_finite() && height.is_finite() && width > 0.0 && height > 0.0 {
-        began::mark("island drawn");
+        began::mark(began::DRAWN);
         *state.island_size.lock().unwrap() = (width.min(1600.0), height.min(900.0));
         apply_island_geometry(&app);
     }
@@ -703,9 +704,7 @@ pub fn run() {
 
             let launcher_cfg = startup_settings.launcher.clone();
             app.manage(launcher::LauncherHandle::start(app.handle(), dir.clone(), &launcher_cfg));
-            if let Err(e) = launcher::build_window(app.handle()) {
-                eprintln!("vex: could not create the launcher window: {e}");
-            }
+            launcher::warm(app.handle());
 
             app.manage(routines::Routines::start(app.handle(), dir.clone()));
 
@@ -961,6 +960,7 @@ pub fn run() {
             connect::connect_clear_transfers,
             connect::connect_island_transfers,
             connect::connect_open_folder,
+            launcher::launcher_waiting,
             launcher::launcher_hide,
             lens::lens_start,
             lens::lens_open_shot,

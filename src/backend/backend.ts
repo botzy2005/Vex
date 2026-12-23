@@ -302,6 +302,8 @@ export interface Backend {
   /** Run a row. `input` is the text that produced it; the native side re-checks the pair. Rejects with a readable reason. */
   launcherRun(input: string, target: LauncherTarget, reveal?: boolean): Promise<LauncherRunOutcome>;
   launcherHide(): Promise<void>;
+  /** The shortcut came before this page had loaded: the window is already on the screen. */
+  launcherWaiting(): Promise<boolean>;
   launcherState(): Promise<LauncherView>;
   launcherSetPin(id: string, pinned: boolean): Promise<void>;
   launcherRecordSearch(text: string): Promise<void>;
