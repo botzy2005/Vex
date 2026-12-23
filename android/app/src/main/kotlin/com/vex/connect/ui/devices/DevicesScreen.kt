@@ -2,6 +2,7 @@ package com.vex.connect.ui.devices
 
 import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -11,10 +12,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Computer
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -203,6 +208,7 @@ fun DevicesContent(
 
 @Composable
 private fun DeviceCard(row: DeviceRowState, onRename: () -> Unit, onToggle: () -> Unit, onRemove: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
     val (pill, tone) = when (row.link.phase) {
         LinkPhase.Connected -> "Connected" to Tone.Ok
         LinkPhase.Connecting -> "Connecting" to Tone.Accent
@@ -220,6 +226,14 @@ private fun DeviceCard(row: DeviceRowState, onRename: () -> Unit, onToggle: () -
                 )
             }
             StatusPill(pill, tone)
+            Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "Options for ${row.device.name}", tint = VexTheme.extras.textDim) }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; onRename() })
+                    if (!row.link.held) DropdownMenuItem(text = { Text("Disconnect") }, onClick = { menu = false; onToggle() })
+                    DropdownMenuItem(text = { Text("Remove", color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; onRemove() })
+                }
+            }
         }
         val detail = row.link.detail
         if (row.link.phase != LinkPhase.Connected && detail != null) {
@@ -238,11 +252,7 @@ private fun DeviceCard(row: DeviceRowState, onRename: () -> Unit, onToggle: () -
                 modifier = Modifier.padding(top = Spacing.xs),
             )
         }
-        Row(Modifier.fillMaxWidth().padding(top = Spacing.sm), horizontalArrangement = Arrangement.End) {
-            VexTextButton("Rename", onRename)
-            VexTextButton(if (row.link.held) "Reconnect" else "Disconnect", onToggle)
-            VexTextButton("Remove", onRemove)
-        }
+        if (row.link.held) VexButton("Reconnect", onToggle, Modifier.fillMaxWidth().padding(top = Spacing.md))
     }
 }
 

@@ -28,6 +28,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vex.connect.core.designsystem.components.Divider
@@ -158,7 +159,7 @@ fun TransfersContent(
                     )
                     if (state.connected.isEmpty()) {
                         Text(
-                            "Connect to a PC first (Devices tab), then share again.",
+                            "No PC is connected. Open VEX on your PC; the files stay here until you choose where to send them.",
                             style = MaterialTheme.typography.bodySmall,
                             color = VexTheme.extras.textDim,
                             modifier = Modifier.padding(top = Spacing.xs),
@@ -326,8 +327,9 @@ private fun ActiveCard(t: ActiveTransfer, onCancel: () -> Unit) {
     }
 }
 
+/** One finished file: what it was, and either when it ended or what became of it. */
 @Composable
-private fun HistoryRow(r: TransferRecord, onRetry: () -> Unit) {
+fun HistoryRow(r: TransferRecord, onRetry: () -> Unit) {
     Column {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
             Icon(
@@ -336,18 +338,23 @@ private fun HistoryRow(r: TransferRecord, onRetry: () -> Unit) {
                 tint = VexTheme.extras.textDim,
             )
             Column(Modifier.weight(1f)) {
-                Text(r.fileName, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                Text(r.fileName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(historyDetail(r), style = MaterialTheme.typography.bodySmall, color = VexTheme.extras.textDim)
             }
-            val (label, tone) = when (r.status) {
-                TransferStatus.Completed -> "Done" to Tone.Ok
-                TransferStatus.Failed -> "Failed" to Tone.Danger
-                TransferStatus.Cancelled -> "Cancelled" to Tone.Neutral
-                TransferStatus.Paused -> "Paused" to Tone.Warn
-                TransferStatus.InProgress -> "Running" to Tone.Accent
-                TransferStatus.Queued -> "Queued" to Tone.Neutral
+            // What went well needs no label; what did not stands out.
+            if (r.status == TransferStatus.Completed) {
+                Text(whenText(r.finishedAtMillis), style = MaterialTheme.typography.bodySmall, color = VexTheme.extras.textDim)
+            } else {
+                val (label, tone) = when (r.status) {
+                    TransferStatus.Completed -> "Done" to Tone.Ok
+                    TransferStatus.Failed -> "Failed" to Tone.Danger
+                    TransferStatus.Cancelled -> "Cancelled" to Tone.Neutral
+                    TransferStatus.Paused -> "Paused" to Tone.Warn
+                    TransferStatus.InProgress -> "Running" to Tone.Accent
+                    TransferStatus.Queued -> "Queued" to Tone.Neutral
+                }
+                StatusPill(label, tone)
             }
-            StatusPill(label, tone)
         }
         if (canRetry(r)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { VexTextButton("Send again", onRetry) }

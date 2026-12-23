@@ -52,14 +52,27 @@ class RootViewModel(private val settingsRepo: SettingsRepository) : ViewModel() 
 }
 
 data class HomeUiState(
-    val pairedCount: Int = 0,
-    val transferCount: Int = 0,
     val connection: ConnectionState = ConnectionState.NotPaired,
+    /** PCs files can be sent to right now. */
+    val pcs: List<PcChoice> = emptyList(),
+    /** What is waiting for an answer or moving, and the last few that ended. */
+    val offers: List<IncomingOffer> = emptyList(),
+    val active: List<ActiveTransfer> = emptyList(),
+    val recent: List<TransferRecord> = emptyList(),
 )
 
-class HomeViewModel(devices: DeviceRepository, transfers: TransferRepository, links: LinkManager) : ViewModel() {
-    val state: StateFlow<HomeUiState> = combine(devices.devices, transfers.transfers, links.links) { d, t, l ->
-        HomeUiState(pairedCount = d.size, transferCount = t.size, connection = overallConnection(d, l))
+/** How many finished transfers Home shows. */
+const val HOME_RECENT = 3
+
+class HomeViewModel(devices: DeviceRepository, transfers: TransferRepository, links: LinkManager, manager: TransferManager) : ViewModel() {
+    val state: StateFlow<HomeUiState> = combine(devices.devices, transfers.transfers, links.links, manager.offers, manager.active) { d, t, l, offers, active ->
+        HomeUiState(
+            connection = overallConnection(d, l),
+            pcs = connectedChoices(d, l),
+            offers = offers,
+            active = active,
+            recent = t.filter { !isUnfinished(it.status) }.take(HOME_RECENT),
+        )
     }.stateIn(viewModelScope, SHARE, HomeUiState())
 }
 
@@ -327,7 +340,7 @@ class AppViewModelFactory(private val c: AppContainer) : ViewModelProvider.Facto
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         val vm: ViewModel = when {
             modelClass.isAssignableFrom(RootViewModel::class.java) -> RootViewModel(c.settings)
-            modelClass.isAssignableFrom(HomeViewModel::class.java) -> HomeViewModel(c.devices, c.transfers, c.links)
+            modelClass.isAssignableFrom(HomeViewModel::class.java) -> HomeViewModel(c.devices, c.transfers, c.links, c.transferManager)
             modelClass.isAssignableFrom(DevicesViewModel::class.java) -> DevicesViewModel(c.devices, c.settings, c.links, c.discovery)
             modelClass.isAssignableFrom(PairViewModel::class.java) -> PairViewModel(c.pairing)
             modelClass.isAssignableFrom(TransfersViewModel::class.java) -> TransfersViewModel(c.transfers, c.transferManager, c.links, c.devices, c.settings, c.files, c.shared, c::setShared)

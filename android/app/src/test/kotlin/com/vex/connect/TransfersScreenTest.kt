@@ -180,6 +180,6 @@ class TransfersScreenTest {
     @Test fun sharedFilesWithNoConnectedPcSaySo() {
         show(TransfersUiState(), shared = 1)
         rule.onNodeWithText("1 file shared from another app").assertIsDisplayed()
-        rule.onNodeWithText("Connect to a PC first (Devices tab), then share again.").assertIsDisplayed()
+        rule.onNodeWithText("No PC is connected. Open VEX on your PC; the files stay here until you choose where to send them.").assertIsDisplayed()
     }
 }

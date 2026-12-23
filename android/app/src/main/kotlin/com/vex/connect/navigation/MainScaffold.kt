@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -45,6 +46,13 @@ enum class Destination(val route: String, val label: String, val icon: ImageVect
     Settings("settings", "Settings", Icons.Rounded.Settings),
 }
 
+/** Go to a tab, keeping what the others showed. */
+private fun NavHostController.openTab(dest: Destination) = navigate(dest.route) {
+    popUpTo(graph.findStartDestination().id) { saveState = true }
+    launchSingleTop = true
+    restoreState = true
+}
+
 @Composable
 fun MainScaffold(factory: AppViewModelFactory, shared: StateFlow<List<String>>) {
     val nav = rememberNavController()
@@ -52,11 +60,7 @@ fun MainScaffold(factory: AppViewModelFactory, shared: StateFlow<List<String>>) 
     val sharedFiles by shared.collectAsStateWithLifecycle()
     LaunchedEffect(sharedFiles.isNotEmpty()) {
         if (sharedFiles.isNotEmpty()) {
-            nav.navigate(Destination.Transfers.route) {
-                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                launchSingleTop = true
-                restoreState = true
-            }
+            nav.openTab(Destination.Transfers)
         }
     }
     val backStack by nav.currentBackStackEntryAsState()
@@ -70,13 +74,7 @@ fun MainScaffold(factory: AppViewModelFactory, shared: StateFlow<List<String>>) 
                     val selected = current?.hierarchy?.any { it.route == dest.route } == true
                     NavigationBarItem(
                         selected = selected,
-                        onClick = {
-                            nav.navigate(dest.route) {
-                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
+                        onClick = { nav.openTab(dest) },
                         icon = { Icon(dest.icon, contentDescription = dest.label) },
                         label = { Text(dest.label) },
                         colors = NavigationBarItemDefaults.colors(
@@ -97,7 +95,7 @@ fun MainScaffold(factory: AppViewModelFactory, shared: StateFlow<List<String>>) 
             popEnterTransition = { fadeIn() },
             popExitTransition = { fadeOut() },
         ) {
-            composable(Destination.Home.route) { HomeScreen(factory, inner, onPair = { nav.navigate(PAIR_ROUTE) }) }
+            composable(Destination.Home.route) { HomeScreen(factory, inner, onPair = { nav.navigate(PAIR_ROUTE) }, onTransfers = { nav.openTab(Destination.Transfers) }) }
             composable(Destination.Devices.route) { DevicesScreen(factory, inner, onPair = { nav.navigate(PAIR_ROUTE) }) }
             composable(PAIR_ROUTE) { PairScreen(factory, inner, onClose = { nav.popBackStack() }) }
             composable(Destination.Transfers.route) { TransfersScreen(factory, inner) }

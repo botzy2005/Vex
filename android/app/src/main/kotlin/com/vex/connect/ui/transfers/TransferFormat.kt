@@ -1,5 +1,6 @@
 package com.vex.connect.ui.transfers
 
+import android.text.format.DateUtils
 import com.vex.connect.core.domain.model.ActiveTransfer
 import com.vex.connect.core.domain.model.FileState
 import com.vex.connect.core.domain.model.TransferDirection
@@ -44,3 +45,10 @@ fun historyDetail(r: TransferRecord): String {
 
 /** True while at least one file of the transfer is still moving or waiting. */
 fun isBusy(t: ActiveTransfer): Boolean = t.files.any { it.state == FileState.Active || it.state == FileState.Waiting }
+
+/** "5 minutes ago", "Yesterday", "12 March". */
+fun whenText(millis: Long?, now: Long = System.currentTimeMillis()): String = when {
+    millis == null -> ""
+    now - millis < DateUtils.MINUTE_IN_MILLIS -> "Just now"
+    else -> DateUtils.getRelativeTimeSpanString(millis, now, DateUtils.MINUTE_IN_MILLIS, DateUtils.FORMAT_ABBREV_RELATIVE).toString()
+}

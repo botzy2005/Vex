@@ -14,8 +14,8 @@ android {
         // Targets API 35 (Android 15, the OxygenOS 15 release on the test phone). Staying below the API level that
         // introduces the separate local-network permission keeps the permission list to the three the app really needs.
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0-stage2"
+        versionCode = 3
+        versionName = "0.3.0"
     }
 
     // Fixed debug signing key (see docs/VEX_CONNECT_ANDROID.md). CI passes it through environment variables
@@ -110,5 +110,9 @@ tasks.withType<Test>().configureEach {
     systemProperty("robolectric.offline", "true")
     systemProperty("robolectric.dependency.dir", layout.buildDirectory.dir("robolectric").get().asFile.absolutePath)
     // Say in the log why a test failed; the report is only an attachment of the run.
-    testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+    testLogging {
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+        // PicturesTest prints the screens, so they can be looked at without a phone.
+        if (System.getenv("CI") != null) showStandardStreams = true
+    }
 }
