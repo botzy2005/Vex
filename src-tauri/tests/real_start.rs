@@ -230,7 +230,7 @@ fn vex_starts_and_answers_its_shortcuts() {
     wait(300);
     press(&[VK_RETURN.0]);
     expect("Lens", "VEX Lens", 10_000);
-    wait(3000);
+    wait(7000);
     picture("lens");
     let (n, mem, _) = cost(pid);
     println!("REAL START: with everything open {n} processes, {mem} MB private");
