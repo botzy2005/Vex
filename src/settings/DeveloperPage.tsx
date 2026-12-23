@@ -29,10 +29,25 @@ export function DeveloperPage({ s }: { s: Settings }) {
       <p className="dim">
         Timing for each AI request. Only numbers and the model name are recorded, never your messages, music context or keys, and nothing is saved to disk: it resets when VEX restarts.
       </p>
+      <StartTimes />
       <TimingLog />
       <Measurements view={view} onClear={() => void backend.aiMetricsClear().then(refresh)} />
       {s.ai.provider === 'ollama' ? <Benchmark s={s} /> : <p className="dim" data-testid="bench-needs-ollama">The Ollama benchmark appears here when the provider is Ollama.</p>}
     </section>
+  );
+}
+
+/** So a slow start on a real PC can be told in numbers. */
+function StartTimes() {
+  const backend = useBackend();
+  const [marks, setMarks] = useState<Array<{ name: string; ms: number }>>([]);
+  useEffect(() => void backend.startTimes().then(setMarks).catch(() => {}), [backend]);
+  if (!marks.length) return null;
+  return (
+    <div data-testid="start-times">
+      <div className="dev-head"><h3>This start of VEX</h3></div>
+      <p className="section-note">{marks.map((m) => `${m.name[0].toUpperCase()}${m.name.slice(1)} after ${sec(m.ms)}`).join(' · ')}</p>
+    </div>
   );
 }
 

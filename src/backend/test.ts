@@ -970,6 +970,7 @@ export function createTestBackend(): Backend {
     },
     onAiEvent: (cb) => sub(aiSubs, cb),
     aiMetrics: async () => metrics,
+    startTimes: async () => [{ name: 'window shown', ms: 310 }, { name: 'island drawn', ms: 640 }],
     aiMetricsClear: async () => {
       metrics = { requests: [], requestsSent: metrics.requestsSent };
     },

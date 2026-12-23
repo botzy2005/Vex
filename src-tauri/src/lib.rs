@@ -31,6 +31,7 @@ mod procs;
 mod routines;
 #[cfg(windows)]
 mod procs_windows;
+mod began;
 mod sysmon;
 #[cfg(windows)]
 mod sysmon_windows;
@@ -319,6 +320,7 @@ fn list_monitors(app: AppHandle) -> Vec<MonitorInfo> {
 #[tauri::command]
 fn set_island_size(app: AppHandle, state: State<AppState>, width: f64, height: f64) {
     if width.is_finite() && height.is_finite() && width > 0.0 && height > 0.0 {
+        began::mark("island drawn");
         *state.island_size.lock().unwrap() = (width.min(1600.0), height.min(900.0));
         apply_island_geometry(&app);
     }
@@ -643,6 +645,7 @@ fn assistant_preview_state(app: AppHandle, state: String) -> Result<(), String> 
 // ---------------------------------------------------------------- entry point
 
 pub fn run() {
+    began::began();
     tauri::Builder::default()
         // Must be the first plugin. Starting VEX again (Start menu, desktop icon) is someone looking for it: bring the
         // island back and open Settings in the VEX that is already running, and let the new process exit.
@@ -794,6 +797,7 @@ pub fn run() {
             apply_island_geometry(app.handle());
             if let Some(w) = app.get_webview_window(ISLAND) {
                 let _ = w.show();
+                began::mark("window shown");
                 // Re-place the island when the resolution, DPI, monitors or work area change (and after sleep).
                 #[cfg(windows)]
                 if let Ok(hwnd) = w.hwnd() {
@@ -830,6 +834,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            began::start_times,
             get_settings,
             update_settings,
             list_monitors,

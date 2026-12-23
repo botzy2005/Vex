@@ -197,6 +197,8 @@ export interface Backend {
   /** Timing of the most recent chat requests (numbers only). */
   aiMetrics(): Promise<MetricsView>;
   aiMetricsClear(): Promise<void>;
+  /** How long after its start VEX reached each step. */
+  startTimes(): Promise<Array<{ name: string; ms: number }>>;
   /** Load an installed Ollama model into memory now (never downloads). */
   aiPreload(model: string): Promise<BenchRow>;
   /** Run the same short prompt direct-to-Ollama and through VEX for each model. Rows also arrive via onBenchRow. */
