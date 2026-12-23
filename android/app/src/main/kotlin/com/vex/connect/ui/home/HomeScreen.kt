@@ -11,7 +11,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.UploadFile
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,6 +29,7 @@ import com.vex.connect.core.designsystem.components.StepRow
 import com.vex.connect.core.designsystem.components.VexButton
 import com.vex.connect.core.designsystem.components.VexCard
 import com.vex.connect.core.designsystem.components.VexMark
+import com.vex.connect.core.designsystem.components.VexProgress
 import com.vex.connect.core.designsystem.components.VexTextButton
 import com.vex.connect.core.designsystem.theme.Spacing
 import com.vex.connect.core.designsystem.theme.VexTheme
@@ -133,15 +133,15 @@ fun HomeContent(
         items(state.active, key = { "active:${it.key}" }) { t ->
             VexCard(onClick = onTransfers) {
                 Text(activeTitle(t), style = MaterialTheme.typography.titleSmall)
-                LinearProgressIndicator(progress = { t.percent / 100f }, modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.sm))
+                VexProgress(t.percent, Modifier.padding(vertical = Spacing.sm))
                 Text(activeDetail(t), style = MaterialTheme.typography.bodySmall, color = VexTheme.extras.textDim)
             }
         }
         if (state.recent.isNotEmpty()) {
             item(key = "recent") {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-                    SectionLabel("Recent", Modifier.weight(1f))
-                    VexTextButton("See all", onTransfers)
+                Row(Modifier.fillMaxWidth()) {
+                    SectionLabel("Recent", Modifier.weight(1f).alignByBaseline())
+                    VexTextButton("See all", onTransfers, Modifier.alignByBaseline())
                 }
             }
             items(state.recent, key = { "record:${it.id}" }) { r -> HistoryRow(r, onRetry = { onRetry(r.id) }) }

@@ -162,7 +162,7 @@ fun DevicesContent(
                 )
             }
         }
-        item { VexButton("Pair a PC", onPair, Modifier.fillMaxWidth(), leading = Icons.Rounded.QrCodeScanner) }
+        item { VexButton("Pair a PC", onPair, Modifier.fillMaxWidth(), leading = Icons.Rounded.QrCodeScanner, quiet = state.rows.isNotEmpty()) }
         item { SectionLabel("Found on this network") }
         if (state.nearby.isEmpty()) {
             item {
@@ -248,7 +248,7 @@ private fun DeviceCard(row: DeviceRowState, onRename: () -> Unit, onToggle: () -
             Text(
                 "Fingerprint ${row.fingerprint}",
                 style = MaterialTheme.typography.bodySmall,
-                color = VexTheme.extras.textFaint,
+                color = VexTheme.extras.textDim,
                 modifier = Modifier.padding(top = Spacing.xs),
             )
         }

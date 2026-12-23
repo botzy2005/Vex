@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
@@ -170,6 +171,8 @@ fun VexButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     leading: ImageVector? = null,
+    /** For an action that is there but not what the screen is about. */
+    quiet: Boolean = false,
 ) {
     Button(
         onClick = onClick,
@@ -177,8 +180,8 @@ fun VexButton(
         enabled = enabled,
         shape = RoundedCornerShape(Radii.md),
         colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
+            containerColor = if (quiet) VexTheme.extras.elevated else MaterialTheme.colorScheme.primary,
+            contentColor = if (quiet) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onPrimary,
             disabledContainerColor = VexTheme.extras.elevated,
             disabledContentColor = VexTheme.extras.textFaint,
         ),
@@ -189,6 +192,19 @@ fun VexButton(
         }
         Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
     }
+}
+
+/** How far something is, 0 to 100. One plain bar: no gap and no dot at its end. */
+@Composable
+fun VexProgress(percent: Int, modifier: Modifier = Modifier) {
+    LinearProgressIndicator(
+        progress = { percent / 100f },
+        modifier = modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.primary,
+        trackColor = VexTheme.extras.elevated,
+        gapSize = 0.dp,
+        drawStopIndicator = {},
+    )
 }
 
 @Composable

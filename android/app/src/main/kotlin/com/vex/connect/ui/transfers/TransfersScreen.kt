@@ -17,7 +17,6 @@ import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,6 +38,7 @@ import com.vex.connect.core.designsystem.components.StatusPill
 import com.vex.connect.core.designsystem.components.Tone
 import com.vex.connect.core.designsystem.components.VexButton
 import com.vex.connect.core.designsystem.components.VexCard
+import com.vex.connect.core.designsystem.components.VexProgress
 import com.vex.connect.core.designsystem.components.VexTextButton
 import com.vex.connect.core.designsystem.theme.Spacing
 import com.vex.connect.core.designsystem.theme.VexTheme
@@ -319,7 +319,7 @@ private fun ActiveCard(t: ActiveTransfer, onCancel: () -> Unit) {
             }
             VexTextButton("Cancel", onCancel)
         }
-        LinearProgressIndicator(progress = { t.percent / 100f }, modifier = Modifier.fillMaxWidth().padding(top = Spacing.sm))
+        VexProgress(t.percent, Modifier.padding(top = Spacing.sm))
         Row(Modifier.fillMaxWidth().padding(top = Spacing.xs), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(activeDetail(t), style = MaterialTheme.typography.bodySmall, color = VexTheme.extras.textDim)
             Text(activeSize(t), style = MaterialTheme.typography.bodySmall, color = VexTheme.extras.textDim)
