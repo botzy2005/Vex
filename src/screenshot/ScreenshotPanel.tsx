@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useBackend } from '../backend/hooks';
-import { CameraIcon, CloseIcon } from '../island/icons';
+import { CameraIcon, CloseIcon, LensIcon } from '../island/icons';
 import { PanelHeader } from '../island/PanelHeader';
 import { Button, EmptyState } from '../shared/ui/primitives';
 import { relativeTime } from '../notifications/group';
 import type { CaptureMode, Settings, ShotView } from '../shared/types';
+import { CopyIcon, CopyTextIcon, HighlightIcon, SaveIcon } from './icons';
 import { textNote } from './model';
 import { useShotList } from './useScreenshots';
 
@@ -116,6 +117,22 @@ export function ScreenshotPanel({
   );
 }
 
+/** The same five actions wherever a capture is shown. */
+function ShotButtons({ id, shot, actions }: { id: string; shot: ShotView; actions: Pick<ReturnType<typeof useShotActions>, 'edit' | 'copy' | 'copyText' | 'lens' | 'save'> }) {
+  const one = (name: string, label: string, icon: ReactNode, f: (s: ShotView) => unknown) => (
+    <button key={name} type="button" className="icon-btn small" aria-label={label} title={label} data-testid={`${id}-${name}`} onClick={(e) => (e.stopPropagation(), void f(shot))}>{icon}</button>
+  );
+  return (
+    <span className="shot-buttons">
+      {one('edit', 'Edit', <HighlightIcon width={15} height={15} />, actions.edit)}
+      {one('copy', 'Copy picture', <CopyIcon width={15} height={15} />, actions.copy)}
+      {one('copy-text', 'Copy the text in it', <CopyTextIcon width={15} height={15} />, actions.copyText)}
+      {one('lens', 'Look at it with Lens', <LensIcon width={15} height={15} />, actions.lens)}
+      {one('save', 'Save', <SaveIcon width={15} height={15} />, (s) => actions.save(s))}
+    </span>
+  );
+}
+
 function ShotRow({ shot, now, actions, onPreview, onDelete }: { shot: ShotView; now: number; actions: ReturnType<typeof useShotActions>; onPreview(): void; onDelete(): void }) {
   return (
     <div className="shot-item" data-testid="shot-item" data-id={shot.id}>
@@ -127,10 +144,7 @@ function ShotRow({ shot, now, actions, onPreview, onDelete }: { shot: ShotView; 
         <span className="shot-time">{relativeTime(shot.tsMs, now)}</span>
       </div>
       <span className="grow" />
-      <button className="pill-btn small" data-testid="shot-edit" onClick={() => void actions.edit(shot)}>Edit</button>
-      <button className="pill-btn small" data-testid="shot-copy" onClick={() => void actions.copy(shot)}>Copy</button>
-      <button className="pill-btn small" data-testid="shot-copy-text" title="Copy the text in this picture" onClick={() => void actions.copyText(shot)}>Copy text</button>
-      <button className="pill-btn small" data-testid="shot-save" onClick={() => void actions.save(shot)}>Save</button>
+      <ShotButtons id="shot" shot={shot} actions={actions} />
       <button className="icon-btn small" aria-label="Delete screenshot" title="Delete" data-testid="shot-delete" onClick={onDelete}>
         <CloseIcon width={12} height={12} />
       </button>
@@ -196,10 +210,7 @@ export function ScreenshotToast({
         <button className="pill-btn small" data-testid="toast-reveal" onClick={(e) => (stop(e), void actions.reveal(actions.note!.path!))}>Show</button>
       ) : (
         <>
-          <button className="pill-btn small" data-testid="toast-edit" onClick={(e) => (stop(e), void actions.edit(shot).then(onDismiss))}>Edit</button>
-          <button className="pill-btn small" data-testid="toast-copy" onClick={(e) => (stop(e), void actions.copy(shot))}>Copy</button>
-          <button className="pill-btn small" data-testid="toast-copy-text" title="Copy the text in this picture" onClick={(e) => (stop(e), void actions.copyText(shot))}>Text</button>
-          <button className="pill-btn small" data-testid="toast-save" onClick={(e) => (stop(e), void actions.save(shot))}>Save</button>
+          <ShotButtons id="toast" shot={shot} actions={{ ...actions, edit: (s) => actions.edit(s).then(onDismiss), lens: (s) => actions.lens(s).then(onDismiss) }} />
         </>
       )}
       <button className="icon-btn small" aria-label="Dismiss" data-testid="toast-dismiss" onClick={(e) => (stop(e), onDismiss())}>

@@ -575,6 +575,16 @@ impl AiService {
         chats.save().map_err(|e| format!("The chat could not be saved: {e}"))
     }
 
+    /// Keep a question and its answer from outside the chat as a new chat. Returns its id.
+    pub fn chat_from(&self, question: &str, answer: &str) -> Result<String, String> {
+        let mut chats = self.chats.lock().map_err(|_| "busy")?;
+        let id = chats.create(now_ms());
+        let kept = chats.append(&id, StoredMessage::user(question, now_ms(), None)).and_then(|_| chats.append(&id, StoredMessage::assistant(answer, now_ms(), false)));
+        kept.map_err(|_| "conversation not found")?;
+        chats.save().map_err(|e| format!("The chat could not be saved: {e}"))?;
+        Ok(id)
+    }
+
     /// Stop the running request if it belongs to this conversation.
     pub fn cancel_in(&self, conversation_id: &str) {
         let ours = self.active.lock().is_ok_and(|a| a.as_ref().is_some_and(|r| r.conversation_id == conversation_id));
@@ -988,6 +998,8 @@ mod tests {
         // stopping "our" conversation leaves another request alone
         h.svc.cancel_in("other");
         assert!(h.svc.chat_keep("gone").is_err());
+        let from = h.svc.chat_from("Why is the sky blue?", "Scattering.").unwrap();
+        assert!(disk().contains("Scattering.") && h.svc.chat_list().iter().any(|c| c.id == from));
     }
 
     #[test]

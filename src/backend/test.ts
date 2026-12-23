@@ -1089,6 +1089,15 @@ export function createTestBackend(): Backend {
       return launcher.clipboardAi.answer();
     },
     onClipboardAi: async (cb) => launcher.clipboardAi.on(cb),
+    async clipboardNote(id) {
+      hub.harness.addNote(clipText(id));
+    },
+    async clipboardLens(id) {
+      const it = clipItems.find((i) => i.id === id);
+      if (it?.kind !== 'image') throw new Error('That entry is not a picture.');
+      lens.harness.calls.push({ do: 'clip', arg: id });
+    },
+    noteAdd: async (text) => hub.harness.addNote(text),
     async clipboardPin(id, pinned) {
       if (!clipItems.some((i) => i.id === id)) throw new Error('That entry is no longer in the history.');
       clipItems = clipItems.map((i) => (i.id === id ? { ...i, pinned } : i));
@@ -1184,7 +1193,7 @@ export function createTestBackend(): Backend {
     ...hub.api,
     ...connect.api,
     ...(lens.api as Pick<Backend, Extract<keyof Backend, `lens${string}` | `onLens${string}` | 'onAssistantOpen'>>),
-    ...(launcher.api as Pick<Backend, 'launcherSearch' | 'launcherPreview' | 'launcherRun' | 'launcherHide' | 'launcherState' | 'launcherSetPin' | 'launcherRecordSearch' | 'launcherClearHistory' | 'launcherRefresh' | 'launcherAppIcon' | 'launcherAiInfo' | 'launcherAiSend' | 'onLauncherAi' | 'onLauncherOpen' | 'onLauncherClose' | 'onLauncherIndex'>),
+    ...(launcher.api as Pick<Backend, Extract<keyof Backend, `launcher${string}` | `onLauncher${string}`>>),
   };
   return backend;
 }

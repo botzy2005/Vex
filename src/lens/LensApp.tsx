@@ -230,7 +230,7 @@ export function LensApp() {
                     <Button size="sm" variant="quiet" icon={<SearchIcon />} data-testid="pick-search" onClick={() => void act(() => backend.lensSearch(picked))}>Search</Button>
                     {canAsk && <Button size="sm" variant="quiet" disabled={busy} icon={<TranslateIcon />} data-testid="pick-translate" onClick={() => void ask({ type: 'translate', language, text: picked })}>Translate</Button>}
                     {canAsk && <Button size="sm" variant="quiet" disabled={busy} icon={<SparkIcon />} data-testid="pick-explain" onClick={() => void ask({ type: 'ask', question: explainPart(picked) })}>Explain</Button>}
-                    <Button size="sm" variant="quiet" icon={<NoteIcon />} data-testid="pick-note" onClick={() => void act(() => backend.lensNote(picked), 'Added to your notes')}>Note</Button>
+                    <Button size="sm" variant="quiet" icon={<NoteIcon />} data-testid="pick-note" onClick={() => void act(() => backend.noteAdd(picked), 'Added to your notes')}>Note</Button>
                   </>
                 ) : area ? (
                   <>

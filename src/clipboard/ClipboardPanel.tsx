@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useBackend } from '../backend/hooks';
-import { ClipboardIcon, CloseIcon, MoreIcon, PinIcon } from '../island/icons';
+import { ClipboardIcon, CloseIcon, LensIcon, MoreIcon, PinIcon } from '../island/icons';
 import { PanelHeader } from '../island/PanelHeader';
 import { Button, EmptyState } from '../shared/ui/primitives';
 import type { ClipboardItem, ClipboardStatus } from '../shared/types';
@@ -89,7 +89,7 @@ export function ClipboardPanel({ enabled, ai, onOpenSettings }: { enabled: boole
           ) : (
             <div className="clip-list" data-testid="clip-list">
               {items.map((i) => (
-                <ClipRow key={i.id} item={i} copied={copiedId === i.id} onCopy={() => void copy(i)} onUseAs={() => { setError(null); setUseAs(i); }} onPin={() => void act(() => backend.clipboardPin(i.id, !i.pinned))} onDelete={() => void act(() => backend.clipboardDelete(i.id))} />
+                <ClipRow key={i.id} item={i} copied={copiedId === i.id} onCopy={() => void copy(i)} onLens={() => void act(() => backend.clipboardLens(i.id))} onUseAs={() => { setError(null); setUseAs(i); }} onPin={() => void act(() => backend.clipboardPin(i.id, !i.pinned))} onDelete={() => void act(() => backend.clipboardDelete(i.id))} />
               ))}
             </div>
           )}
@@ -99,7 +99,7 @@ export function ClipboardPanel({ enabled, ai, onOpenSettings }: { enabled: boole
   );
 }
 
-function ClipRow({ item, copied, onCopy, onUseAs, onPin, onDelete }: { item: ClipboardItem; copied: boolean; onCopy(): void; onUseAs(): void; onPin(): void; onDelete(): void }) {
+function ClipRow({ item, copied, onCopy, onLens, onUseAs, onPin, onDelete }: { item: ClipboardItem; copied: boolean; onCopy(): void; onLens(): void; onUseAs(): void; onPin(): void; onDelete(): void }) {
   return (
     <div className="clip-item" data-testid="clip-item" data-kind={item.kind} data-pinned={item.pinned}>
       <button className="clip-main" onClick={onCopy} title="Copy back to the clipboard" data-testid="clip-copy">
@@ -109,6 +109,11 @@ function ClipRow({ item, copied, onCopy, onUseAs, onPin, onDelete }: { item: Cli
       {item.kind === 'text' && (
         <button className="icon-btn small" aria-label="Use as something else" title="Use as…" data-testid="clip-useas-open" onClick={onUseAs}>
           <MoreIcon width={13} height={13} />
+        </button>
+      )}
+      {item.kind === 'image' && (
+        <button className="icon-btn small" aria-label="Look at it with Lens" title="Look at it with Lens" data-testid="clip-lens" onClick={onLens}>
+          <LensIcon width={14} height={14} />
         </button>
       )}
       <button className="icon-btn small" aria-label={item.pinned ? 'Unpin entry' : 'Pin entry'} aria-pressed={item.pinned} data-active={item.pinned} title={item.pinned ? 'Unpin' : 'Pin'} data-testid="clip-pin" onClick={onPin}>

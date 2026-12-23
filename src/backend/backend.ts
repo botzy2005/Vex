@@ -238,6 +238,10 @@ export interface Backend {
   /** Send this one entry to the assistant's provider (needs `clipboard.ai`). The answer streams through `onClipboardAi`. */
   clipboardAiSend(id: number, kind: LauncherAiKind, language: string | null): Promise<number>;
   onClipboardAi(cb: (e: AiEvent) => void): Promise<Unsub>;
+  /** Keep a copied text as a note, or look at a copied picture with Lens. */
+  clipboardNote(id: number): Promise<void>;
+  clipboardLens(id: number): Promise<void>;
+  noteAdd(text: string): Promise<void>;
   clipboardPin(id: number, pinned: boolean): Promise<void>;
   clipboardDelete(id: number): Promise<void>;
   /** Remove entries; `keepPinned` leaves the pinned ones. */
@@ -284,7 +288,13 @@ export interface Backend {
    */
   launcherSearch(query: string, filter?: LauncherFilter): Promise<LauncherSearchResult>;
   /** What is inside a listed row (never leaves this PC). */
-  launcherPreview(target: LauncherTarget): Promise<LauncherPreview>;
+  launcherPreview(target: LauncherTarget, large?: boolean): Promise<LauncherPreview>;
+  /** Look at a picture file with Lens. */
+  launcherLens(target: LauncherTarget): Promise<void>;
+  /** Windows asks the user before it starts. */
+  launcherRunAsAdmin(id: string): Promise<void>;
+  /** Go on in the assistant with a question that was answered in the launcher. */
+  launcherAiKeep(question: string, answer: string): Promise<void>;
   /** Settings was asked to show one of its pages. */
   onSettingsPage(cb: (page: string) => void): Promise<Unsub>;
   /** Run a row. `input` is the text that produced it; the native side re-checks the pair. Rejects with a readable reason. */
@@ -389,7 +399,6 @@ export interface Backend {
   /** Look at a part of the picture only, and go back to the whole. Both start afresh and are announced by `onLensNew`. */
   lensFocus(area: Area): Promise<void>;
   lensWhole(): Promise<void>;
-  lensNote(text: string): Promise<void>;
   lensInfo(): Promise<LensInfo>;
   /** `once`: the user allowed this picture to be sent, without allowing it for all. The answer streams through `onLensAi`. */
   lensAsk(task: LensTask, once: boolean): Promise<LensAsked>;

@@ -17,6 +17,8 @@ mod screenshot;
 #[cfg(windows)]
 mod ocr_windows;
 #[cfg(windows)]
+mod picture_windows;
+#[cfg(windows)]
 mod screenshot_windows;
 #[cfg(windows)]
 mod clipboard_windows;
@@ -528,6 +530,20 @@ async fn clipboard_pin(handle: State<'_, clipboard::ClipboardHandle>, id: u64, p
     handle.pin(id, pinned)
 }
 
+/// Keep a copied text as a note. The whole of it, not only what a list shows.
+#[tauri::command]
+async fn clipboard_note(app: AppHandle, handle: State<'_, clipboard::ClipboardHandle>, id: u64) -> Result<(), String> {
+    let text = handle.text_of(id).ok_or("That entry is no longer in the history.")?;
+    tauri::async_runtime::spawn_blocking(move || app.state::<hub::HubHandle>().add_note(&app, &text)).await.map_err(|e| e.to_string())?
+}
+
+/// Look at a copied picture with Lens. Nothing leaves this PC by opening it.
+#[tauri::command]
+async fn clipboard_lens(app: AppHandle, handle: State<'_, clipboard::ClipboardHandle>, id: u64) -> Result<(), String> {
+    let png = handle.picture(id)?;
+    tauri::async_runtime::spawn_blocking(move || lens::show(&app, vex_core::clipboard::image::decode_png(&png)?, None)).await.map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 fn clipboard_delete(handle: State<clipboard::ClipboardHandle>, id: u64) {
     handle.delete(id);
@@ -873,6 +889,8 @@ pub fn run() {
             clipboard_write,
             ai::clipboard_ai_send,
             clipboard_pin,
+            clipboard_note,
+            clipboard_lens,
             clipboard_delete,
             clipboard_clear,
             screenshot::screenshot_capture,
@@ -945,7 +963,7 @@ pub fn run() {
             lens::lens_read,
             lens::lens_focus,
             lens::lens_whole,
-            lens::lens_note,
+            hub::note_add,
             lens::lens_again,
             lens::lens_info,
             lens::lens_ask,
@@ -964,6 +982,9 @@ pub fn run() {
             lens::lens_check_key,
             launcher::launcher_search,
             launcher::launcher_preview,
+            launcher::launcher_lens,
+            launcher::launcher_run_as_admin,
+            launcher::launcher_ai_keep,
             launcher::launcher_run,
             launcher::launcher_state,
             launcher::launcher_set_pin,

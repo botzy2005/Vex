@@ -65,8 +65,9 @@ with sync_playwright() as p:
         drag((.1, .43), (.16, .54)); expect(T("lens-picked")).to_have_count(2)
         T("pick-copy").click(); pg.wait_for_timeout(80); assert clip() == "Geöffnet Dienstag bis Sonntag, 10 bis 18 Uhr.\nFührungen", clip()
         T("pick-search").click(); T("pick-note").click(); pg.wait_for_timeout(80)
-        assert [c["do"] for c in calls()[-2:]] == ["search", "note"] and calls()[-1]["arg"].endswith("Führungen"), calls()
-        pg.keyboard.press("Escape"); expect(T("lens-picked")).to_have_count(0); assert calls()[-1]["do"] == "note", "Escape dropped the selection, not the window"
+        assert calls()[-1]["do"] == "search" and calls()[-1]["arg"].endswith("Führungen"), calls()
+        assert J("window.__harness.hub.data('notes')")["notes"][0]["body"].endswith("\nFührungen")
+        pg.keyboard.press("Escape"); expect(T("lens-picked")).to_have_count(0); assert calls()[-1]["do"] == "search", "Escape dropped the selection, not the window"
         pg.keyboard.press("Control+a"); expect(T("lens-picked")).to_have_count(4); pg.keyboard.press("Control+c"); pg.wait_for_timeout(80); assert clip().startswith("Bahnhof Museum\n"), clip()
         pg.keyboard.press("Escape")
         # beside the text a part can be drawn, looked at alone, and left again
@@ -283,13 +284,18 @@ with sync_playwright() as p:
         ip.locator('[data-testid="tab-screenshot"]').click(); ip.locator('[data-testid="shot-thumb"]').first.click(); ip.locator('[data-testid="preview-lens"]').click(); ip.wait_for_timeout(100)
         assert ip.evaluate("window.__harness.lens.calls")[-1] == {"do": "openShot", "arg": sid}
         ip.locator('[data-testid="preview-close"]').click()
+        ip.locator('[data-testid="shot-lens"]').first.click(); ip.wait_for_timeout(100); assert len([c for c in ip.evaluate("window.__harness.lens.calls") if c["do"] == "openShot"]) == 2
+        # a copied picture
+        ip.evaluate("""() => { const h = window.__harness; h.patchSettings({clipboard: {enabled: true}}); h.clipboardCopyExternal({kind: 'image', width: 40, height: 30}); }"""); ip.wait_for_timeout(150)
+        ip.locator('[data-testid="tab-clipboard"]').click(); ip.locator('[data-testid="clip-lens"]').click(); ip.wait_for_timeout(100)
+        assert ip.evaluate("window.__harness.lens.calls")[-1]["do"] == "clip"
         # "Continue in the assistant" opens that chat
         ip.locator('[data-testid="tab-assistant"]').click(); ip.locator('[data-testid="assistant-input"]').wait_for()
         ip.evaluate("window.__harness.emitIslandToggle()"); ip.wait_for_timeout(700)
         ip.evaluate("window.__harness.lens.emitAssistantOpen('none')"); ip.wait_for_timeout(900)
         assert isl.get_attribute("data-expanded") == "true" and ip.locator('[data-testid="assistant-panel"]').is_visible()
         ip.close()
-    check("Lens starts from the assistant and from a screenshot, and hands its chat to the assistant", island)
+    check("Lens starts from the assistant, a screenshot and a copied picture, and hands its chat to the assistant", island)
 
     check("no page errors", lambda: None if not errors else (_ for _ in ()).throw(AssertionError(errors[:3])))
     b.close()

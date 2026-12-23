@@ -72,6 +72,9 @@ mod sys {
     pub fn shell_image(_name: &std::ffi::OsStr, _edge: i32, _thumbnail: bool) -> Option<vex_core::clipboard::RawImage> {
         None
     }
+    pub fn run_as_admin(_app: &AppEntry) -> Result<(), String> {
+        Err("Starting apps is only available on Windows.".into())
+    }
     pub struct Quietly(());
     impl Quietly {
         pub fn begin() -> Self {
@@ -733,19 +736,49 @@ pub struct Preview {
     pub image: Option<String>,
     /// The beginning of a text file, or the copied text.
     pub text: Option<String>,
+    /// What is in a folder, folders first, and how much there is in all.
+    pub items: Vec<Inside>,
+    pub count: Option<usize>,
     pub path: Option<String>,
     pub bytes: Option<u64>,
     /// Unix milliseconds.
     pub modified: Option<u64>,
 }
 
+#[derive(Serialize, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Inside {
+    /// Sorts folders first.
+    file: bool,
+    name: String,
+}
+
 const PREVIEW_TEXT: usize = 1500;
+/// In the large preview.
+const LARGE_TEXT: usize = 12_000;
+const INSIDE_SHOWN: usize = 40;
+/// A folder with more than this is only counted this far.
+const INSIDE_COUNTED: usize = 5_000;
+
+fn inside(folder: &Path) -> (Vec<Inside>, usize) {
+    let mut all: Vec<Inside> = std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| Inside { file: !e.file_type().is_ok_and(|t| t.is_dir()), name: e.file_name().to_string_lossy().into_owned() })
+        .filter(|i| !i.name.starts_with('.') && !i.name.eq_ignore_ascii_case("desktop.ini"))
+        .take(INSIDE_COUNTED)
+        .collect();
+    all.sort_by_cached_key(|i| (i.file, i.name.to_lowercase()));
+    let count = all.len();
+    all.truncate(INSIDE_SHOWN);
+    (all, count)
+}
 
 /// The beginning of a file if it reads as text.
-fn text_start(p: &Path) -> Option<String> {
+fn text_start(p: &Path, most: usize) -> Option<String> {
     use std::io::Read;
     let mut buf = Vec::new();
-    std::fs::File::open(p).ok()?.take(PREVIEW_TEXT as u64 * 4).read_to_end(&mut buf).ok()?;
+    std::fs::File::open(p).ok()?.take(most as u64 * 4).read_to_end(&mut buf).ok()?;
     if buf.is_empty() || buf.contains(&0) {
         return None;
     }
@@ -755,12 +788,13 @@ fn text_start(p: &Path) -> Option<String> {
         Err(e) if e.error_len().is_none() => std::str::from_utf8(&buf[..e.valid_up_to()]).ok()?,
         Err(_) => return None,
     };
-    Some(text.trim_start_matches('\u{feff}').chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\t')).take(PREVIEW_TEXT).collect())
+    Some(text.trim_start_matches('\u{feff}').chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\t')).take(most).collect())
 }
 
 /// What is inside the selected row. Only for rows the launcher itself listed, and never sent anywhere.
 #[tauri::command]
-pub async fn launcher_preview(app: AppHandle, handle: State<'_, LauncherHandle>, target: Target) -> Result<Preview, String> {
+pub async fn launcher_preview(app: AppHandle, handle: State<'_, LauncherHandle>, target: Target, large: Option<bool>) -> Result<Preview, String> {
+    let (edge, most) = if large.unwrap_or(false) { (1400, LARGE_TEXT) } else { (480, PREVIEW_TEXT) };
     let s = launcher_settings(&app);
     if !s.enabled || !s.preview {
         return Ok(Preview::default());
@@ -773,10 +807,13 @@ pub async fn launcher_preview(app: AppHandle, handle: State<'_, LauncherHandle>,
             let modified = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis() as u64);
             let mut out = Preview { path: Some(path), bytes: meta.is_file().then_some(meta.len()), modified, ..Default::default() };
             if meta.is_file() {
-                out.image = sys::shell_image(p.as_os_str(), 480, true).and_then(|i| vex_core::clipboard::image::encode_png(&vex_core::clipboard::image::thumbnail(&i, 480)).ok()).map(|png| crate::screenshot::data_url(&png));
+                out.image = sys::shell_image(p.as_os_str(), edge, true).or_else(|| sys::shell_image(p.as_os_str(), 480, true)).and_then(|i| vex_core::clipboard::image::encode_png(&vex_core::clipboard::image::thumbnail(&i, edge as u32)).ok()).map(|png| crate::screenshot::data_url(&png));
                 if out.image.is_none() {
-                    out.text = text_start(&p);
+                    out.text = text_start(&p, most);
                 }
+            } else {
+                let (items, count) = inside(&p);
+                (out.items, out.count) = (items, Some(count));
             }
             Ok(out)
         })
@@ -791,10 +828,54 @@ pub async fn launcher_preview(app: AppHandle, handle: State<'_, LauncherHandle>,
         Target::Clip { id } => {
             let c = app.state::<crate::clipboard::ClipboardHandle>();
             let item = c.list("").into_iter().find(|v| v.id == id).ok_or("That is no longer in the clipboard history.")?;
-            Ok(Preview { image: item.thumb, text: c.text_of(id).map(|t| t.chars().take(PREVIEW_TEXT).collect()), modified: Some(item.ts_ms), ..Default::default() })
+            let image = if large.unwrap_or(false) { c.picture(id).ok().map(|png| crate::screenshot::data_url(&png)) } else { None };
+            Ok(Preview { image: image.or(item.thumb), text: c.text_of(id).map(|t| t.chars().take(most).collect()), modified: Some(item.ts_ms), ..Default::default() })
         }
         _ => Ok(Preview::default()),
     }
+}
+
+/// Look at a picture file with Lens. Nothing leaves this PC by opening it.
+#[tauri::command]
+pub async fn launcher_lens(app: AppHandle, handle: State<'_, LauncherHandle>, target: Target) -> Result<(), String> {
+    let s = launcher_settings(&app);
+    with_inputs(&app, &handle, &s, |i| search::validate("", &target, i))?;
+    let Target::File { path } = target else { return Err("That is not a picture.".into()) };
+    if !matches!(files::kind_of(&path, false), files::FileKind::Image) {
+        return Err("That is not a picture.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(windows)]
+        let picture = crate::picture_windows::open(Path::new(&path))?;
+        #[cfg(not(windows))]
+        let picture = vex_core::clipboard::image::decode_png(&std::fs::read(&path).map_err(|e| e.to_string())?)?;
+        crate::lens::show(&app, picture, None)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Start an installed app with administrator rights. Windows asks the user first; VEX itself has no such rights.
+#[tauri::command]
+pub async fn launcher_run_as_admin(app: AppHandle, handle: State<'_, LauncherHandle>, id: String) -> Result<(), String> {
+    let s = launcher_settings(&app);
+    with_inputs(&app, &handle, &s, |i| search::validate("", &Target::App { id: id.clone() }, i))?;
+    let entry = handle.inner.apps.lock().unwrap().iter().find(|a| a.id == id).cloned().ok_or("That app is no longer installed.")?;
+    // Windows' question waits for the user: not on a thread others need.
+    tauri::async_runtime::spawn_blocking(move || sys::run_as_admin(&entry)).await.map_err(|e| e.to_string())?
+}
+
+/// Go on in the assistant with a question that was answered here.
+#[tauri::command]
+pub async fn launcher_ai_keep(app: AppHandle, question: String, answer: String) -> Result<(), String> {
+    let (q, a) = (question.trim(), answer.trim());
+    if q.is_empty() || a.is_empty() || q.chars().count() + a.chars().count() > 200_000 {
+        return Err("There is nothing to continue with.".into());
+    }
+    let id = app.state::<Arc<crate::ai::AiService>>().chat_from(q, a)?;
+    crate::reveal_island(&app);
+    let _ = app.emit("assistant-open", id);
+    Ok(())
 }
 
 // ---------------------------------------------------------------- state, pins, history
@@ -898,6 +979,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_folder_lists_folders_first() {
+        let d = tempfile::tempdir().unwrap();
+        for f in ["b.txt", "A.txt", "desktop.ini", ".hidden"] {
+            std::fs::write(d.path().join(f), "x").unwrap();
+        }
+        std::fs::create_dir(d.path().join("Zoo")).unwrap();
+        let (items, n) = inside(d.path());
+        assert_eq!((items.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), n), (vec!["Zoo", "A.txt", "b.txt"], 3));
+        assert_eq!(inside(Path::new("/no/such")).1, 0);
+    }
+
+
+    #[test]
     fn programs_and_scripts_are_not_run() {
         for n in ["a.exe", "b.BAT", "c.ps1", "d.msi", "e.lnk", "f.js", "g.vbs"] {
             assert!(is_runnable(Path::new(n)), "{n}");
@@ -915,10 +1009,10 @@ mod tests {
             std::fs::write(&p, b).unwrap();
             p
         };
-        assert_eq!(text_start(&write("a.txt", "\u{feff}héllo\nyou\u{7}".as_bytes())).as_deref(), Some("héllo\nyou"));
-        assert_eq!(text_start(&write("b.bin", b"MZ\0\x01")), None);
-        assert_eq!(text_start(&write("c.txt", &[0xff, 0xfe, b'a'])), None);
-        let long = text_start(&write("d.txt", "é".repeat(9000).as_bytes())).unwrap();
+        assert_eq!(text_start(&write("a.txt", "\u{feff}héllo\nyou\u{7}".as_bytes()), PREVIEW_TEXT).as_deref(), Some("héllo\nyou"));
+        assert_eq!(text_start(&write("b.bin", b"MZ\0\x01"), PREVIEW_TEXT), None);
+        assert_eq!(text_start(&write("c.txt", &[0xff, 0xfe, b'a']), PREVIEW_TEXT), None);
+        let long = text_start(&write("d.txt", "é".repeat(9000).as_bytes()), PREVIEW_TEXT).unwrap();
         assert_eq!(long.chars().count(), PREVIEW_TEXT, "a letter cut in half at the end is no problem");
     }
 }

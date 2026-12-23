@@ -30,9 +30,9 @@ use windows::{
         System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN, THREAD_MODE_BACKGROUND_END},
         UI::{
             Shell::{
-                IShellItemImageFactory, IShellLinkW, SHCreateItemFromParsingName, SHGetFileInfoW, ShellLink, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY, SIIGBF_THUMBNAILONLY,
+                IShellItemImageFactory, IShellLinkW, SHCreateItemFromParsingName, SHGetFileInfoW, ShellExecuteW, ShellLink, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY, SIIGBF_THUMBNAILONLY,
             },
-            WindowsAndMessaging::{DestroyIcon, GetIconInfo, ICONINFO},
+            WindowsAndMessaging::{DestroyIcon, GetIconInfo, ICONINFO, SW_SHOWNORMAL},
         },
     },
 };
@@ -180,6 +180,23 @@ pub fn launch_app(app: &AppEntry) -> Result<(), String> {
             }
             explorer(&app.id)
         }
+    }
+}
+
+/// The same start menu shortcuts as `launch_app`, with Windows' own question for administrator rights.
+pub fn run_as_admin(app: &AppEntry) -> Result<(), String> {
+    let p = Path::new(&app.id);
+    if app.kind != AppKind::Desktop || !p.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")) || !p.is_file() {
+        return Err("Windows cannot start this app as administrator.".into());
+    }
+    let file = wide(p.as_os_str());
+    // SAFETY: both strings are NUL-terminated and outlive the call.
+    let r = unsafe { ShellExecuteW(None, windows::core::w!("runas"), PCWSTR(file.as_ptr()), None, None, SW_SHOWNORMAL) };
+    // Above 32 means started; 5 is also what "No" to the question gives.
+    match r.0 as usize {
+        33.. => Ok(()),
+        5 => Err(format!("{} was not started as administrator.", app.name)),
+        n => Err(format!("Windows could not start {} (code {n}).", app.name)),
     }
 }
 

@@ -76,11 +76,13 @@ with sync_playwright() as p:
         fresh(); type_("note")
         row = rows.first
         assert row.get_attribute("data-selected") == "true"
-        bg = row.evaluate("e=>getComputedStyle(e).backgroundColor")
-        assert bg not in ("rgba(0, 0, 0, 0)", "transparent"), bg
-        other = pg.locator('[data-testid="lx-row"][data-selected="false"]')
-        if other.count():
-            assert other.first.evaluate("e=>getComputedStyle(e).backgroundColor") in ("rgba(0, 0, 0, 0)", "transparent")
+        mark = pg.locator('[data-testid="lx-glide"]')
+        assert mark.evaluate("e=>getComputedStyle(e).backgroundColor") not in ("rgba(0, 0, 0, 0)", "transparent")
+        def under(r):
+            a, z = mark.bounding_box(), r.bounding_box(); assert all(abs(a[k] - z[k]) < 1 for k in ("x", "y", "width", "height")), (a, z)
+        pg.wait_for_timeout(200); under(row)
+        type_("c"); inp.press("ArrowDown"); inp.press("ArrowDown"); pg.wait_for_timeout(250); under(rows.nth(2))
+        assert pg.locator('.lx-title mark').first.inner_text().lower() == "c"
     check("the selected row has a clear visual state", selected_state_is_visible)
 
     def enter_launches_and_closes():
@@ -489,7 +491,7 @@ with sync_playwright() as p:
     def actions_menu():
         setup(); type_("budget"); inp.press("Control+k"); expect(T("lx-menu")).to_be_visible()
         assert inp.get_attribute("aria-activedescendant") == "lx-action-0"
-        inp.press("ArrowDown"); inp.press("ArrowDown"); inp.press("Enter"); pg.wait_for_timeout(200)
+        [inp.press("ArrowDown") for _ in range(3)]; inp.press("Enter"); pg.wait_for_timeout(200)
         assert pg.evaluate("navigator.clipboard.readText()") == "C:\\Users\\me\\Documents\\budget 2026.xlsx"
         expect(T("lx-menu")).to_have_count(0)
         inp.press("ArrowRight"); expect(T("lx-menu")).to_be_visible(); inp.press("Escape"); expect(T("lx-menu")).to_have_count(0)
@@ -497,6 +499,43 @@ with sync_playwright() as p:
         T("lx-actions").click(); T("lx-do-web").click(); pg.wait_for_timeout(250)
         r = last_run(); assert r["input"] == "search budget 2026.xlsx" and r["target"]["action"]["query"] == "budget 2026.xlsx", r
     check("Ctrl+K and the right arrow open the actions of a row; each of them works", actions_menu)
+
+    def large_preview():
+        setup(); type_("budget"); inp.press("Control+Space"); expect(T("lx-look")).to_be_visible(); expect(T("lx-look-inside")).to_contain_text("First line of the file")
+        assert pg.evaluate("window.__harness.launcher.looks.length") == 1 and pg.evaluate("document.activeElement?.dataset.testid") == "lx-input"
+        inp.press("Escape"); expect(T("lx-look")).to_have_count(0); expect(T("launcher")).to_have_attribute("data-phase", "open")
+        type_("proj"); pg.evaluate("window.__harness.launcher.setPreview({text:null,items:[{name:'src',file:false},{name:'plan.pdf',file:true}],count:14})")
+        inp.press("Control+Space"); expect(T("lx-look-inside")).to_contain_text("plan.pdf"); expect(T("lx-look-inside")).to_contain_text("and 12 more")
+        inp.press("Control+Space"); expect(T("lx-look")).to_have_count(0)
+        type_("note"); inp.press("Control+Space"); expect(T("lx-look")).to_have_count(0)  # an app has nothing inside
+    check("Ctrl+Space shows a file, folder or copied text large; Esc goes back", large_preview)
+
+    def keys_for_many_results():
+        setup(); type_("c"); n = rows.count(); assert n > 3
+        sel = lambda: pg.evaluate("[...document.querySelectorAll('[data-testid=lx-row]')].findIndex(r=>r.dataset.selected==='true')")
+        inp.press("Control+End"); assert sel() == n - 1; inp.press("Control+Home"); assert sel() == 0
+        inp.press("Control+ArrowDown"); at = sel(); secs = pg.evaluate("[...document.querySelectorAll('[data-key]')].findIndex((e,i)=>i>0&&e.querySelector('.lx-section'))"); assert at == secs, (at, secs)
+        inp.press("Control+ArrowUp"); assert sel() == 0
+        pg.keyboard.down("Control"); assert T("lx-number").count() == min(n, 9); pg.keyboard.press("2"); pg.keyboard.up("Control"); pg.wait_for_timeout(350)
+        assert last_run()["target"]["type"] == "app" and T("lx-number").count() == 0
+    check("groups, the ends and the first nine results have their own keys", keys_for_many_results)
+
+    def more_actions():
+        done = lambda: pg.evaluate("window.__harness.launcher.done.at(-1)")
+        def do(what): T("lx-actions").click(); T(f"lx-do-{what}").click(); pg.wait_for_timeout(250)
+        setup(); pg.evaluate("window.__harness.hub.reset()"); type_("chrome"); do("admin"); assert done()["do"] == "admin" and "Chrome" in done()["target"]["id"]
+        pg.evaluate("window.__harness.launcher.emitOpen()"); pg.wait_for_timeout(200)
+        type_("245 * 18"); do("copySum"); assert pg.evaluate("navigator.clipboard.readText()") == "245 * 18 = 4410"; do("note")
+        type_("invoice"); do("note"); assert [n["body"] for n in pg.evaluate("window.__harness.hub.data('notes')")["notes"]] == ["Invoice 2041 is due", "245 * 18 = 4410"]
+        assert T("lx-do-explain").count() == 0
+        pg.evaluate("window.__harness.patchSettings({clipboard:{ai:true}})"); pg.wait_for_timeout(250)
+        do("explain"); expect(T("lx-ai-answer")).to_have_text("A short answer."); expect(T("lx-ai")).to_contain_text("Only the copied text was sent")
+        T("lx-ai-note").click(); T("lx-ai-keep").click(); pg.wait_for_timeout(200)
+        assert done() == {"do": "keep", "question": "Explain: Invoice 2041 is due", "answer": "A short answer."}, done()
+        pg.evaluate("window.__harness.launcher.emitOpen()"); pg.wait_for_timeout(200)
+        type_("invoice"); do("forget"); pg.wait_for_timeout(200); assert "Invoice 2041 is due" not in titles(), titles()
+        pg.evaluate("window.__harness.launcher.setFiles([{path:'C:\\p\\cat.jpg',name:'cat.jpg',kind:'image'}])"); type_("cat.jpg"); do("lens"); assert done()["do"] == "lens"
+    check("rows offer what fits them: administrator, notes, Lens, AI for copied text, forgetting", more_actions)
 
     def recent_search_fills_the_box():
         setup(); type_("chrome"); inp.press("Enter"); pg.wait_for_timeout(400)

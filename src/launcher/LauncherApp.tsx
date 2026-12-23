@@ -1,12 +1,13 @@
 import { type CSSProperties, type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useBackend, useResolvedTheme, useSettings } from '../backend/hooks';
 import { DEFAULT_ACCENT, onAccent, readableAccent } from '../island/accent';
-import type { AiEvent, LauncherAiInfo, LauncherAction, LauncherFilter, LauncherRow, LauncherSearchResult } from '../shared/types';
+import type { AiEvent, LauncherAiInfo, LauncherFilter, LauncherRow, LauncherSearchResult } from '../shared/types';
 import { Markdown } from '../assistant/Markdown';
-import { FolderIcon } from '../island/icons';
-import { enterLabel, filters, rowActions, type ActionId } from './actions';
-import { Detail } from './Detail';
-import { kindLabel, RowGlyph, SearchIcon, SparkleGlyph, Spinner, StarIcon } from './icons';
+import { filters, rowActions, type ActionId } from './actions';
+import { canLook, Detail, Look } from './Detail';
+import { RowGlyph, SearchIcon, SparkleGlyph, Spinner } from './icons';
+import { groupStep } from './match';
+import { ResultList } from './ResultList';
 
 const EMPTY: LauncherSearchResult = { rows: [], appsLoading: false, filesLoading: false };
 const EXIT_MS = 120;
@@ -18,6 +19,8 @@ type Phase = 'closed' | 'open' | 'closing';
 type Status = { kind: 'error' | 'info'; text: string } | null;
 
 interface AiState {
+  /** Typed here, or something that had been copied. */
+  from: 'typed' | 'clip';
   kind: string;
   text: string;
   requestId: number | null;
@@ -98,6 +101,10 @@ export function LauncherApp() {
   const [resultFilter, setResultFilter] = useState<LauncherFilter>('all');
   /** The highlighted entry of the actions menu, or null while it is closed. */
   const [menu, setMenu] = useState<number | null>(null);
+  /** The large preview covers the results. */
+  const [look, setLook] = useState(false);
+  /** Ctrl is held: the first rows show their numbers. */
+  const [ctrl, setCtrl] = useState(false);
   const [selected, setSelected] = useState(0);
   const [status, setStatus] = useState<Status>(null);
   const [aiInfo, setAiInfo] = useState<LauncherAiInfo | null>(null);
@@ -168,6 +175,8 @@ export function LauncherApp() {
     setQuery('');
     setFilter('all');
     setMenu(null);
+    setLook(false);
+    setCtrl(false);
     setSelected(0);
     setStatus(null);
     setAi(null);
@@ -223,9 +232,9 @@ export function LauncherApp() {
 
   // ---- AI answers
   useEffect(() => {
-    const p = backend.onLauncherAi((e: AiEvent) => {
+    const on = (from: AiState['from']) => (e: AiEvent) => {
       const cur = aiRef.current;
-      if (!cur) return;
+      if (cur?.from !== from) return;
       if (cur.requestId === null) {
         if (e.kind === 'cancelled') return;
         cur.requestId = e.requestId;
@@ -246,22 +255,24 @@ export function LauncherApp() {
             return s;
         }
       });
-    });
-    return () => void p.then((off) => off());
+    };
+    const subs = [backend.onLauncherAi(on('typed')), backend.onClipboardAi(on('clip'))];
+    return () => subs.forEach((p) => void p.then((off) => off()));
   }, [backend]);
 
   const startAi = useCallback(
-    async (action: Extract<LauncherAction, { type: 'ai' }>) => {
+    async (from: AiState['from'], kind: AiState['kind'], text: string, send: () => Promise<number>) => {
       setStatus(null);
-      setAi({ kind: action.kind, text: action.text, requestId: null, answer: '', state: 'sending', error: null });
+      setLook(false);
+      setAi({ from, kind, text, requestId: null, answer: '', state: 'sending', error: null });
       try {
-        const id = await backend.launcherAiSend(action.kind, action.text, action.language);
+        const id = await send();
         setAi((s) => (s && s.requestId === null ? { ...s, requestId: id } : s));
       } catch (e) {
         setAi((s) => (s ? { ...s, state: 'error', error: errText(e) } : s));
       }
     },
-    [backend],
+    [],
   );
 
   const stopAi = useCallback(() => {
@@ -297,7 +308,7 @@ export function LauncherApp() {
         inputRef.current?.focus();
         return;
       }
-      if (action?.type === 'ai') return void startAi(action);
+      if (action?.type === 'ai') return void startAi('typed', action.kind, action.text, () => backend.launcherAiSend(action.kind, action.text, action.language));
       if (action?.type === 'calc') {
         if (await copy(action.result, 'Result')) window.setTimeout(close, 450);
         return;
@@ -350,7 +361,18 @@ export function LauncherApp() {
     const at = tabs.findIndex((t) => t.id === filter);
     pick(tabs[(at + by + tabs.length) % tabs.length].id);
   };
-  const actions = rows[selected] ? rowActions(rows[selected], settings?.launcher.web ?? false) : [];
+  const actions = rows[selected]
+    ? rowActions(rows[selected], { web: settings?.launcher.web ?? false, ai: settings?.launcher.ai && settings.clipboard.ai && aiInfo?.ready ? aiInfo.provider : null, language: settings?.lens.translateTo ?? 'English' })
+    : [];
+  /** Do it, close, and say why if it did not work. */
+  const doIt = (f: Promise<unknown>, said?: string) =>
+    f.then(
+      () => {
+        if (!said) return close();
+        setStatus({ kind: 'info', text: said });
+      },
+      (e) => setStatus({ kind: 'error', text: errText(e) }),
+    );
   const act = (id: ActionId, row: LauncherRow) => {
     setMenu(null);
     inputRef.current?.focus();
@@ -365,6 +387,30 @@ export function LauncherApp() {
         return void copy(row.target.type === 'file' ? row.target.path : row.title, 'Path');
       case 'copyName':
         return void copy(row.title, 'Name');
+      case 'look':
+        return setLook(true);
+      case 'lens':
+        return void doIt(row.target.type === 'clip' ? backend.clipboardLens(row.target.id) : backend.launcherLens(row.target));
+      case 'admin':
+        return void (row.target.type === 'app' && doIt(backend.launcherRunAsAdmin(row.target.id)));
+      case 'copySum':
+        return void (row.target.type === 'command' && row.target.action.type === 'calc' && copy(`${row.target.action.expression} = ${row.target.action.result}`, 'Calculation'));
+      case 'note': {
+        const a = row.target.type === 'command' && row.target.action.type === 'calc' ? row.target.action : null;
+        return void doIt(row.target.type === 'clip' ? backend.clipboardNote(row.target.id) : backend.noteAdd(a ? `${a.expression} = ${a.result}` : row.title), 'Added to your notes');
+      }
+      case 'explain':
+      case 'summarize':
+      case 'translate': {
+        if (row.target.type !== 'clip') return;
+        const { id: clip } = row.target;
+        const target = row.target;
+        void startAi('clip', id, row.title, () => backend.clipboardAiSend(clip, id, id === 'translate' ? (settings?.lens.translateTo ?? 'English') : null));
+        // the whole text, in case the user goes on in the assistant
+        return void backend.launcherPreview(target, true).then((p) => p.text && setAi((s) => (s?.from === 'clip' && s.kind === id ? { ...s, text: p.text! } : s)), () => undefined);
+      }
+      case 'forget':
+        return void (row.target.type === 'clip' && doIt(backend.clipboardDelete(row.target.id), 'Removed from the clipboard history').then(() => window.setTimeout(() => search(queryRef.current), 120)));
       case 'web': {
         // The same as typing "search …": the native side only runs what the text stands for.
         const words = row.title.trim();
@@ -385,6 +431,28 @@ export function LauncherApp() {
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.nativeEvent.isComposing) return;
     const row = rows[selected];
+    if (e.key === 'Control') setCtrl(true);
+    if (e.ctrlKey && !e.altKey && !ai) {
+      const jump = (to: number) => {
+        e.preventDefault();
+        setMenu(null);
+        if (rows.length) setSelected(to);
+      };
+      if (e.code === 'Space') {
+        e.preventDefault();
+        setMenu(null);
+        if (look || canLook(row)) setLook(!look);
+        return;
+      }
+      if (/^[1-9]$/.test(e.key)) {
+        const nth = rows[Number(e.key) - 1];
+        e.preventDefault();
+        if (nth && query === resultQuery) void run(nth);
+        return;
+      }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') return jump(groupStep(rows.map((r) => r.section), selected, e.key === 'ArrowDown' ? 1 : -1));
+      if (e.key === 'Home' || e.key === 'End') return jump(e.key === 'Home' ? 0 : rows.length - 1);
+    }
     if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'k') {
       e.preventDefault();
       if (!ai && actions.length > 0) setMenu((m) => (m === null ? 0 : null));
@@ -419,6 +487,7 @@ export function LauncherApp() {
       case 'Escape':
         e.preventDefault();
         if (ai) stopAi();
+        else if (look) setLook(false);
         else close();
         break;
       case 'ArrowDown':
@@ -431,11 +500,13 @@ export function LauncherApp() {
         break;
       case 'PageDown':
         e.preventDefault();
-        if (!ai && rows.length) setSelected((s) => Math.min(rows.length - 1, s + 5));
+        if (look) document.getElementById('lx-look-text')?.scrollBy({ top: 300 });
+        else if (!ai && rows.length) setSelected((s) => Math.min(rows.length - 1, s + 5));
         break;
       case 'PageUp':
         e.preventDefault();
-        if (!ai) setSelected((s) => Math.max(0, s - 5));
+        if (look) document.getElementById('lx-look-text')?.scrollBy({ top: -300 });
+        else if (!ai) setSelected((s) => Math.max(0, s - 5));
         break;
       case 'Enter':
         e.preventDefault();
@@ -477,6 +548,8 @@ export function LauncherApp() {
     if (ai) return [['Esc', 'Back']];
     // What Enter does is on the selected row; everything else is in its actions.
     const h: string[][] = [];
+    if (look) return [['Esc', 'Back'], ['↑↓', 'Other results']];
+    if (canLook(sel) && showDetail) h.push(['Ctrl Space', 'Look inside']);
     if (tabs.length > 1) h.push(['Tab', 'Filter']);
     return h;
   })();
@@ -489,6 +562,7 @@ export function LauncherApp() {
       data-testid="launcher"
       style={{ '--accent': accent, '--on-accent': onAccent(accent) } as CSSProperties}
       onKeyDown={onKeyDown}
+      onKeyUp={(e) => e.key === 'Control' && setCtrl(false)}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) close();
       }}
@@ -515,6 +589,7 @@ export function LauncherApp() {
               setSelected(0);
               setStatus(null);
               setMenu(null);
+              setLook(false);
               if (ai) setAi(null);
             }}
           />
@@ -533,79 +608,11 @@ export function LauncherApp() {
         <div className="lx-rule" aria-hidden="true" />
 
         {ai ? (
-          <AiPanel ai={ai} info={aiInfo} onBack={stopAi} onCopy={() => void copy(ai.answer, 'Answer')} />
+          <AiPanel ai={ai} info={aiInfo} onBack={stopAi} onCopy={() => void copy(ai.answer, 'Answer')} onNote={() => void doIt(backend.noteAdd(ai.answer), 'Added to your notes')} onKeep={() => void doIt(backend.launcherAiKeep(ai.kind === 'ask' ? ai.text : `${AI_NAMES[ai.kind] ?? 'Ask'}: ${ai.text}`, ai.answer))} />
         ) : (
           <div className="lx-body" data-full={rows.length > 0 || q !== '' || filter !== 'all'} data-detail={showDetail}>
-          <div className="lx-list" id="lx-list" role={rows.length > 0 ? 'listbox' : undefined} ref={listRef} data-testid="lx-list">
-            {rows.map((row, i) => (
-              <div key={row.key}>
-                {(i === 0 || rows[i - 1].section !== row.section) && (
-                  <div className="lx-section" data-testid="lx-section" role="presentation">
-                    {row.section}
-                  </div>
-                )}
-                <div
-                  id={`lx-row-${i}`}
-                  role="option"
-                  aria-selected={i === selected}
-                  aria-disabled={!row.available}
-                  className="lx-row"
-                  data-testid="lx-row"
-                  data-index={i}
-                  data-category={row.category}
-                  data-selected={i === selected}
-                  data-available={row.available}
-                  onMouseMove={() => i !== selected && setSelected(i)}
-                  onClick={() => void run(row)}
-                >
-                  <span className="lx-icon" data-category={row.category}>
-                    {iconOf(row)}
-                  </span>
-                  <span className="lx-text">
-                    <span className="lx-title" data-calc={row.target.type === 'command' && row.target.action.type === 'calc' ? '1' : undefined}>
-                      {row.title}
-                    </span>
-                    <span className="lx-sub">{row.available ? row.subtitle : (row.reason ?? row.subtitle)}</span>
-                  </span>
-                  {row.category === 'ai' && aiInfo && <span className="lx-chip" data-testid="lx-ai-chip">{aiInfo.provider} · {aiInfo.model || 'no model'}</span>}
-                  {kindLabel(row) && <span className="lx-chip lx-kind">{kindLabel(row)}</span>}
-                  {row.pinned && <span className="lx-pinmark" title="Pinned"><StarIcon filled /></span>}
-                  {/* Pointer shortcuts only: the option itself is what keyboards and screen readers use, and these actions
-                      have keys (Ctrl+P, Shift+Enter) listed in the footer, so these are plain clickable marks, outside the tab order and the accessibility tree. */}
-                  {row.category === 'app' && (
-                    <span
-                      className="lx-act"
-                      aria-hidden="true"
-                      data-testid="lx-pin"
-                      title={row.pinned ? 'Unpin' : 'Pin'}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void togglePin(row);
-                      }}
-                    >
-                      <StarIcon filled={row.pinned} />
-                    </span>
-                  )}
-                  {(row.category === 'file' || row.category === 'folder') && (
-                    <span
-                      className="lx-act"
-                      aria-hidden="true"
-                      title="Show in folder"
-                      data-testid="lx-reveal"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void run(row, true);
-                      }}
-                    >
-                      <FolderIcon width={15} height={15} />
-                    </span>
-                  )}
-                  <span className="lx-enter" aria-hidden="true" data-testid={i === selected ? 'lx-enter' : undefined}>
-                    {enterLabel(row)} <kbd>↵</kbd>
-                  </span>
-                </div>
-              </div>
-            ))}
+          <div className="lx-list" id="lx-list" role={rows.length > 0 ? 'listbox' : undefined} ref={listRef} data-testid="lx-list" inert={look || undefined}>
+            <ResultList rows={rows} query={resultQuery} selected={selected} ai={aiInfo} still={reduced} numbers={ctrl && !ai} scroller={listRef} icon={iconOf} onSelect={setSelected} onRun={(r, reveal) => void run(r, reveal)} onPin={(r) => void togglePin(r)} />
 
             {showEmpty && (
               <div className="lx-empty" data-testid="lx-empty">
@@ -647,7 +654,8 @@ export function LauncherApp() {
               </div>
             )}
           </div>
-          {showDetail && <Detail row={sel} icon={iconOf(sel)} />}
+          {showDetail && !look && <Detail row={sel} icon={iconOf(sel)} />}
+          {look && sel && <Look row={sel} icon={iconOf(sel)} onClose={() => setLook(false)} />}
           </div>
         )}
 
@@ -697,7 +705,7 @@ const NOTHING: Partial<Record<LauncherFilter, [string, string]>> = {
   clipboard: ['Nothing copied yet', 'What you copy from now on is listed here.'],
 };
 
-function AiPanel({ ai, info, onBack, onCopy }: { ai: AiState; info: LauncherAiInfo | null; onBack(): void; onCopy(): void }) {
+function AiPanel({ ai, info, onBack, onCopy, onNote, onKeep }: { ai: AiState; info: LauncherAiInfo | null; onBack(): void; onCopy(): void; onNote(): void; onKeep(): void }) {
   const busy = ai.state === 'sending' || ai.state === 'streaming';
   return (
     <div className="lx-ai" data-testid="lx-ai" data-state={ai.state}>
@@ -716,8 +724,10 @@ function AiPanel({ ai, info, onBack, onCopy }: { ai: AiState; info: LauncherAiIn
       {ai.state === 'cancelled' && <div className="lx-dim">Stopped.</div>}
       <div className="lx-ai-actions">
         <button className="lx-btn" onClick={onBack} data-testid="lx-ai-back">{busy ? 'Stop' : 'Back'}</button>
-        {ai.answer && !busy && <button className="lx-btn" onClick={onCopy} data-testid="lx-ai-copy">Copy answer</button>}
-        <span className="lx-dim lx-ai-note">Only the text you typed was sent.</span>
+        {ai.answer && !busy && <button className="lx-btn" onClick={onCopy} data-testid="lx-ai-copy">Copy</button>}
+        {ai.answer && !busy && <button className="lx-btn" onClick={onNote} data-testid="lx-ai-note">Add to notes</button>}
+        {ai.answer && ai.state === 'done' && <button className="lx-btn" onClick={onKeep} data-testid="lx-ai-keep">Continue in the assistant</button>}
+        <span className="lx-dim lx-ai-note">{ai.from === 'clip' ? 'Only the copied text was sent.' : 'Only the text you typed was sent.'}</span>
       </div>
     </div>
   );

@@ -49,6 +49,16 @@ export const SparkleGlyph = () => sparkle;
 
 const FILE_GLYPH: Record<string, ReactNode> = { folder, document: doc, image, video, audio, archive, code, other };
 
+const EXT: Array<[string, RegExp]> = [
+  ['image', /\.(png|jpe?g|gif|webp|bmp|heic|svg|tiff?)$/i],
+  ['video', /\.(mp4|mkv|mov|avi|webm|wmv)$/i],
+  ['audio', /\.(mp3|wav|flac|m4a|ogg|aac)$/i],
+  ['archive', /\.(zip|7z|rar|tar|gz)$/i],
+  ['document', /\.(docx?|pdf|txt|md|xlsx?|pptx?|odt|rtf|csv)$/i],
+];
+/** For the names inside a folder. */
+export const FileGlyph = ({ name, folder: isFolder }: { name: string; folder: boolean }) => <>{isFolder ? folder : (FILE_GLYPH[EXT.find(([, r]) => r.test(name))?.[0] ?? 'other'] ?? other)}</>;
+
 const s18 = { width: 18, height: 18, 'aria-hidden': true } as const;
 function controlGlyph(w: LauncherControl): ReactNode {
   switch (w.do) {

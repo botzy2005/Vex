@@ -50,6 +50,10 @@ export interface LauncherHarness {
   setRecentFiles(files: FixtureFile[]): void;
   setPreview(p: Partial<LauncherPreview>): void;
   readonly previews: LauncherTarget[];
+  /** The large previews among them. */
+  readonly looks: LauncherTarget[];
+  /** What was asked for beside running a row. */
+  readonly done: Array<{ do: string; target?: LauncherTarget; question?: string; answer?: string }>;
   /** Pretend the first app discovery / file index build has not finished (or has). */
   setLoading(o: { apps?: boolean; files?: boolean }): void;
   /** Delay every search by this many ms (to test rapid typing and stale answers). */
@@ -205,6 +209,8 @@ export function createTestLauncher(getSettings: () => Settings, hub: { api: HubA
   let files = [...DEFAULT_FILES];
   let recentFiles: FixtureFile[] = [];
   let preview: Partial<LauncherPreview> = {};
+  const looks: LauncherHarness['looks'] = [];
+  const done: LauncherHarness['done'] = [];
   const previews: LauncherTarget[] = [];
   let loading = { apps: false, files: false };
   let delay = 0;
@@ -452,9 +458,10 @@ export function createTestLauncher(getSettings: () => Settings, hub: { api: HubA
       const L = getSettings().launcher;
       return { rows: search(query, filter ?? 'all'), appsLoading: L.apps && loading.apps, filesLoading: L.files && loading.files };
     },
-    async launcherPreview(target) {
+    async launcherPreview(target, large) {
       previews.push(target);
-      const none: LauncherPreview = { image: null, text: null, path: null, bytes: null, modified: null };
+      if (large) looks.push(target);
+      const none: LauncherPreview = { image: null, text: null, items: [], count: null, path: null, bytes: null, modified: null };
       if (target.type === 'clip') {
         const c = clips.list()?.find((x) => x.id === target.id);
         if (!c) throw new Error('That is no longer in the clipboard history.');
@@ -537,6 +544,9 @@ export function createTestLauncher(getSettings: () => Settings, hub: { api: HubA
       if (!getSettings().launcher.ai) throw new Error('AI commands are switched off in Launcher settings.');
       return answer(aiSubs);
     },
+    launcherLens: async (target) => void done.push({ do: 'lens', target }),
+    launcherRunAsAdmin: async (id) => void done.push({ do: 'admin', target: { type: 'app', id } }),
+    launcherAiKeep: async (question, answer) => void done.push({ do: 'keep', question, answer }),
     onLauncherAi: (cb) => sub(aiSubs, cb),
     onLauncherOpen: (cb) => sub(openSubs, cb),
     onLauncherClose: (cb) => sub(closeSubs, cb),
@@ -549,6 +559,8 @@ export function createTestLauncher(getSettings: () => Settings, hub: { api: HubA
     setRecentFiles: (f) => void (recentFiles = f),
     setPreview: (p) => void (preview = p),
     previews,
+    looks,
+    done,
     setLoading: (o) => void (loading = { ...loading, ...o }),
     setSearchDelay: (ms) => void (delay = ms),
     failNextRun: (m) => void (failRun = m),
@@ -570,6 +582,8 @@ export function createTestLauncher(getSettings: () => Settings, hub: { api: HubA
       recentFiles = [];
       preview = {};
       previews.length = 0;
+      looks.length = 0;
+      done.length = 0;
       loading = { apps: false, files: false };
       delay = 0;
       failRun = null;

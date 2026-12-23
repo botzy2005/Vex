@@ -62,6 +62,14 @@ impl ClipboardHandle {
     pub fn text_of(&self, id: u64) -> Option<String> {
         self.store.lock().unwrap().text_of(id)
     }
+    /// A copied picture, as PNG.
+    pub fn picture(&self, id: u64) -> Result<Vec<u8>, String> {
+        match self.store.lock().unwrap().content_of(id) {
+            Some(vex_core::clipboard::store::Content::Image(d)) => Ok(d.png.clone()),
+            Some(_) => Err("That entry is not a picture.".into()),
+            None => Err("That entry is no longer in the history.".into()),
+        }
+    }
     pub fn text_for_ai(&self, id: u64) -> Result<String, String> {
         self.store.lock().unwrap().text_for_ai(id)
     }

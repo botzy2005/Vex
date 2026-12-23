@@ -291,6 +291,15 @@ pub fn open_window(app: &AppHandle, focus: Option<&str>) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Keep a text as a note, from anywhere in VEX.
+#[tauri::command]
+pub async fn note_add(app: AppHandle, text: String) -> Result<(), String> {
+    if text.trim().is_empty() {
+        return Err("There is nothing to keep.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || app.state::<HubHandle>().add_note(&app, &text)).await.map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub async fn hub_open(app: AppHandle, widget: Option<String>) -> Result<(), String> {
     open_window(&app, widget.as_deref()).map_err(|e| e.to_string())

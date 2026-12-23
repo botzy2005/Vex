@@ -132,7 +132,6 @@ export function createTestLens(getSettings: () => Settings): { api: Partial<Back
       part = false;
       newSubs.forEach((cb) => cb());
     },
-    lensNote: async (text) => log('note', text),
     async lensAgain(once) {
       if (!turns) throw new Error('Ask something first.');
       if (!info().allowed && !once) throw new Error('VEX has not been allowed to send this.');

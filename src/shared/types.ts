@@ -662,6 +662,9 @@ export interface LauncherPreview {
   /** A data URL. */
   image: string | null;
   text: string | null;
+  /** What is in a folder, folders first, and how much there is in all. */
+  items: Array<{ name: string; file: boolean }>;
+  count: number | null;
   path: string | null;
   bytes: number | null;
   /** Unix milliseconds. */

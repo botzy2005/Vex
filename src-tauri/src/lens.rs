@@ -317,12 +317,6 @@ fn part_of(w: u32, h: u32, a: Area) -> Result<Rect, String> {
     Ok(Rect::new(x0, y0, (x1 - x0) as u32, (y1 - y0) as u32))
 }
 
-/// Keep text from the picture as a note.
-#[tauri::command]
-pub async fn lens_note(app: AppHandle, text: String) -> Result<(), String> {
-    blocking(move || app.state::<crate::hub::HubHandle>().add_note(&app, &text)).await
-}
-
 #[tauri::command]
 pub async fn lens_read(app: AppHandle) -> Result<Found, String> {
     blocking(move || app.state::<Lens>().read()).await
