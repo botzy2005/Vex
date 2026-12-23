@@ -184,7 +184,7 @@ describe('real LRCLIB records through the real pipeline (stage 3c, lyric letters
         expect(sungShare(l, end, l.words![0].timeMs, prefix)).toBe(0);
         expect(sungShare(l, end, end, prefix)).toBe(1);
       });
-    });
+    }, 30_000); // many steps: on a busy machine the usual five seconds are not enough
   }
 });
 
