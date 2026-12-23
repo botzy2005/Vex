@@ -666,6 +666,7 @@ pub fn run() {
         .setup(|app| {
             let dir = app.path().app_config_dir()?;
             log::start(&dir, &app.package_info().version.to_string());
+            began::mark("window made");
             let store = SettingsStore::new(dir.join("settings.json"));
             let loaded = store.load();
             let new_here = welcome::is_new(loaded.first_run, &dir);
@@ -797,6 +798,7 @@ pub fn run() {
                 tray = tray.icon(icon.clone());
             }
             tray.build(app)?;
+            began::mark("features started");
 
             apply_island_geometry(app.handle());
             if let Some(w) = app.get_webview_window(ISLAND) {

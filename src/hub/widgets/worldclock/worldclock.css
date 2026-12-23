@@ -9,7 +9,7 @@
 .wc-add { display: grid; gap: 6px; flex: none; }
 .wc-search { height: var(--ctl-sm); border-radius: var(--r-sm); border: 0; background: var(--vex-fill); color: var(--vex-text); padding: 0 10px; font: inherit; }
 .wc-search:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.wc-results { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; max-height: 120px; overflow: auto; scrollbar-width: thin; }
+.wc-results { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; max-height: 120px; overflow: auto; }
 .wc-result { width: 100%; display: flex; justify-content: space-between; gap: 8px; text-align: left; padding: 5px 9px; border: 1px solid transparent; border-radius: var(--r-sm); background: var(--vex-surface); color: var(--vex-text); font: inherit; cursor: pointer; }
 .wc-result:hover { border-color: var(--vex-line); }
 .wc-result:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

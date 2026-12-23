@@ -122,7 +122,7 @@ export function useResolvedTheme(theme: Settings['appearance']['theme'] | undefi
 }
 
 /**
- * Mica for a rectangular window (Settings, Hub, Connect). The page stays opaque (`data-material="solid"`) until the
+ * A title bar in the page's theme, and Mica for a rectangular window (Settings, Hub, Connect). The page stays opaque (`data-material="solid"`) until the
  * native side confirms Mica is in place, so Windows 10, a failed request or the Solid setting never show through.
  */
 export function useWindowMaterial(material: Settings['appearance']['windowMaterial'] | undefined, theme: 'dark' | 'light') {

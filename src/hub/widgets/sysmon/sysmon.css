@@ -1,4 +1,4 @@
-.sm { display: flex; flex-direction: column; gap: 10px; height: 100%; min-height: 0; overflow: auto; scrollbar-width: thin; }
+.sm { display: flex; flex-direction: column; gap: 10px; height: 100%; min-height: 0; overflow: auto; }
 .sm-meters { display: grid; gap: 8px 18px; align-items: start; }
 .sm[data-size='m'] .sm-meters { grid-template-columns: 1fr 1fr; }
 .sm-meter { display: grid; gap: 3px; }

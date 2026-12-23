@@ -219,6 +219,14 @@
 /* Any window that does not pick its own accent gets the scheme's accent. */
 :root { --accent: var(--vex-accent); --on-accent: var(--vex-on-accent); }
 
+/* One scrollbar everywhere: a thin bar without a track or arrows. `scrollbar-width` must not be set to `thin` beside
+ * it: Chromium then ignores all of this and draws Windows' wide bar with arrows. */
+::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-button { display: none; }
+::-webkit-scrollbar-thumb { min-height: 28px; border: 3px solid transparent; border-radius: var(--r-pill); background: var(--vex-line-strong) content-box; }
+::-webkit-scrollbar-thumb:hover { background-color: var(--vex-text-faint); }
+
 /* ---------- 3. Island surface: shared by the real island (.stage) and the live preview in Settings (.vex-preview) ---------- */
 .stage, .vex-preview {
   --fg: var(--vex-text);

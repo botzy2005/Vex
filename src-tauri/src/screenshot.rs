@@ -254,6 +254,8 @@ fn open_overlays(app: &AppHandle, purpose: Purpose) -> Result<(), String> {
             .resizable(false)
             .shadow(false)
             .visible(false)
+            // Only the first may have the keyboard: a new window takes it otherwise.
+            .focused(i == first)
             .build()
             .map_err(|e| format!("Could not open the selection overlay: {e}"))?;
         // Place it on its own display in device pixels; a second pass fixes the size Windows may have

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useBackend, useResolvedTheme, useSettings, useSubscription } from '../backend/hooks';
+import { useBackend, useResolvedTheme, useSettings, useSubscription, useWindowMaterial } from '../backend/hooks';
 import { canRedo, canUndo, createHistory, push, redo, undo, type History } from './history';
 import {
   clampBox, dragBox, resizeFrom, shapeFromDrag, sizeScale, textNote, toClientPoint, toImagePoint, validateSize,
@@ -50,6 +50,7 @@ export function EditorApp() {
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
+  useWindowMaterial(settings?.appearance.windowMaterial, theme);
 
   const [shotId, setShotId] = useState<number | null>(() => {
     const v = new URLSearchParams(location.search).get('id');

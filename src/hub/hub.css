@@ -41,7 +41,7 @@ html[data-material='mica'] .hub-gallery { background: color-mix(in srgb, var(--v
 @keyframes hub-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 
 .hub-body { flex: 1; min-height: 0; display: flex; }
-.hub-main { flex: 1; min-width: 0; overflow-y: auto; padding: 18px 20px 24px; scrollbar-width: thin; }
+.hub-main { flex: 1; min-width: 0; overflow-y: auto; padding: 18px 20px 24px; }
 
 /* grid: 4 columns, fixed row height; the order of the cards is the saved order */
 .hub-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 172px; grid-auto-flow: dense; gap: 14px; }
@@ -69,11 +69,11 @@ html[data-material='mica'] .hub-gallery { background: color-mix(in srgb, var(--v
 .chip:hover:not(:disabled) { background: var(--vex-fill-strong); color: var(--vex-text); }
 .chip[aria-pressed='true'] { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--vex-text); }
 /* Rows of a widget: lines on the card, not a box each. Their buttons stay in the background until needed. */
-.w-list { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; min-height: 0; scrollbar-width: thin; }
+.w-list { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; min-height: 0; }
 .w-row { box-sizing: border-box; display: flex; align-items: center; gap: var(--sp-3); min-height: 44px; padding: 5px 2px; }
 .w-row + .w-row { border-top: 1px solid var(--vex-line); }
 .w-row-actions { display: inline-flex; gap: var(--sp-0); flex: none; }
-.card-body { flex: 1; min-height: 0; overflow: auto; padding: 4px 14px 14px; scrollbar-width: thin; }
+.card-body { flex: 1; min-height: 0; overflow: auto; padding: 4px 14px 14px; }
 
 .widget-skeleton { height: 100%; min-height: 40px; border-radius: var(--r-md); background: var(--vex-elevated); opacity: 0.5; }
 .widget-error { display: flex; flex-direction: column; gap: 6px; height: 100%; justify-content: center; }

@@ -18,7 +18,7 @@ function Scene() {
         <span className="scene-text"><b>Night Drive</b><i>Counting down the miles</i></span>
         <span className="scene-eq"><i /><i /><i /><i /></span>
       </div>
-      <span className="scene-pointer" />
+      <svg className="scene-pointer" viewBox="-1 -1 18 24" aria-hidden><path d="M0 0v18l3.7-4.2 2.9 8.2 2.5-1.5-2.8-8h5.2z" /></svg>
     </div>
   );
 }

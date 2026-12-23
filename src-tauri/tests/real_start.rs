@@ -173,7 +173,7 @@ fn vex_starts_and_answers_its_shortcuts() {
     all.0.push(vex);
 
     assert!(appears(pid, "VEX", 60_000).is_some(), "the island never came");
-    println!("REAL START: the island is on the screen {} ms after the start", t.elapsed().as_millis());
+    println!("REAL START: the island is on the screen {} ms after the start (the first ever on this machine)", t.elapsed().as_millis());
     let mut failed = Vec::new();
     let mut expect = |what: &str, title: &str, most: u64| match appears(pid, title, most) {
         Some(d) => println!("REAL START: {what} after {} ms", d.as_millis()),
@@ -253,5 +253,29 @@ fn vex_starts_and_answers_its_shortcuts() {
         println!("REAL START: vex.log\n{}", std::fs::read_to_string(std::path::Path::new(&dir).join("com.vex.desktop/vex.log")).unwrap_or_default());
     }
     assert!(all.0[1].try_wait().unwrap().is_none(), "VEX is no longer running");
+
+    // Every later start, which is what people live with.
+    for n in 2..=4 {
+        let mut old = all.0.pop().unwrap();
+        let _ = old.kill();
+        let _ = old.wait();
+        wait(3000);
+        let t = Instant::now();
+        let mut vex = start(true);
+        let (pid, err) = (vex.id(), vex.stderr.take().unwrap());
+        all.0.push(vex);
+        std::thread::spawn(move || BufReader::new(err).lines().map_while(Result::ok).for_each(|l| println!("REAL START {n} says: {l}")));
+        match appears(pid, "VEX", 30_000) {
+            Some(_) => println!("REAL START {n}: the island is on the screen {} ms after the start", t.elapsed().as_millis()),
+            None => failed.push(format!("start {n}")),
+        }
+        wait(6000);
+        if n == 2 {
+            if windows_of(pid).iter().any(|w| w.0 == "Welcome to VEX") {
+                failed.push("the introduction came back".into());
+            }
+            picture("second-start");
+        }
+    }
     assert!(failed.is_empty(), "missing: {failed:?}");
 }

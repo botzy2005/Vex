@@ -209,7 +209,7 @@ function IslandPage({ s, update }: { s: Settings; update: Update }) {
       </Row>
       <Row label="Gap from top edge"><Slider label="Gap from top edge" testId="margin" min={0} max={60} step={1} value={i.marginTop} format={(v) => `${v}px`} onChange={(v) => set({ marginTop: v })} /></Row>
       <h3 className="sub" data-testid="group-visibility">Visibility</h3>
-      <Row label="Visibility" hint="Always visible keeps the island on screen. Auto-hide slides it away when the pointer leaves; move the pointer to the top edge of the screen, press the shortcut, or use the tray's Show VEX to bring it back. Notifications and timers never bring it back.">
+      <Row label="Show the island" hint="Always visible keeps the island on screen. Auto-hide slides it away when the pointer leaves; move the pointer to the top edge of the screen, press the shortcut, or use the tray's Show VEX to bring it back. Notifications and timers never bring it back.">
         <Segmented<'always' | 'auto'> label="Visibility" testId="visibility" value={i.visibility} onChange={(v) => set({ visibility: v })}
           options={[{ value: 'always', label: 'Always visible' }, { value: 'auto', label: 'Auto-hide' }]} />
       </Row>
@@ -364,13 +364,6 @@ function AssistantPage({ s, update }: { s: Settings; update: Update }) {
 
   return (
     <section>
-      <Row label="Preview the assistant face" hint="Plays the chosen state on the real island.">
-        <div className="face-preview">
-          <AssistantFace state={shown} size={96} />
-          <Segmented<AssistantState> label="Assistant state" testId="face-state" value={shown} onChange={preview} options={FACE_STATES.map((v) => ({ value: v, label: v[0].toUpperCase() + v.slice(1) }))} />
-        </div>
-      </Row>
-
       <h3>AI provider</h3>
       <Row label="Provider" hint="Ollama runs models on your own PC with no account or key.">
         <Select<Settings['ai']['provider']> label="AI provider" testId="ai-provider" value={p} onChange={(v) => update({ ai: { provider: v } })} options={PROVIDERS} />
@@ -455,6 +448,13 @@ function AssistantPage({ s, update }: { s: Settings; update: Update }) {
         )}
       </Row>
       {clearMsg && <div className="status-line" data-ok="true" role="status" data-testid="clear-msg">{clearMsg}</div>}
+      <h3 className="sub">Its face</h3>
+      <Row label="Preview the assistant face" hint="Plays the chosen state on the real island.">
+        <div className="face-preview">
+          <AssistantFace state={shown} size={96} />
+          <Segmented<AssistantState> label="Assistant state" testId="face-state" value={shown} onChange={preview} options={FACE_STATES.map((v) => ({ value: v, label: v[0].toUpperCase() + v.slice(1) }))} />
+        </div>
+      </Row>
       <ResetButton testId="reset-ai" onClick={() => update({ ai: null } as unknown as SettingsPatch)} />
     </section>
   );

@@ -53,8 +53,11 @@ with sync_playwright() as p:
     def selection_is_neutral():
         fresh(); type_("co")
         sel = pg.locator('[data-testid="lx-row"][data-selected="true"]')
-        bg = css(sel, "backgroundColor")
-        assert bg != CLEAR, bg
+        # the raised fill is one element that travels between the rows
+        glide = pg.locator('[data-testid="lx-glide"]'); pg.wait_for_timeout(200)
+        assert css(glide, "backgroundColor") != CLEAR
+        g, r = glide.bounding_box(), sel.bounding_box()
+        assert abs(g["y"] - r["y"]) < 2 and abs(g["height"] - r["height"]) < 2, (g, r)
         assert css(sel, "boxShadow") == "none", css(sel, "boxShadow")
         before = sel.evaluate("e=>getComputedStyle(e,'::before').content")
         assert before in ("none", "normal", ""), f"no accent bar: {before}"
@@ -108,8 +111,7 @@ with sync_playwright() as p:
     def launcher_light():
         pg.evaluate("window.__harness.patchSettings && window.__harness.patchSettings({appearance:{theme:'light'}})"); pg.wait_for_timeout(300)
         fresh(); type_("co")
-        sel = pg.locator('[data-testid="lx-row"][data-selected="true"]')
-        assert css(sel, "backgroundColor") != CLEAR
+        assert css(pg.locator('[data-testid="lx-glide"]'), "backgroundColor") != CLEAR
         pg.evaluate("window.__harness.patchSettings && window.__harness.patchSettings({appearance:{theme:'dark'}})")
     check("the launcher's selection holds up in Daylight", launcher_light)
     ctx.close()

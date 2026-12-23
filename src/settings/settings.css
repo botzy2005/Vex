@@ -15,17 +15,19 @@ html[data-material='mica'] .studio-preview { background: transparent; }
 
 /* ---------- shell ---------- */
 .settings { display: grid; grid-template-columns: 220px minmax(0, 1fr); height: 100%; }
-aside { background: var(--panel); border-right: 1px solid transparent; padding: var(--sp-4) var(--sp-2); overflow-y: auto; }
+aside { background: var(--panel); border-right: 1px solid transparent; padding: var(--sp-4) var(--sp-2) 0; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+/* The search stays while the list of pages scrolls. */
+aside nav { flex: 1; min-height: 0; overflow-y: auto; margin: 0 calc(-1 * var(--sp-2)); padding: 0 var(--sp-2) var(--sp-2); }
 .brand { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-1) var(--sp-3) var(--sp-4); font: var(--fw-bold) var(--fs-lg) / 1 var(--font-display); letter-spacing: 0.06em; }
 .brand-mark { width: 18px; height: 8px; border-radius: var(--r-pill); background: var(--fg); }
-.find { margin: 0 var(--sp-1) var(--sp-3); }
-.find-box { display: flex; align-items: center; gap: var(--sp-2); height: 30px; padding: 0 10px; border-radius: var(--r-sm); background: var(--chip); color: var(--dim); }
+.find { flex: none; margin: 0 var(--sp-1) var(--sp-3); max-height: calc(100% - 50px); display: flex; flex-direction: column; }
+.find-box { flex: none; display: flex; align-items: center; gap: var(--sp-2); height: 30px; padding: 0 10px; border-radius: var(--r-sm); background: var(--chip); color: var(--dim); }
 .find-box:focus-within { box-shadow: 0 0 0 2px var(--accent); }
 .find-box svg { flex: none; }
 .find-box input[type='text'] { all: unset; flex: 1; min-width: 0; color: var(--fg); }
 .find-box input[type='text']:focus { box-shadow: none; }
 .find-box input::placeholder { color: var(--dim); }
-.find-list { margin-top: var(--sp-2); display: flex; flex-direction: column; gap: 1px; }
+.find-list { min-height: 0; overflow-y: auto; margin-top: var(--sp-2); display: flex; flex-direction: column; gap: 1px; }
 .find-list .empty-note { padding: var(--sp-2) 10px; margin: 0; }
 .find-hit { padding: 6px 10px; border-radius: var(--r-sm); cursor: pointer; line-height: var(--lh-snug); }
 .find-hit[aria-selected='true'] { background: var(--vex-fill-strong); }

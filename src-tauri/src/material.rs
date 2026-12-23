@@ -9,15 +9,28 @@ use tauri::WebviewWindow;
 /// Windows that may carry Mica.
 const MICA_WINDOWS: &[&str] = &["settings", "hub", "connect"];
 
-/// Apply (or remove) Mica on the calling window. `dark` picks the dark or light Mica tint so it matches VEX's theme,
+/// Give the calling window's title bar VEX's theme, and apply (or remove) Mica. `dark` picks the dark or light Mica tint so it matches VEX's theme,
 /// not the Windows one. Returns "mica" when Mica is in place, "solid" otherwise (unsupported Windows, turned off, or
 /// a window that does not take a material).
 #[tauri::command]
 pub fn window_material(window: WebviewWindow, mica: bool, dark: bool) -> &'static str {
+    #[cfg(windows)]
+    title_bar(&window, dark);
     if !MICA_WINDOWS.contains(&window.label()) {
         return "solid";
     }
     apply(&window, mica, dark)
+}
+
+/// Windows draws the title bar in its own theme. Not through Tauri's `set_theme`: that also changes what the pages
+/// are told the system's theme is.
+#[cfg(windows)]
+fn title_bar(window: &WebviewWindow, dark: bool) {
+    use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE};
+    let Ok(hwnd) = window.hwnd() else { return };
+    let on = dark as i32;
+    // Windows 10 before 2004 does not know this; its title bar stays as it is.
+    let _ = unsafe { DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &on as *const i32 as *const _, 4) };
 }
 
 #[cfg(windows)]

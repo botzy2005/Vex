@@ -216,6 +216,8 @@ fn window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .always_on_top(true)
         .shadow(false)
         .visible(false)
+        // It is made while the user selects, and must not take the keyboard from the selection.
+        .focused(false)
         .center()
         .build()
 }

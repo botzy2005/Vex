@@ -42,7 +42,7 @@ main.wl { display: flex; flex-direction: column; height: 100%; box-sizing: borde
 .scene-eq { display: flex; align-items: center; gap: 2px; height: 14px; }
 .scene-eq i { width: 2.5px; height: 100%; border-radius: var(--r-pill); background: var(--accent); transform: scaleY(0.4); animation: sc-eq 900ms ease-in-out 900ms infinite alternate; }
 .scene-eq i:nth-child(2) { animation-duration: 640ms; } .scene-eq i:nth-child(3) { animation-duration: 760ms; } .scene-eq i:nth-child(4) { animation-duration: 1040ms; }
-.scene-pointer { position: absolute; left: 50%; top: 0; width: 16px; height: 22px; background: rgb(var(--rgb-white)); clip-path: polygon(0 0, 0 82%, 23% 63%, 41% 100%, 57% 93%, 39% 57%, 72% 57%); filter: drop-shadow(0 1px 2px rgba(var(--rgb-black), 0.5)); animation: sc-pointer 900ms var(--ease-out) 1100ms both; }
+.scene-pointer { position: absolute; left: 50%; top: 0; width: 18px; height: 24px; fill: rgb(var(--rgb-white)); stroke: rgb(var(--rgb-black)); stroke-width: 1; stroke-linejoin: round; animation: sc-pointer 900ms var(--ease-out) 1100ms both; }
 @keyframes sc-arrive { from { transform: translateY(-60px) scale(0.8); } to { transform: none; } }
 @keyframes sc-open { to { width: 370px; height: 104px; margin-left: -185px; padding: 0 20px; border-radius: var(--r-xl); } }
 @keyframes sc-art { to { width: 64px; height: 64px; border-radius: var(--r-md); } }

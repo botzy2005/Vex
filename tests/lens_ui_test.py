@@ -286,7 +286,8 @@ with sync_playwright() as p:
         ip.locator('[data-testid="preview-close"]').click()
         ip.locator('[data-testid="shot-lens"]').first.click(); ip.wait_for_timeout(100); assert len([c for c in ip.evaluate("window.__harness.lens.calls") if c["do"] == "openShot"]) == 2
         # a copied picture
-        ip.evaluate("""() => { const h = window.__harness; h.patchSettings({clipboard: {enabled: true}}); h.clipboardCopyExternal({kind: 'image', width: 40, height: 30}); }"""); ip.wait_for_timeout(150)
+        ip.evaluate("window.__harness.patchSettings({clipboard: {enabled: true}})"); ip.wait_for_timeout(150)
+        ip.evaluate("window.__harness.clipboardCopyExternal({kind: 'image'})"); ip.wait_for_timeout(150)
         ip.locator('[data-testid="tab-clipboard"]').click(); ip.locator('[data-testid="clip-lens"]').click(); ip.wait_for_timeout(100)
         assert ip.evaluate("window.__harness.lens.calls")[-1]["do"] == "clip"
         # "Continue in the assistant" opens that chat
